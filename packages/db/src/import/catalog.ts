@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { companiaCanonica } from '../valores-canonicos.ts'
 import type { Ejecutor } from './db.ts'
 
 interface ProveedorExistente {
@@ -53,7 +54,8 @@ export const importarCatalogoAseguradoras = async (
   const mapa = new Map<string, string>()
 
   // Un Party ORGANIZATION por Insurer (INV requerido por 0001_vs01_core_schema.sql).
-  const crearInsurer = async (nombre: string): Promise<string> => {
+  const crearInsurer = async (nombreDeZoho: string): Promise<string> => {
+    const nombre = companiaCanonica(nombreDeZoho)
     const [party] = await sql<{ id: string }[]>`
       insert into party (kind, display_name_cache) values ('ORGANIZATION', ${nombre}) returning id
     `

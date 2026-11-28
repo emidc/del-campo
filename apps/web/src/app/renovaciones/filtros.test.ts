@@ -113,7 +113,7 @@ describe('conjuntos de filtros', () => {
     assert.ok(autos)
     assert.equal(
       enlace(autos.filtros, {}, HOY),
-      '/renovaciones?compania=seg&riesgo=Automotor&riesgo=Motovehiculo&riesgo=TRAILER&riesgo=Flota+automotor',
+      '/renovaciones?compania=seg&riesgo=Automotor&riesgo=Motovehiculo&riesgo=Trailer&riesgo=Flota+automotor',
     )
   })
 

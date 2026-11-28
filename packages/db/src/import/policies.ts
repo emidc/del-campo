@@ -15,6 +15,7 @@
 
 import type { MapaAseguradoras } from './catalog.ts'
 import type { Ejecutor } from './db.ts'
+import { riesgoCanonico } from '../valores-canonicos.ts'
 import { datosDePoliza } from './datos-de-poliza.ts'
 import { CAMPOS_ENDOSO, CAMPOS_POLIZA } from './zoho-fields.ts'
 import type { ClaseDeFallo } from './failure-classes.ts'
@@ -245,7 +246,7 @@ export const importarPolizas = async (sql: Ejecutor, batchId: string, mapaAsegur
     const renewalMode = fila.raw[CAMPOS_POLIZA.tipoDeRenovacion] === 'Automática' ? 'AUTOMATIC' : 'MANUAL'
     const premium = vacioComoNulo(fila.raw[CAMPOS_POLIZA.prima])
     const moneda = vacioComoNulo(fila.raw[CAMPOS_POLIZA.moneda])
-    const producto = vacioComoNulo(fila.raw[CAMPOS_POLIZA.riesgo])
+    const producto = riesgoCanonico(vacioComoNulo(fila.raw[CAMPOS_POLIZA.riesgo]))
     const datos = datosDePoliza(fila.raw)
 
     await sql`

@@ -3,6 +3,7 @@
 // script que completa las pólizas ya cargadas (`polizas-zoho-cli.ts`).
 
 import { parseAmount, statusFromZoho } from '../policy-edit.ts'
+import { productorCanonico } from '../valores-canonicos.ts'
 import { CAMPOS_POLIZA } from './zoho-fields.ts'
 
 export interface DatosDePoliza {
@@ -22,7 +23,7 @@ const importe = (valor: string | undefined): string | null => parseAmount(valor 
 
 export const datosDePoliza = (raw: Readonly<Record<string, string | undefined>>): DatosDePoliza => ({
   status: statusFromZoho(raw[CAMPOS_POLIZA.estado]),
-  producer: texto(raw[CAMPOS_POLIZA.productor]),
+  producer: productorCanonico(texto(raw[CAMPOS_POLIZA.productor])),
   totalPremium: importe(raw[CAMPOS_POLIZA.premio]),
   sumInsured: importe(raw[CAMPOS_POLIZA.sumaAsegurada]),
   paymentMethod: texto(raw[CAMPOS_POLIZA.formaDePago]),

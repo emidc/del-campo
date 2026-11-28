@@ -205,7 +205,7 @@ export const conjuntos = (hoy: string, companias: readonly Compania[]): Conjunto
         ...VACIOS,
         mes: mesPorDefecto(hoy),
         compania: laSegunda.id,
-        riesgos: ['Automotor', 'Motovehiculo', 'TRAILER', 'Flota automotor'],
+        riesgos: ['Automotor', 'Motovehiculo', 'Trailer', 'Flota automotor'],
       },
     })
   lista.push({ nombre: 'Pago en efectivo', filtros: { ...VACIOS, mes: ACTUALES, pago: 'Efectivo' } })
