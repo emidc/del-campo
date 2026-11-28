@@ -183,6 +183,7 @@ export {
   cleanDriveFileUrl,
   deletePolicy,
   effectiveStatus,
+  inForce,
   expirePolicies,
   isDate,
   isPolicyField,
@@ -210,9 +211,14 @@ export type {
   RenewalInput,
 } from './policy-edit.ts'
 export {
+  ACTIVITY_MAX,
+  DESCRIPTION_MAX,
+  PERSON_NAME_MAX,
+  RATINGS,
   contactBlockers,
   deleteContact,
   getMessageOwner,
+  isRating,
   linkOrganization,
   searchOrganizations,
   searchPersons,
@@ -220,11 +226,15 @@ export {
   updateDriveFolder,
   updateMessageOwner,
   updateOrganizationCuit,
+  updateOrganizationActivity,
   updateOrganizationName,
+  updatePartyDescription,
+  updatePartyRating,
   updatePersonDni,
   updatePersonName,
 } from './party-edit.ts'
-export type { OrganizationOption, PartyEditResult, PersonOption } from './party-edit.ts'
+export type { OrganizationOption, PartyEditResult, PersonOption, Rating } from './party-edit.ts'
+export { formatCuit, formatDni, properName, sentenceCase, upperName } from './text-format.ts'
 
 // Prospectos (0025).
 export {

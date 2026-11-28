@@ -7,7 +7,8 @@ import type postgres from 'postgres'
 
 import { addContactPoint, cleanContact } from './contact-point.ts'
 import type { PartyEditResult } from './party-edit.ts'
-import { updateDriveFolder, updateOrganizationCuit, updatePersonDni } from './party-edit.ts'
+import { PERSON_NAME_MAX, updateDriveFolder, updateOrganizationCuit, updatePersonDni } from './party-edit.ts'
+import { formatCuit, formatDni, properName, upperName } from './text-format.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -50,11 +51,14 @@ const comprobar = (resultado: PartyEditResult): void => {
  * Corre dentro de la transacción del llamador: un error revierte todo.
  */
 export const createProspect = async (sql: QueryExecutor, datos: NewProspect): Promise<NewProspectResult> => {
-  const nombre = datos.name.trim().replace(/\s+/g, ' ')
-  const apellido = datos.lastName.trim().replace(/\s+/g, ' ')
-  if (datos.kind === 'PERSON' && nombre === '' && apellido === '') return { kind: 'invalid', message: 'Cargá el nombre o el apellido.' }
-  if (datos.kind === 'ORGANIZATION' && nombre === '') return { kind: 'invalid', message: 'Cargá la razón social.' }
-  if (nombre.length > 160 || apellido.length > 80) return { kind: 'invalid', message: 'El nombre es demasiado largo.' }
+  const persona = datos.kind === 'PERSON'
+  const nombre = persona ? properName(datos.name) : upperName(datos.name)
+  const apellido = persona ? properName(datos.lastName) : ''
+  if (persona && nombre === '' && apellido === '') return { kind: 'invalid', message: 'Cargá el nombre o el apellido.' }
+  if (!persona && nombre === '') return { kind: 'invalid', message: 'Cargá la razón social.' }
+  if (persona && [nombre, apellido].filter((p) => p !== '').join(' ').length > PERSON_NAME_MAX)
+    return { kind: 'invalid', message: `El nombre completo va con hasta ${String(PERSON_NAME_MAX)} caracteres.` }
+  if (nombre.length > 160) return { kind: 'invalid', message: 'La razón social es demasiado larga.' }
   const telefono = datos.phone.trim() === '' ? null : cleanContact('PHONE', datos.phone)
   if (telefono === null && datos.phone.trim() !== '') return { kind: 'invalid', message: 'El teléfono va con característica, por ejemplo 261 555 0101.' }
   const mail = datos.email.trim() === '' ? null : cleanContact('EMAIL', datos.email)
@@ -163,7 +167,7 @@ export const convertProspect = async (sql: QueryExecutor, partyId: string): Prom
         select 1 from party_role r where r.party_id = p.id and r.role = 'PROSPECT' and r.valid_to is null)
     order by p.id
     limit 1`
-  if (otro !== undefined) return { kind: 'duplicate', field, value: valor, partyId: otro.partyId, displayName: otro.displayName }
+  if (otro !== undefined) return { kind: 'duplicate', field, value: field === 'CUIT' ? formatCuit(valor) : formatDni(valor), partyId: otro.partyId, displayName: otro.displayName }
   await sql`update party_role set valid_to = clock_timestamp() where id = ${rol.id}`
   await sql`
     insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
@@ -176,6 +180,8 @@ export interface ProspectListItem {
   readonly kind: 'PERSON' | 'ORGANIZATION'
   readonly displayName: string
   readonly identifier: string | null
+  readonly description: string | null
+  readonly rating: string | null
   readonly origin: ProspectOrigin | null
   readonly since: string
 }
@@ -196,6 +202,8 @@ export const listProspects = async (sql: QueryExecutor, text: string, limit: num
       p.kind,
       coalesce(nullif(concat_ws(' ', pp.first_name, pp.last_name), ''), op.trade_name, op.legal_name, 'sin nombre') as "displayName",
       coalesce(pp.dni, op.cuit) as identifier,
+      p.description,
+      p.rating,
       r.origin,
       to_char(r.valid_from at time zone 'America/Argentina/Mendoza', 'YYYY-MM-DD') as since,
       (count(*) over ())::int as total
@@ -211,10 +219,10 @@ export const listProspects = async (sql: QueryExecutor, text: string, limit: num
         or op.trade_name ilike ${pattern}
         or (${digits} <> '' and regexp_replace(coalesce(pp.dni, op.cuit, ''), '\\D', '', 'g') like ${`%${digits}%`})
       )
-    order by r.valid_from desc, p.id
+    order by case p.rating when 'AAA' then 0 when 'AA' then 1 when 'A' then 2 else 3 end, r.valid_from desc, p.id
     limit ${limit}`
   return {
-    prospects: filas.map(({ total: _total, ...fila }) => fila),
+    prospects: filas.map(({ total: _total, ...fila }) => ({ ...fila, identifier: fila.kind === 'ORGANIZATION' ? formatCuit(fila.identifier) : formatDni(fila.identifier) })),
     total: filas[0]?.total ?? 0,
   }
 }

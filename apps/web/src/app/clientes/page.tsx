@@ -1,4 +1,4 @@
-import { ORIGENES_DE_PROSPECTO, TOPE_DE_CLIENTES, TOPE_DE_PROSPECTOS, clientes, latestBatch, prospectos } from '@del-campo/api'
+import { TOPE_DE_CLIENTES, TOPE_DE_PROSPECTOS, clientes, latestBatch, prospectos } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -99,10 +99,10 @@ export default async function ClientesPage({
               <table>
                 <thead>
                   <tr>
-                    <th>Prospecto</th>
-                    <th>Tipo</th>
+                    <th>Nombre</th>
+                    <th>Descripción</th>
                     <th>DNI o CUIT</th>
-                    <th>Origen</th>
+                    <th>Calificación</th>
                     <th>Cargado</th>
                   </tr>
                 </thead>
@@ -114,9 +114,9 @@ export default async function ClientesPage({
                           {p.displayName}
                         </Link>
                       </td>
-                      <td>{p.kind === 'ORGANIZATION' ? 'Empresa' : 'Persona'}</td>
+                      <td>{p.description ?? '—'}</td>
                       <td>{p.identifier ?? '—'}</td>
-                      <td>{p.origin === null ? '—' : ORIGENES_DE_PROSPECTO[p.origin]}</td>
+                      <td>{p.rating ?? '—'}</td>
                       <td>{fecha(p.since)}</td>
                     </tr>
                   ))}
@@ -142,10 +142,11 @@ export default async function ClientesPage({
             <table>
               <thead>
                 <tr>
-                  <th>{personas ? 'Persona' : 'Empresa'}</th>
+                  <th>{personas ? 'Nombre' : 'Empresa'}</th>
+                  <th>Descripción</th>
                   <th>{personas ? 'DNI' : 'CUIT'}</th>
-                  {personas ? null : <th>Contactos</th>}
-                  <th>Pólizas</th>
+                  <th>Calificación</th>
+                  <th>Pólizas vigentes</th>
                 </tr>
               </thead>
               <tbody>
@@ -156,8 +157,9 @@ export default async function ClientesPage({
                         {c.displayName}
                       </Link>
                     </td>
+                    <td>{c.description ?? '—'}</td>
                     <td>{(personas ? c.dni : c.cuit) ?? '—'}</td>
-                    {personas ? null : <td>{c.contacts}</td>}
+                    <td>{c.rating ?? '—'}</td>
                     <td>{c.policies}</td>
                   </tr>
                 ))}

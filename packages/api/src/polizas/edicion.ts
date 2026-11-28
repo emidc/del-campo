@@ -21,6 +21,7 @@ import {
   deletePolicy,
   effectiveStatus,
   expirePolicies,
+  inForce,
   isPolicyField,
   nextEndorsementNumber,
   registerRebilling,
@@ -39,7 +40,7 @@ import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
 export type { DeleteBlocker, EditResult, EndorsementEdit, PolicyEdit, PolicyField, PolicyTerms, RebillingInput, RebillingResult, RenewResult, RenewalInput }
-export { POLICY_FIELDS, cancelOption, effectiveStatus, isPolicyField, todayInMendoza }
+export { POLICY_FIELDS, cancelOption, effectiveStatus, inForce as enVigencia, isPolicyField, todayInMendoza }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const esUuid = (valor: string): boolean => UUID.test(valor)

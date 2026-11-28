@@ -614,6 +614,11 @@ describe('Party merge — resolucion canonica transitiva', () => {
       assert.equal(tope.clients.length, 1)
       assert.equal(tope.total, 2, 'el total cuenta todas las coincidencias aunque el tope recorte')
 
+      await tx`update party set rating = 'AA' where id = ${empresa}`
+      const ordenadas = await listClients(tx, 'ORGANIZATION', 'zzlista', 50)
+      assert.deepEqual(ordenadas.clients.map((c) => c.partyId), [empresa, otra], 'primero por calificación, sin calificar al final')
+      assert.equal(ordenadas.clients[0]?.cuit, '30-99000111-2')
+
       const literal = await listClients(tx, 'ORGANIZATION', 'zzlista%_', 50)
       assert.equal(literal.total, 0, 'los comodines del texto se buscan como texto')
     })

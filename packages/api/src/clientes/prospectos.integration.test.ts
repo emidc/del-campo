@@ -79,13 +79,13 @@ describe('prospectos', () => {
       const lista = await prospectosCon(tx, quien, '')
       assert.deepEqual(new Set(lista.prospects.map((p) => p.partyId)), new Set([empresa, persona]))
       assert.equal(lista.prospects.find((p) => p.partyId === persona)?.identifier, '30111222')
-      assert.deepEqual((await prospectosCon(tx, quien, 'viñedos')).prospects.map((p) => p.displayName), ['Viñedos Sintéticos SA'])
+      assert.deepEqual((await prospectosCon(tx, quien, 'viñedos')).prospects.map((p) => p.displayName), ['VIÑEDOS SINTÉTICOS SA'])
 
       const empresas = await listClients(tx, 'ORGANIZATION', 'Sintéticos', 100)
       assert.equal(empresas.clients.some((c) => c.partyId === empresa), false, 'un prospecto no es cliente')
 
       const ficha = await getPartyOverview(tx, empresa, '2026-11-21', '2026-11-21T12:00:00Z')
-      assert.equal(ficha?.displayName, 'Viñedos Sintéticos SA')
+      assert.equal(ficha?.displayName, 'VIÑEDOS SINTÉTICOS SA')
       assert.equal(ficha.driveFolderUrl, 'https://drive.google.com/drive/folders/prospectoSintetico')
       const contactos = await tx<{ value: string }[]>`select value from contact_point where party_id = ${empresa} order by channel`
       assert.deepEqual(contactos.map((c) => c.value), ['hola@vinedos.test', '261 555 0101'])
@@ -151,7 +151,7 @@ describe('prospectos', () => {
         field: 'CUIT',
         value: '30-71234567-9',
         partyId: cliente,
-        displayName: 'Bodega Sintética SA',
+        displayName: 'BODEGA SINTÉTICA SA',
       })
       assert.equal((await estadoDeProspectoCon(tx, quien, otraEmpresa))?.active, true, 'sigue como prospecto')
 

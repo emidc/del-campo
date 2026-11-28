@@ -81,6 +81,15 @@ export const expirePolicies = async (sql: QueryExecutor, today: string): Promise
 export const effectiveStatus = (status: string | null, termEndDate: string, today: string): string | null =>
   status === POLICY_STATUS.vigente && termEndDate <= today ? POLICY_STATUS.vencida : status
 
+/** Las pólizas vigentes hoy: su versión actual está Vigente y no llegó a su fin de vigencia. */
+export const inForce = <T extends { readonly currentVersion: { readonly status: string | null; readonly termEndDate: string } | null }>(
+  policies: readonly T[],
+  today: string,
+): T[] =>
+  policies.filter(
+    (p) => p.currentVersion !== null && effectiveStatus(p.currentVersion.status, p.currentVersion.termEndDate, today) === POLICY_STATUS.vigente,
+  )
+
 /**
  * Qué se ofrece sobre el estado: anular una póliza Vigente o deshacer la anulación de una
  * Anulada. Sólo si el fin de vigencia es futuro; si no, nada.
