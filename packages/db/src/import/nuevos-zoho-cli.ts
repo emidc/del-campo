@@ -5,7 +5,8 @@
 //   node packages/db/src/import/nuevos-zoho-cli.ts <carpeta del export> [--aplicar]
 //
 // La carpeta tiene los ZIP o los CSV que exporta Zoho: Cuentas_*, Contactos_*, Polizas_*,
-// Endosos_* y Automotores_*. Los ZIP se descomprimen en la carpeta temporal del sistema.
+// Endosos_* y Automotores_*, uno o varios por módulo (por ejemplo, dos rangos de fechas).
+// Los ZIP se descomprimen en la carpeta temporal del sistema.
 //
 // Sin `--aplicar` hace todo en una transacción que se revierte y sólo informa conteos. Con
 // `--aplicar` lo deja escrito, todo junto o nada. La lista para revisar (módulo, ID de
@@ -20,7 +21,7 @@ import { join, resolve } from 'node:path'
 import postgres from 'postgres'
 
 import { leerCsv } from './csv.ts'
-import { cargarNuevos, columnasFaltantes } from './nuevos-zoho.ts'
+import { COLUMNAS_REQUERIDAS, cargarNuevos } from './nuevos-zoho.ts'
 import type { Fila, LoteZoho } from './nuevos-zoho.ts'
 
 const morir = (mensaje: string): never => {
@@ -44,44 +45,71 @@ const MODULOS: Readonly<Record<keyof LoteZoho, string>> = {
   automotores: 'Automotores_',
 }
 
-const buscar = (dir: string, prefijo: string, extension: string): string | undefined => {
-  const hallados = readdirSync(dir).filter((n) => n.startsWith(prefijo) && n.toLowerCase().endsWith(extension))
-  if (hallados.length > 1) morir(`hay más de un ${prefijo}*${extension} en ${dir}`)
-  return hallados[0] === undefined ? undefined : join(dir, hallados[0])
-}
+/** Los archivos de un módulo: CSV o ZIP, uno o varios (Zoho agrega « (1)» al repetir el nombre). */
+const archivos = (dir: string, prefijo: string): string[] =>
+  readdirSync(dir)
+    .filter((n) => n.startsWith(prefijo) && /\.(csv|zip)$/i.test(n))
+    .sort()
+    .map((n) => join(dir, n))
 
 let descomprimidos: string | undefined
-const rutaCsv = (prefijo: string): string | undefined => {
-  const csv = buscar(carpeta, prefijo, '.csv')
-  if (csv !== undefined) return csv
-  const zip = buscar(carpeta, prefijo, '.zip')
-  if (zip === undefined) return undefined
+const csvsDe = (archivo: string, prefijo: string): string[] => {
+  if (archivo.toLowerCase().endsWith('.csv')) return [archivo]
   descomprimidos ??= mkdtempSync(join(tmpdir(), 'zoho-nuevos-'))
   const destino = mkdtempSync(join(descomprimidos, prefijo))
-  execFileSync('unzip', ['-q', '-o', zip, '-d', destino])
-  return buscar(destino, prefijo, '.csv') ?? morir(`${zip} no tiene un ${prefijo}*.csv`)
+  execFileSync('unzip', ['-q', '-o', archivo, '-d', destino])
+  const csvs = archivos(destino, prefijo).filter((n) => n.toLowerCase().endsWith('.csv'))
+  return csvs.length > 0 ? csvs : morir(`${archivo} no tiene un ${prefijo}*.csv`)
 }
 
-const leer = async (ruta: string | undefined): Promise<Fila[]> => {
-  if (ruta === undefined) return []
-  const filas: Fila[] = []
-  for await (const fila of leerCsv(ruta)) filas.push(fila)
-  return filas
+/**
+ * Junta las filas de todos los archivos del módulo. Si un registro aparece en más de uno,
+ * queda la versión con la «Hora de modificación» más reciente.
+ */
+const leerModulo = async (modulo: keyof LoteZoho, prefijo: string): Promise<{ filas: Fila[]; archivos: number; repetidas: number }> => {
+  const porId = new Map<string, Fila>()
+  const sinId: Fila[] = []
+  let repetidas = 0
+  const encontrados = archivos(carpeta, prefijo)
+  for (const archivo of encontrados) {
+    for (const csv of csvsDe(archivo, prefijo)) {
+      let primera = true
+      for await (const fila of leerCsv(csv)) {
+        if (primera) {
+          const faltan = COLUMNAS_REQUERIDAS[modulo].filter((c) => !(c in fila))
+          if (faltan.length > 0) morir(`${archivo} no trae estas columnas: ${faltan.join(', ')}`)
+          primera = false
+        }
+        const id = fila['ID de registro']?.trim() ?? ''
+        if (id === '') {
+          sinId.push(fila)
+          continue
+        }
+        const previa = porId.get(id)
+        if (previa !== undefined) {
+          repetidas += 1
+          if ((previa['Hora de modificación'] ?? '') > (fila['Hora de modificación'] ?? '')) continue
+        }
+        porId.set(id, fila)
+      }
+    }
+  }
+  return { filas: [...porId.values(), ...sinId], archivos: encontrados.length, repetidas }
 }
 
-const rutas = Object.fromEntries(Object.entries(MODULOS).map(([m, p]) => [m, rutaCsv(p)])) as Record<keyof LoteZoho, string | undefined>
-const faltan = Object.entries(rutas).filter(([, r]) => r === undefined).map(([m]) => m)
+const leidos = Object.fromEntries(
+  await Promise.all(Object.entries(MODULOS).map(async ([m, p]) => [m, await leerModulo(m as keyof LoteZoho, p)] as const)),
+) as Record<keyof LoteZoho, Awaited<ReturnType<typeof leerModulo>>>
+const faltan = Object.entries(leidos).filter(([, r]) => r.archivos === 0).map(([m]) => m)
 if (faltan.length === Object.keys(MODULOS).length) morir(`${carpeta} no tiene ningún export de Zoho`)
 
 const lote: LoteZoho = {
-  cuentas: await leer(rutas.cuentas),
-  contactos: await leer(rutas.contactos),
-  polizas: await leer(rutas.polizas),
-  endosos: await leer(rutas.endosos),
-  automotores: await leer(rutas.automotores),
+  cuentas: leidos.cuentas.filas,
+  contactos: leidos.contactos.filas,
+  polizas: leidos.polizas.filas,
+  endosos: leidos.endosos.filas,
+  automotores: leidos.automotores.filas,
 }
-const sinColumna = columnasFaltantes(lote)
-if (sinColumna.length > 0) morir(`el export no trae estas columnas:\n  ${sinColumna.join('\n  ')}`)
 
 const conectarA = (u: string): postgres.Sql => {
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(u) || !u.includes('@')
@@ -128,6 +156,8 @@ try {
     [
       `base: ${destino.hostname || 'local'}/${destino.pathname.replace(/^\//, '')}`,
       `módulos sin archivo: ${faltan.length === 0 ? 'ninguno' : faltan.join(', ')}`,
+      `archivos leídos: ${Object.entries(leidos).map(([m, x]) => `${m} ${n(x.archivos)}`).join(', ')}`,
+      `registros repetidos entre archivos (queda el más reciente): ${n(Object.values(leidos).reduce((t, x) => t + x.repetidas, 0))}`,
       `vínculos con Zoho leídos de otra base: ${n(vinculosExternos.size)}`,
       '',
       `clientes ya cargados: ${n(r.clientes.yaEstaban)}`,

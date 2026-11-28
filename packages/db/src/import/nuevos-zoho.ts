@@ -115,14 +115,6 @@ export const COLUMNAS_REQUERIDAS: Readonly<Record<keyof LoteZoho, readonly strin
   automotores: Object.values(COLUMNAS_AUTOMOTOR),
 }
 
-export const columnasFaltantes = (lote: LoteZoho): string[] =>
-  (Object.keys(COLUMNAS_REQUERIDAS) as (keyof LoteZoho)[]).flatMap((modulo) => {
-    const filas = lote[modulo]
-    if (filas.length === 0) return []
-    const presentes = new Set(Object.keys(filas[0] ?? {}))
-    return COLUMNAS_REQUERIDAS[modulo].filter((c) => !presentes.has(c)).map((c) => `${modulo}: ${c}`)
-  })
-
 /**
  * @param vinculosExternos «Contactos:<id>» o «Cuentas:<id>» → party_id, leídos de otra
  *   base con los mismos clientes. Sólo se usan los de clientes que existen en el destino.
