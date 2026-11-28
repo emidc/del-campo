@@ -3,11 +3,14 @@ import {
   ESTADOS_DE_TAREA,
   ORIGENES_DE_PROSPECTO,
   PROSPECT_ORIGINS,
+  DESCRIPTION_MAX,
+  RATINGS,
   TIPOS_DE_GESTION,
   bloqueosDeContacto,
   contactosDeCliente,
   conversacionesDeCliente,
   describirBloqueos,
+  enVigencia,
   estadoDeProspecto,
   gestiones,
   integrantesDelEquipo,
@@ -16,6 +19,7 @@ import {
   party,
   responsableDeMensajes,
   tareas,
+  todayInMendoza,
   automotoresDeCliente,
 } from '@del-campo/api'
 import Link from 'next/link'
@@ -32,8 +36,10 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import {
   eliminar,
+  guardarCalificacion,
   guardarCarpeta,
   guardarCuit,
+  guardarDescripcion,
   guardarDni,
   guardarNombre,
   guardarOrigen,
@@ -120,10 +126,11 @@ export default async function PartePage({
   }))
   const notasActivas = notas.filter((n) => !n.archivada)
   const notasArchivadas = notas.filter((n) => n.archivada)
+  const polizasVigentes = enVigencia(vista.policies, todayInMendoza())
 
   const pestanas: readonly (readonly [Seccion, string])[] = [
     ['resumen', 'Resumen'],
-    ['polizas', `Pólizas (${String(vista.policies.length)})`],
+    ['polizas', `Pólizas (${String(polizasVigentes.length)})`],
     ...(esEmpresa ? ([['riesgos', 'Riesgos']] as const) : []),
     ['gestiones', `Gestiones (${String(gestionesAbiertas)})`],
     ['tareas', `Tareas (${String(tareasPendientes)})`],
@@ -238,6 +245,25 @@ export default async function PartePage({
                 </CampoEditable>
               )}
               <CampoEditable
+                etiqueta="Descripción"
+                valor={vista.description ?? ''}
+                largo={DESCRIPTION_MAX}
+                accion={guardarDescripcion}
+                ocultos={{ parte: vista.partyId }}
+              >
+                {vista.description ?? '—'}
+              </CampoEditable>
+              <CampoEditable
+                etiqueta="Calificación"
+                tipo="select"
+                valor={vista.rating ?? ''}
+                opciones={[{ valor: '', etiqueta: 'Sin calificar' }, ...RATINGS.map((r) => ({ valor: r, etiqueta: r }))]}
+                accion={guardarCalificacion}
+                ocultos={{ parte: vista.partyId }}
+              >
+                {vista.rating ?? '—'}
+              </CampoEditable>
+              <CampoEditable
                 etiqueta="Carpeta de Google Drive"
                 tipo="url"
                 valor={vista.driveFolderUrl ?? ''}
@@ -291,7 +317,7 @@ export default async function PartePage({
               </CampoEditable>
               <dt>Pólizas</dt>
               <dd>
-                <Link href={`/parte/${id}?seccion=polizas`}>{vista.policies.length} a la fecha</Link>
+                <Link href={`/parte/${id}?seccion=polizas`}>{polizasVigentes.length}</Link>
               </dd>
               <dt>Gestiones abiertas</dt>
               <dd>
@@ -304,37 +330,6 @@ export default async function PartePage({
             </dl>
           </section>
 
-          <section className="tarjeta" id="contactos">
-            <div className="encabezado-tarjeta">
-              <h2>Teléfonos y mails</h2>
-              <NuevoContacto parte={vista.partyId} />
-            </div>
-            {susContactos.length === 0 ? (
-              <p className="meta">Ninguno cargado. Con el teléfono cargado, sus conversaciones de WhatsApp aparecen en esta ficha.</p>
-            ) : (
-              <ul className="lista">
-                {susContactos.map((c) => (
-                  <FilaDeContacto key={c.id} parte={vista.partyId} contacto={c} />
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <section className="tarjeta" id="automotores">
-            <div className="encabezado-tarjeta">
-              <h2>Automotores</h2>
-              <NuevoAutomotor parte={vista.partyId} />
-            </div>
-            {susAutomotores.length === 0 ? (
-              <p className="meta">Ninguno cargado.</p>
-            ) : (
-              <ul className="lista">
-                {susAutomotores.map((a) => (
-                  <FilaDeAutomotor key={a.id} parte={vista.partyId} automotor={a} />
-                ))}
-              </ul>
-            )}
-          </section>
           </div>
 
           {/* Navegación organizacional de §63: empresa → contactos y contacto → empresas. */}
@@ -395,6 +390,37 @@ export default async function PartePage({
                 )}
               </section>
             ) : null}
+          <section className="tarjeta" id="contactos">
+            <div className="encabezado-tarjeta">
+              <h2>Teléfonos y mails</h2>
+              <NuevoContacto parte={vista.partyId} />
+            </div>
+            {susContactos.length === 0 ? (
+              <p className="meta">Ninguno cargado. Con el teléfono cargado, sus conversaciones de WhatsApp aparecen en esta ficha.</p>
+            ) : (
+              <ul className="lista">
+                {susContactos.map((c) => (
+                  <FilaDeContacto key={c.id} parte={vista.partyId} contacto={c} />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="tarjeta" id="automotores">
+            <div className="encabezado-tarjeta">
+              <h2>Automotores</h2>
+              <NuevoAutomotor parte={vista.partyId} />
+            </div>
+            {susAutomotores.length === 0 ? (
+              <p className="meta">Ninguno cargado.</p>
+            ) : (
+              <ul className="lista">
+                {susAutomotores.map((a) => (
+                  <FilaDeAutomotor key={a.id} parte={vista.partyId} automotor={a} />
+                ))}
+              </ul>
+            )}
+          </section>
           </div>
         </div>
       ) : null}
@@ -402,8 +428,8 @@ export default async function PartePage({
       {seccion === 'polizas' ? (
         <section className="tarjeta">
           <h2>Pólizas</h2>
-          {vista.policies.length === 0 ? (
-            <p className="meta">Sin pólizas a la fecha consultada.</p>
+          {polizasVigentes.length === 0 ? (
+            <p className="meta">Sin pólizas vigentes.</p>
           ) : (
             <div className="desborde">
               <table>
@@ -415,7 +441,7 @@ export default async function PartePage({
                   </tr>
                 </thead>
                 <tbody>
-                  {vista.policies.map((candidato) => (
+                  {polizasVigentes.map((candidato) => (
                     <tr key={candidato.policyId}>
                       <td>
                         <Link href={`/poliza/${candidato.policyId}`}>{candidato.policyNumber}</Link>

@@ -6,6 +6,7 @@
 import type postgres from 'postgres'
 
 import type { DeleteBlocker } from './policy-edit.ts'
+import { properName, sentenceCase, upperName } from './text-format.ts'
 import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -21,17 +22,27 @@ const auditar = async (sql: QueryExecutor, accion: string, partyId: string): Pro
     values (authz.usuario(), 'app', ${accion}, 'party', ${partyId}, 'ok')`
 }
 
-/** Nombre y apellido de una persona. El encabezado y las búsquedas leen de acá. */
+/** Largo máximo del nombre y del apellido de una persona. */
+export const PERSON_NAME_MAX = 30
+
+/** Largo máximo de la descripción de un cliente. */
+export const DESCRIPTION_MAX = 150
+
+export const RATINGS = ['A', 'AA', 'AAA'] as const
+export type Rating = (typeof RATINGS)[number]
+
+/** Nombre y apellido de una persona, como nombre propio. El encabezado y las búsquedas leen de acá. */
 export const updatePersonName = async (
   sql: QueryExecutor,
   partyId: string,
   firstName: string,
   lastName: string,
 ): Promise<PartyEditResult> => {
-  const nombre = firstName.trim().replace(/\s+/g, ' ')
-  const apellido = lastName.trim().replace(/\s+/g, ' ')
+  const nombre = properName(firstName)
+  const apellido = properName(lastName)
   if (nombre === '' && apellido === '') return { kind: 'invalid', message: 'El nombre no puede quedar vacío.' }
-  if (nombre.length > 80 || apellido.length > 80) return { kind: 'invalid', message: 'El nombre es demasiado largo.' }
+  if (nombre.length > PERSON_NAME_MAX || apellido.length > PERSON_NAME_MAX)
+    return { kind: 'invalid', message: `El nombre y el apellido van con hasta ${String(PERSON_NAME_MAX)} caracteres cada uno.` }
   const filas = await sql`
     update person_profile set first_name = ${nombre}, last_name = ${apellido} where party_id = ${partyId} returning party_id`
   if (filas.length === 0) return { kind: 'not_found' }
@@ -53,9 +64,9 @@ export const updatePersonDni = async (sql: QueryExecutor, partyId: string, dni: 
   return { kind: 'ok' }
 }
 
-/** Razón social de una empresa. El encabezado la toma de acá: se limpia el nombre de fantasía. */
+/** Razón social de una empresa, en mayúsculas. El encabezado la toma de acá: se limpia el nombre de fantasía. */
 export const updateOrganizationName = async (sql: QueryExecutor, partyId: string, legalName: string): Promise<PartyEditResult> => {
-  const nombre = legalName.trim().replace(/\s+/g, ' ')
+  const nombre = upperName(legalName)
   if (nombre === '') return { kind: 'invalid', message: 'La razón social no puede quedar vacía.' }
   if (nombre.length > 160) return { kind: 'invalid', message: 'La razón social es demasiado larga.' }
   const filas = await sql`
@@ -63,6 +74,33 @@ export const updateOrganizationName = async (sql: QueryExecutor, partyId: string
   if (filas.length === 0) return { kind: 'not_found' }
   await sql`update party set display_name_cache = ${nombre}, updated_at = now() where id = ${partyId}`
   await auditar(sql, 'party.update_name', partyId)
+  return { kind: 'ok' }
+}
+
+/** Descripción de un cliente, tipo oración y con hasta 150 caracteres. Vacío la borra. */
+export const updatePartyDescription = async (sql: QueryExecutor, partyId: string, description: string): Promise<PartyEditResult> => {
+  const texto = sentenceCase(description)
+  if (texto.length > DESCRIPTION_MAX)
+    return { kind: 'invalid', message: `La descripción va con hasta ${String(DESCRIPTION_MAX)} caracteres.` }
+  const filas = await sql`
+    update party set description = ${texto === '' ? null : texto}, updated_at = now()
+    where id = ${partyId} and status = 'ACTIVE' returning id`
+  if (filas.length === 0) return { kind: 'not_found' }
+  await auditar(sql, 'party.update_description', partyId)
+  return { kind: 'ok' }
+}
+
+export const isRating = (valor: unknown): valor is Rating => typeof valor === 'string' && (RATINGS as readonly string[]).includes(valor)
+
+/** Calificación de un cliente: A, AA o AAA. Vacío la borra. */
+export const updatePartyRating = async (sql: QueryExecutor, partyId: string, rating: string): Promise<PartyEditResult> => {
+  const valor = rating.trim()
+  if (valor !== '' && !isRating(valor)) return { kind: 'invalid', message: 'Elegí A, AA o AAA.' }
+  const filas = await sql`
+    update party set rating = ${valor === '' ? null : valor}, updated_at = now()
+    where id = ${partyId} and status = 'ACTIVE' returning id`
+  if (filas.length === 0) return { kind: 'not_found' }
+  await auditar(sql, 'party.update_rating', partyId)
   return { kind: 'ok' }
 }
 

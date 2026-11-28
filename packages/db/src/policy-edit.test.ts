@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { cancelOption, effectiveStatus, parseAmount, statusFromZoho } from './policy-edit.ts'
+import { cancelOption, effectiveStatus, inForce, parseAmount, statusFromZoho } from './policy-edit.ts'
 
 describe('datos de póliza', () => {
   it('lee importes como los escribe el equipo', () => {
@@ -37,5 +37,21 @@ describe('datos de póliza', () => {
     assert.equal(cancelOption('ACTIVE', '2026-11-27', '2026-11-27'), null, 'vence hoy')
     assert.equal(cancelOption('EXPIRED', '2026-12-31', '2026-11-27'), null)
     assert.equal(cancelOption('CANCELLED', '2026-10-31', '2026-11-27'), null)
+  })
+})
+
+describe('inForce', () => {
+  const poliza = (id: string, status: string | null, termEndDate: string) => ({ id, currentVersion: { status, termEndDate } })
+  it('deja sólo las Vigentes que no llegaron a su fin de vigencia', () => {
+    const polizas = [
+      poliza('vigente', 'ACTIVE', '2027-03-01'),
+      poliza('vence-hoy', 'ACTIVE', '2026-11-28'),
+      poliza('vencida', 'EXPIRED', '2026-01-01'),
+      poliza('anulada', 'CANCELLED', '2027-03-01'),
+      poliza('renovada', 'RENEWED', '2027-03-01'),
+      poliza('sin-estado', null, '2027-03-01'),
+      { id: 'sin-version', currentVersion: null },
+    ]
+    assert.deepEqual(inForce(polizas, '2026-11-28').map((p) => p.id), ['vigente'])
   })
 })

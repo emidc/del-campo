@@ -143,6 +143,10 @@ export interface PartyOverview {
   readonly cuit: string | null
   /** La carpeta de Drive del cliente: la comprobada por una persona o, si no hay, la que informó Zoho. */
   readonly driveFolderUrl: string | null
+  /** Hasta 150 caracteres, tipo oración (0038). */
+  readonly description: string | null
+  /** A, AA o AAA (0038). */
+  readonly rating: string | null
   readonly policies: readonly PolicyCandidate[]
   readonly organizations: readonly PartyMembershipSummary[]
   readonly contacts: readonly PartyMembershipSummary[]
@@ -239,6 +243,8 @@ interface PartyRow {
   readonly dni: string | null
   readonly cuit: string | null
   readonly drive_folder_url: string | null
+  readonly description: string | null
+  readonly rating: string | null
 }
 
 interface MembershipRow {
@@ -821,6 +827,8 @@ export const getPartyOverview = async (
       pp.last_name,
       pp.dni,
       op.cuit,
+      p.description,
+      p.rating,
       (
         select dl.drive_url from document_link dl
         where dl.resource_type = 'PARTY' and dl.resource_id = p.id
@@ -927,6 +935,8 @@ export const getPartyOverview = async (
     dni: party.dni,
     cuit: party.cuit,
     driveFolderUrl: party.drive_folder_url,
+    description: party.description,
+    rating: party.rating,
     policies,
     organizations: organizationRows.map(membershipFromRow),
     contacts: contactRows.map(membershipFromRow),

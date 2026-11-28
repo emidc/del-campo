@@ -7,7 +7,8 @@ import type postgres from 'postgres'
 
 import { addContactPoint, cleanContact } from './contact-point.ts'
 import type { PartyEditResult } from './party-edit.ts'
-import { updateDriveFolder, updateOrganizationCuit, updatePersonDni } from './party-edit.ts'
+import { PERSON_NAME_MAX, updateDriveFolder, updateOrganizationCuit, updatePersonDni } from './party-edit.ts'
+import { properName, upperName } from './text-format.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -50,11 +51,14 @@ const comprobar = (resultado: PartyEditResult): void => {
  * Corre dentro de la transacción del llamador: un error revierte todo.
  */
 export const createProspect = async (sql: QueryExecutor, datos: NewProspect): Promise<NewProspectResult> => {
-  const nombre = datos.name.trim().replace(/\s+/g, ' ')
-  const apellido = datos.lastName.trim().replace(/\s+/g, ' ')
-  if (datos.kind === 'PERSON' && nombre === '' && apellido === '') return { kind: 'invalid', message: 'Cargá el nombre o el apellido.' }
-  if (datos.kind === 'ORGANIZATION' && nombre === '') return { kind: 'invalid', message: 'Cargá la razón social.' }
-  if (nombre.length > 160 || apellido.length > 80) return { kind: 'invalid', message: 'El nombre es demasiado largo.' }
+  const persona = datos.kind === 'PERSON'
+  const nombre = persona ? properName(datos.name) : upperName(datos.name)
+  const apellido = persona ? properName(datos.lastName) : ''
+  if (persona && nombre === '' && apellido === '') return { kind: 'invalid', message: 'Cargá el nombre o el apellido.' }
+  if (!persona && nombre === '') return { kind: 'invalid', message: 'Cargá la razón social.' }
+  if (persona && (nombre.length > PERSON_NAME_MAX || apellido.length > PERSON_NAME_MAX))
+    return { kind: 'invalid', message: `El nombre y el apellido van con hasta ${String(PERSON_NAME_MAX)} caracteres cada uno.` }
+  if (nombre.length > 160) return { kind: 'invalid', message: 'La razón social es demasiado larga.' }
   const telefono = datos.phone.trim() === '' ? null : cleanContact('PHONE', datos.phone)
   if (telefono === null && datos.phone.trim() !== '') return { kind: 'invalid', message: 'El teléfono va con característica, por ejemplo 261 555 0101.' }
   const mail = datos.email.trim() === '' ? null : cleanContact('EMAIL', datos.email)

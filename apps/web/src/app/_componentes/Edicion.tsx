@@ -69,6 +69,7 @@ export function CampoEditable({
   valor,
   tipo = 'text',
   opciones,
+  largo,
   accion,
   ocultos,
   children,
@@ -77,6 +78,8 @@ export function CampoEditable({
   readonly valor: string
   readonly tipo?: 'text' | 'date' | 'importe' | 'select' | 'url'
   readonly opciones?: readonly Opcion[]
+  /** Largo máximo del texto; por omisión 160 (500 en una URL). */
+  readonly largo?: number
   readonly accion: Accion
   readonly ocultos: Ocultos
   readonly children: ReactNode
@@ -108,7 +111,7 @@ export function CampoEditable({
                 inputMode={tipo === 'importe' ? 'decimal' : undefined}
                 defaultValue={valor}
                 aria-label={etiqueta}
-                maxLength={tipo === 'url' ? 500 : 160}
+                maxLength={largo ?? (tipo === 'url' ? 500 : 160)}
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') cerrar()
@@ -158,8 +161,8 @@ export function NombreEditable({
         {editando ? (
           <form action={enviar} className="edicion-en-fila">
             <CamposOcultos ocultos={ocultos} />
-            <input name="nombre" defaultValue={nombre} aria-label="Nombre" placeholder="Nombre" maxLength={80} autoFocus />
-            <input name="apellido" defaultValue={apellido} aria-label="Apellido" placeholder="Apellido" maxLength={80} />
+            <input name="nombre" defaultValue={nombre} aria-label="Nombre" placeholder="Nombre" maxLength={30} autoFocus />
+            <input name="apellido" defaultValue={apellido} aria-label="Apellido" placeholder="Apellido" maxLength={30} />
             <Confirmar onCancelar={cerrar} />
             {estado?.ok === false ? (
               <p className="error-en-fila" role="alert">
