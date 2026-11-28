@@ -17,6 +17,16 @@ export const properName = (texto: string): string => {
   return base.replace(/(^|[\s'-])(\p{L})/gu, (_t, previo: string, letra: string) => `${previo}${letra.toLocaleUpperCase('es-AR')}`)
 }
 
+/** Un CUIT de 11 dígitos con guiones (20-34068833-4). Lo que no tiene 11 dígitos queda como vino. */
+export const formatCuit = <T extends string | null>(cuit: T): T => {
+  if (cuit === null) return cuit
+  const d = cuit.replace(/\D/g, '')
+  return (d.length === 11 ? `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}` : cuit) as T
+}
+
+/** Un DNI sólo con sus dígitos, sin puntos ni espacios. */
+export const formatDni = <T extends string | null>(dni: T): T => (dni === null ? dni : (dni.replace(/\D/g, '') || dni) as T)
+
 /** Razón social: todo en mayúsculas. */
 export const upperName = (texto: string): string => colapsar(texto).toLocaleUpperCase('es-AR')
 

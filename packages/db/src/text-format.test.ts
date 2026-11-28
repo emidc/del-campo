@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { properName, sentenceCase, upperName } from './text-format.ts'
+import { formatCuit, formatDni, properName, sentenceCase, upperName } from './text-format.ts'
 
 describe('properName', () => {
   it('pone mayúscula en la primera letra de cada palabra', () => {
@@ -31,5 +31,18 @@ describe('sentenceCase', () => {
   })
   it('respeta las siglas en un texto con minúsculas', () => {
     assert.equal(sentenceCase('proveedor de YPF'), 'Proveedor de YPF')
+  })
+})
+
+describe('formatCuit y formatDni', () => {
+  it('muestra el CUIT con guiones, venga como venga', () => {
+    assert.equal(formatCuit('20340688334'), '20-34068833-4')
+    assert.equal(formatCuit('20-34068833-4'), '20-34068833-4')
+    assert.equal(formatCuit('123'), '123')
+    assert.equal(formatCuit(null), null)
+  })
+  it('muestra el DNI sólo con números', () => {
+    assert.equal(formatDni('30.123 456'), '30123456')
+    assert.equal(formatDni(null), null)
   })
 })

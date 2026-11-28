@@ -16,6 +16,7 @@ import {
   convertirEnCliente,
   corregirContacto,
   describirBloqueos,
+  editarActividad,
   editarCalificacion,
   editarCarpeta,
   editarCuit,
@@ -141,6 +142,13 @@ export async function guardarDescripcion(_previo: Resultado, form: FormData): Pr
   const parte = parteDe(form)
   if (parte === null) return sinParte
   return deEdicion(parte, await intentar(editarDescripcion(principal, parte, texto(form, 'valor'))))
+}
+
+export async function guardarActividad(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = parteDe(form)
+  if (parte === null) return sinParte
+  return deEdicion(parte, await intentar(editarActividad(principal, parte, texto(form, 'valor'))))
 }
 
 export async function guardarCalificacion(_previo: Resultado, form: FormData): Promise<Resultado> {

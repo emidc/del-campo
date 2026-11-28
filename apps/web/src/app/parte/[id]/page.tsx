@@ -1,4 +1,5 @@
 import {
+  ACTIVITY_MAX,
   ESTADOS_DE_GESTION,
   ESTADOS_DE_TAREA,
   ORIGENES_DE_PROSPECTO,
@@ -36,6 +37,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import {
   eliminar,
+  guardarActividad,
   guardarCalificacion,
   guardarCarpeta,
   guardarCuit,
@@ -253,6 +255,17 @@ export default async function PartePage({
               >
                 {vista.description ?? '—'}
               </CampoEditable>
+              {esEmpresa ? (
+                <CampoEditable
+                  etiqueta="Actividad"
+                  valor={vista.activity ?? ''}
+                  largo={ACTIVITY_MAX}
+                  accion={guardarActividad}
+                  ocultos={{ parte: vista.partyId }}
+                >
+                  {vista.activity ?? '—'}
+                </CampoEditable>
+              ) : null}
               <CampoEditable
                 etiqueta="Calificación"
                 tipo="select"

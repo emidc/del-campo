@@ -14,6 +14,7 @@ import {
   bloqueosDeContactoCon,
   buscarEmpresasCon,
   buscarPersonasCon,
+  editarActividadCon,
   editarCalificacionCon,
   editarCarpetaCon,
   editarCuitCon,
@@ -498,12 +499,12 @@ describe('ficha del contacto', () => {
     })
   })
 
-  it('guarda el nombre como nombre propio, con hasta 30 caracteres', async () => {
+  it('guarda el nombre como nombre propio, con hasta 100 caracteres entre nombre y apellido', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       assert.deepEqual(await editarNombreCon(tx, quien, m.ana, 'ANA MARÍA', 'de la sintética'), { kind: 'ok' })
       assert.equal((await getPartyOverview(tx, m.ana, '2026-11-21', '2026-11-21T12:00:00Z'))?.displayName, 'Ana María De La Sintética')
-      assert.equal((await editarNombreCon(tx, quien, m.ana, 'a'.repeat(31), 'Sintética')).kind, 'invalid')
+      assert.equal((await editarNombreCon(tx, quien, m.ana, 'a'.repeat(95), 'Sintética')).kind, 'invalid')
     })
   })
 
@@ -584,7 +585,12 @@ describe('ficha de la empresa', () => {
 
       const vista = await getPartyOverview(tx, org, '2026-11-21', '2026-11-21T12:00:00Z')
       assert.equal(vista?.displayName, '001 - BODEGA SINTÉTICA SA', 'la razón social va en mayúsculas')
-      assert.equal(vista.cuit, '30-71234567-9')
+      assert.equal(vista.cuit, '30-71234567-9', 'se muestra con guiones')
+      const guardado = await tx<{ cuit: string }[]>`select cuit from organization_profile where party_id = ${org}`
+      assert.equal(uno(guardado).cuit, '30712345679', 'se guardan sólo los números')
+      assert.deepEqual(await editarActividadCon(tx, quien, org, 'ELABORACIÓN DE VINOS. EXPORTA EN BOTELLA'), { kind: 'ok' })
+      assert.equal((await editarActividadCon(tx, quien, org, 'x'.repeat(501))).kind, 'invalid')
+      assert.equal((await getPartyOverview(tx, org, '2026-11-21', '2026-11-21T12:00:00Z'))?.activity, 'Elaboración de vinos. Exporta en botella')
       assert.equal(vista.driveFolderUrl, carpeta, 'reemplaza a la de Zoho')
       const enlaces = await tx<{ n: number }[]>`select count(*)::int as n from document_link where resource_type = 'PARTY' and resource_id = ${org}`
       assert.equal(uno(enlaces).n, 1)

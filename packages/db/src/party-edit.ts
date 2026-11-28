@@ -6,7 +6,7 @@
 import type postgres from 'postgres'
 
 import type { DeleteBlocker } from './policy-edit.ts'
-import { properName, sentenceCase, upperName } from './text-format.ts'
+import { formatCuit, properName, sentenceCase, upperName } from './text-format.ts'
 import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -22,11 +22,14 @@ const auditar = async (sql: QueryExecutor, accion: string, partyId: string): Pro
     values (authz.usuario(), 'app', ${accion}, 'party', ${partyId}, 'ok')`
 }
 
-/** Largo máximo del nombre y del apellido de una persona. */
-export const PERSON_NAME_MAX = 30
+/** Largo máximo del nombre completo de una persona: nombre y apellido juntos. */
+export const PERSON_NAME_MAX = 100
 
 /** Largo máximo de la descripción de un cliente. */
 export const DESCRIPTION_MAX = 150
+
+/** Largo máximo de la actividad de una empresa. */
+export const ACTIVITY_MAX = 500
 
 export const RATINGS = ['A', 'AA', 'AAA'] as const
 export type Rating = (typeof RATINGS)[number]
@@ -41,13 +44,13 @@ export const updatePersonName = async (
   const nombre = properName(firstName)
   const apellido = properName(lastName)
   if (nombre === '' && apellido === '') return { kind: 'invalid', message: 'El nombre no puede quedar vacío.' }
-  if (nombre.length > PERSON_NAME_MAX || apellido.length > PERSON_NAME_MAX)
-    return { kind: 'invalid', message: `El nombre y el apellido van con hasta ${String(PERSON_NAME_MAX)} caracteres cada uno.` }
+  const completo = [nombre, apellido].filter((p) => p !== '').join(' ')
+  if (completo.length > PERSON_NAME_MAX) return { kind: 'invalid', message: `El nombre completo va con hasta ${String(PERSON_NAME_MAX)} caracteres.` }
   const filas = await sql`
     update person_profile set first_name = ${nombre}, last_name = ${apellido} where party_id = ${partyId} returning party_id`
   if (filas.length === 0) return { kind: 'not_found' }
   await sql`
-    update party set display_name_cache = ${[nombre, apellido].filter((p) => p !== '').join(' ')}, updated_at = now()
+    update party set display_name_cache = ${completo}, updated_at = now()
     where id = ${partyId}`
   await auditar(sql, 'party.update_name', partyId)
   return { kind: 'ok' }
@@ -90,6 +93,18 @@ export const updatePartyDescription = async (sql: QueryExecutor, partyId: string
   return { kind: 'ok' }
 }
 
+/** Actividad de una empresa, tipo oración y con hasta 500 caracteres. Vacío la borra. */
+export const updateOrganizationActivity = async (sql: QueryExecutor, partyId: string, activity: string): Promise<PartyEditResult> => {
+  const texto = sentenceCase(activity)
+  if (texto.length > ACTIVITY_MAX) return { kind: 'invalid', message: `La actividad va con hasta ${String(ACTIVITY_MAX)} caracteres.` }
+  const filas = await sql`
+    update party set activity = ${texto === '' ? null : texto}, updated_at = now()
+    where id = ${partyId} and status = 'ACTIVE' and kind = 'ORGANIZATION' returning id`
+  if (filas.length === 0) return { kind: 'not_found' }
+  await auditar(sql, 'party.update_activity', partyId)
+  return { kind: 'ok' }
+}
+
 export const isRating = (valor: unknown): valor is Rating => typeof valor === 'string' && (RATINGS as readonly string[]).includes(valor)
 
 /** Calificación de un cliente: A, AA o AAA. Vacío la borra. */
@@ -104,11 +119,11 @@ export const updatePartyRating = async (sql: QueryExecutor, partyId: string, rat
   return { kind: 'ok' }
 }
 
-/** CUIT de una empresa: 11 dígitos, con o sin guiones; se guarda como 30-12345678-9. Vacío lo borra. */
+/** CUIT de una empresa: 11 dígitos, con o sin guiones; se guardan sólo los dígitos y se muestra 30-12345678-9. Vacío lo borra. */
 export const updateOrganizationCuit = async (sql: QueryExecutor, partyId: string, cuit: string): Promise<PartyEditResult> => {
   const digitos = cuit.replace(/[\s.-]/g, '')
   if (digitos !== '' && !/^\d{11}$/.test(digitos)) return { kind: 'invalid', message: 'El CUIT va con 11 dígitos, por ejemplo 30-12345678-9.' }
-  const valor = digitos === '' ? null : `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`
+  const valor = digitos === '' ? null : digitos
   const filas = await sql`update organization_profile set cuit = ${valor} where party_id = ${partyId} returning party_id`
   if (filas.length === 0) return { kind: 'not_found' }
   await auditar(sql, 'party.update_cuit', partyId)
@@ -184,13 +199,16 @@ export const searchOrganizations = async (sql: QueryExecutor, texto: string): Pr
   const buscado = texto.trim()
   if (buscado.length < 2) return []
   const patron = `%${buscado.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-  return sql<OrganizationOption[]>`
+  const digitos = buscado.replace(/\D/g, '')
+  const filas = await sql<OrganizationOption[]>`
     select op.party_id as "partyId", coalesce(op.trade_name, op.legal_name) as "displayName", op.cuit
     from organization_profile op
     join party p on p.id = op.party_id and p.status = 'ACTIVE'
-    where op.legal_name ilike ${patron} or op.trade_name ilike ${patron} or op.cuit ilike ${patron}
+    where op.legal_name ilike ${patron} or op.trade_name ilike ${patron}
+      or (${digitos} <> '' and regexp_replace(coalesce(op.cuit, ''), '\D', '', 'g') like ${`%${digitos}%`})
     order by coalesce(op.trade_name, op.legal_name), op.party_id
     limit 10`
+  return filas.map((f) => ({ ...f, cuit: formatCuit(f.cuit) }))
 }
 
 /** Asocia una persona a una empresa que ya existe en Broker OS. Si ya estaba asociada, no duplica. */

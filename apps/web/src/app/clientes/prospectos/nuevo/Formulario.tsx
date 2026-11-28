@@ -58,11 +58,11 @@ export function FormularioDeProspecto({ origenes }: { readonly origenes: readonl
         <>
           <div className="campo">
             <label htmlFor="nombre">Nombre</label>
-            <input id="nombre" name="nombre" maxLength={30} />
+            <input id="nombre" name="nombre" maxLength={100} />
           </div>
           <div className="campo">
             <label htmlFor="apellido">Apellido</label>
-            <input id="apellido" name="apellido" maxLength={30} />
+            <input id="apellido" name="apellido" maxLength={100} />
           </div>
           <div className="campo">
             <label htmlFor="dni">DNI (opcional)</label>

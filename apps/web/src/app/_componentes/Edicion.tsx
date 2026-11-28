@@ -161,8 +161,8 @@ export function NombreEditable({
         {editando ? (
           <form action={enviar} className="edicion-en-fila">
             <CamposOcultos ocultos={ocultos} />
-            <input name="nombre" defaultValue={nombre} aria-label="Nombre" placeholder="Nombre" maxLength={30} autoFocus />
-            <input name="apellido" defaultValue={apellido} aria-label="Apellido" placeholder="Apellido" maxLength={30} />
+            <input name="nombre" defaultValue={nombre} aria-label="Nombre" placeholder="Nombre" maxLength={100} autoFocus />
+            <input name="apellido" defaultValue={apellido} aria-label="Apellido" placeholder="Apellido" maxLength={100} />
             <Confirmar onCancelar={cerrar} />
             {estado?.ok === false ? (
               <p className="error-en-fila" role="alert">

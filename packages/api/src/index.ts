@@ -325,6 +325,7 @@ export type {
   RenewalInput,
 } from './polizas/edicion.ts'
 export {
+  ACTIVITY_MAX,
   DESCRIPTION_MAX,
   PERSON_NAME_MAX,
   RATINGS,
@@ -333,6 +334,7 @@ export {
   bloqueosDeContacto,
   buscarEmpresas,
   buscarPersonas,
+  editarActividad,
   editarCalificacion,
   editarCarpeta,
   editarCuit,

@@ -211,6 +211,7 @@ export type {
   RenewalInput,
 } from './policy-edit.ts'
 export {
+  ACTIVITY_MAX,
   DESCRIPTION_MAX,
   PERSON_NAME_MAX,
   RATINGS,
@@ -225,6 +226,7 @@ export {
   updateDriveFolder,
   updateMessageOwner,
   updateOrganizationCuit,
+  updateOrganizationActivity,
   updateOrganizationName,
   updatePartyDescription,
   updatePartyRating,
@@ -232,7 +234,7 @@ export {
   updatePersonName,
 } from './party-edit.ts'
 export type { OrganizationOption, PartyEditResult, PersonOption, Rating } from './party-edit.ts'
-export { properName, sentenceCase, upperName } from './text-format.ts'
+export { formatCuit, formatDni, properName, sentenceCase, upperName } from './text-format.ts'
 
 // Prospectos (0025).
 export {

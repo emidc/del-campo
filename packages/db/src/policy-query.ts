@@ -1,5 +1,8 @@
 import type postgres from 'postgres'
 
+import { todayInMendoza } from './policy-edit.ts'
+import { formatCuit, formatDni } from './text-format.ts'
+
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 type DateValue = Date | string
 
@@ -147,6 +150,8 @@ export interface PartyOverview {
   readonly description: string | null
   /** A, AA o AAA (0038). */
   readonly rating: string | null
+  /** Sólo empresas: hasta 500 caracteres, tipo oración (0038). */
+  readonly activity: string | null
   readonly policies: readonly PolicyCandidate[]
   readonly organizations: readonly PartyMembershipSummary[]
   readonly contacts: readonly PartyMembershipSummary[]
@@ -245,6 +250,7 @@ interface PartyRow {
   readonly drive_folder_url: string | null
   readonly description: string | null
   readonly rating: string | null
+  readonly activity: string | null
 }
 
 interface MembershipRow {
@@ -300,8 +306,8 @@ const holderFromRow = (row: CandidateRow): HolderSummary | null => {
     partyId: row.holder_party_id,
     kind: row.holder_kind,
     displayName: row.holder_display_name,
-    dni: row.holder_dni,
-    cuit: row.holder_cuit,
+    dni: formatDni(row.holder_dni),
+    cuit: formatCuit(row.holder_cuit),
   }
 }
 
@@ -437,7 +443,7 @@ export const searchPolicies = async (
     where (${firstName}::text is null or pp.first_name ilike '%' || ${firstName}::text || '%')
       and (${lastName}::text is null or pp.last_name ilike '%' || ${lastName}::text || '%')
       and (${dni}::text is null or lower(pp.dni) = lower(${dni}::text))
-      and (${cuit}::text is null or lower(op.cuit) = lower(${cuit}::text))
+      and (${cuit}::text is null or regexp_replace(coalesce(op.cuit, ''), '\D', '', 'g') = regexp_replace(${cuit}::text, '\D', '', 'g'))
       and (
         ${company}::text is null
         or op.legal_name ilike '%' || ${company}::text || '%'
@@ -649,8 +655,8 @@ export const getPolicyDetail = async (
       partyId: row.holder_party_id,
       kind: row.holder_kind,
       displayName: row.holder_display_name,
-      dni: row.holder_dni,
-      cuit: row.holder_cuit,
+      dni: formatDni(row.holder_dni),
+      cuit: formatCuit(row.holder_cuit),
     },
     productReference: row.product_reference,
     renewalMode: row.renewal_mode,
@@ -829,6 +835,7 @@ export const getPartyOverview = async (
       op.cuit,
       p.description,
       p.rating,
+      p.activity,
       (
         select dl.drive_url from document_link dl
         where dl.resource_type = 'PARTY' and dl.resource_id = p.id
@@ -932,11 +939,12 @@ export const getPartyOverview = async (
     displayName: party.display_name,
     firstName: party.first_name,
     lastName: party.last_name,
-    dni: party.dni,
-    cuit: party.cuit,
+    dni: formatDni(party.dni),
+    cuit: formatCuit(party.cuit),
     driveFolderUrl: party.drive_folder_url,
     description: party.description,
     rating: party.rating,
+    activity: party.activity,
     policies,
     organizations: organizationRows.map(membershipFromRow),
     contacts: contactRows.map(membershipFromRow),
@@ -949,6 +957,9 @@ export interface ClientSummary {
   readonly displayName: string
   readonly dni: string | null
   readonly cuit: string | null
+  readonly description: string | null
+  readonly rating: string | null
+  /** Pólizas vigentes hoy: versión Vigente que no llegó a su fin de vigencia. */
   readonly policies: number
   readonly contacts: number
 }
@@ -965,6 +976,8 @@ interface ClientRow {
   readonly display_name: string | null
   readonly dni: string | null
   readonly cuit: string | null
+  readonly description: string | null
+  readonly rating: string | null
   readonly policies: number
   readonly contacts: number
   readonly total: number
@@ -980,6 +993,7 @@ export const listClients = async (
   kind: 'PERSON' | 'ORGANIZATION',
   text: string,
   limit: number,
+  today: string = todayInMendoza(),
 ): Promise<ClientList> => {
   const needle = text.trim()
   const pattern = `%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
@@ -998,7 +1012,9 @@ export const listClients = async (
         nullif(concat_ws(' ', pp.last_name, pp.first_name), '') as sort_name,
         op.legal_name,
         pp.dni,
-        op.cuit
+        op.cuit,
+        p.description,
+        p.rating
       from party p
       left join person_profile pp on pp.party_id = p.id
       left join organization_profile op on op.party_id = p.id
@@ -1028,7 +1044,14 @@ export const listClients = async (
       m.display_name,
       m.dni,
       m.cuit,
-      (select count(distinct pv.policy_id) from policy_version pv where pv.holder_party_id = m.party_id)::int as policies,
+      m.description,
+      m.rating,
+      (
+        select count(distinct pv.policy_id) from policy_version pv
+        where pv.holder_party_id = m.party_id
+          and (pv.effective_to is null or pv.effective_to > ${today}::date)
+          and pv.status = 'ACTIVE' and pv.term_end_date > ${today}::date
+      )::int as policies,
       (
         select count(distinct om.person_party_id)
         from organization_membership om
@@ -1036,7 +1059,10 @@ export const listClients = async (
       )::int as contacts,
       (count(*) over ())::int as total
     from matching m
-    order by lower(coalesce(m.sort_name, m.display_name, '')), m.party_id
+    order by
+      case m.rating when 'AAA' then 0 when 'AA' then 1 when 'A' then 2 else 3 end,
+      lower(coalesce(m.sort_name, m.display_name, '')),
+      m.party_id
     limit ${limit}
   `
   return {
@@ -1044,8 +1070,10 @@ export const listClients = async (
       partyId: row.party_id,
       kind: row.kind,
       displayName: row.display_name ?? 'sin nombre',
-      dni: row.dni,
-      cuit: row.cuit,
+      dni: formatDni(row.dni),
+      cuit: formatCuit(row.cuit),
+      description: row.description,
+      rating: row.rating,
       policies: row.policies,
       contacts: row.contacts,
     })),

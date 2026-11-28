@@ -15,6 +15,7 @@ import {
   updateMessageOwner,
   updateOrganizationCuit,
   updateOrganizationName,
+  updateOrganizationActivity,
   updatePartyDescription,
   updatePartyRating,
   updatePersonDni,
@@ -28,7 +29,7 @@ import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 
 export type { OrganizationOption, PartyEditResult, PersonOption }
-export { DESCRIPTION_MAX, PERSON_NAME_MAX, RATINGS } from '@del-campo/db'
+export { ACTIVITY_MAX, DESCRIPTION_MAX, PERSON_NAME_MAX, RATINGS } from '@del-campo/db'
 
 const noEncontrado: PartyEditResult = { kind: 'not_found' }
 
@@ -57,6 +58,9 @@ export const editarCarpetaCon = (conexion: Conexion, principal: Principal, party
 
 export const editarDescripcionCon = (conexion: Conexion, principal: Principal, partyId: string, texto: string): Promise<PartyEditResult> =>
   esUuid(partyId) ? conDatos(conexion, principal, (tx) => updatePartyDescription(tx, partyId, texto)) : Promise.resolve(noEncontrado)
+
+export const editarActividadCon = (conexion: Conexion, principal: Principal, partyId: string, texto: string): Promise<PartyEditResult> =>
+  esUuid(partyId) ? conDatos(conexion, principal, (tx) => updateOrganizationActivity(tx, partyId, texto)) : Promise.resolve(noEncontrado)
 
 export const editarCalificacionCon = (conexion: Conexion, principal: Principal, partyId: string, valor: string): Promise<PartyEditResult> =>
   esUuid(partyId) ? conDatos(conexion, principal, (tx) => updatePartyRating(tx, partyId, valor)) : Promise.resolve(noEncontrado)
@@ -95,6 +99,8 @@ export const editarCuit = (principal: Principal, partyId: string, cuit: string):
 export const editarCarpeta = (principal: Principal, partyId: string, url: string): Promise<PartyEditResult> => editarCarpetaCon(sql(), principal, partyId, url)
 export const editarDescripcion = (principal: Principal, partyId: string, texto: string): Promise<PartyEditResult> =>
   editarDescripcionCon(sql(), principal, partyId, texto)
+export const editarActividad = (principal: Principal, partyId: string, texto: string): Promise<PartyEditResult> =>
+  editarActividadCon(sql(), principal, partyId, texto)
 export const editarCalificacion = (principal: Principal, partyId: string, valor: string): Promise<PartyEditResult> =>
   editarCalificacionCon(sql(), principal, partyId, valor)
 export const buscarPersonas = (principal: Principal, texto: string): Promise<PersonOption[]> => buscarPersonasCon(sql(), principal, texto)
