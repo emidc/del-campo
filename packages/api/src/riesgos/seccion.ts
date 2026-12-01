@@ -1,5 +1,5 @@
-// T-0061 — La sección Riesgos de la ficha de empresa: las listas de la planilla (Riesgos,
-// Acciones, Transferencia, Fuentes) y lo que guardó el modelo de riesgos (ubicaciones,
+// T-0061 — La sección Riesgos de la ficha de empresa: las listas (Riesgos, Acciones,
+// Transferencia, Retenciones, Información faltante, Fuentes) y lo que guardó el modelo de riesgos (ubicaciones,
 // relevamientos, conclusiones del agente). Todo de la base de Broker OS, por `conDatos`:
 // como `broker_app`, a nombre de quien mira, con RLS decidiendo. Sólo el equipo lo ve.
 
@@ -7,7 +7,7 @@ import type { Conclusion, CurrentFact, Location, RiskItem, RiskItemFields, RiskL
 import {
   RISK_LISTS,
   cleanRiskItemCode,
-  cleanRiskItemFields,
+  checkRiskItemFields,
   commentRiskItem,
   createRiskItem,
   listConclusions,
@@ -52,13 +52,14 @@ export const riesgosDeEmpresaCon = async (conexion: Conexion, principal: Princip
 export const listasDeRiesgos = async (principal: Principal, partyId: string): Promise<RiesgosDeEmpresa> =>
   riesgosDeEmpresaCon(sql(), principal, partyId)
 
-export type ResultadoDeItem = 'guardado' | 'repetido' | 'codigo_invalido' | 'demasiado_largo' | 'inexistente' | 'vacio'
+export type ResultadoDeItem = 'guardado' | 'repetido' | 'codigo_invalido' | 'demasiado_largo' | 'valor_invalido' | 'inexistente' | 'vacio'
 
 export const MENSAJE_DE_ITEM: Readonly<Record<ResultadoDeItem, string>> = {
   guardado: 'Guardado.',
   repetido: 'Ya hay un ítem con ese código en esta lista.',
   codigo_invalido: 'El código va con una letra y números, por ejemplo R30 o A27.',
   demasiado_largo: 'Algún campo es demasiado largo (hasta 4000 caracteres).',
+  valor_invalido: 'Probabilidad, impacto y vulnerabilidad van de 1 a 5, y las columnas con opciones aceptan sólo esas opciones.',
   inexistente: 'Ese ítem ya no existe.',
   vacio: 'Escribí el comentario.',
 }
@@ -74,8 +75,9 @@ export const crearItemCon = async (
   if (!esUuid(partyId)) return 'inexistente'
   const code = cleanRiskItemCode(codigo)
   if (code === null) return 'codigo_invalido'
-  const fields = cleanRiskItemFields(lista, crudo)
-  if (fields === null) return 'demasiado_largo'
+  const campos = checkRiskItemFields(lista, crudo)
+  if (!campos.ok) return campos.reason === 'too_long' ? 'demasiado_largo' : 'valor_invalido'
+  const { fields } = campos
   const r = await conDatos(conexion, principal, (tx) => createRiskItem(tx, { partyId, list: lista, code, fields }))
   return r.kind === 'ok' ? 'guardado' : 'repetido'
 }
@@ -89,8 +91,9 @@ export const editarItemCon = async (
   crudo: Readonly<Record<string, unknown>>,
 ): Promise<ResultadoDeItem> => {
   if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
-  const fields = cleanRiskItemFields(lista, crudo)
-  if (fields === null) return 'demasiado_largo'
+  const campos = checkRiskItemFields(lista, crudo)
+  if (!campos.ok) return campos.reason === 'too_long' ? 'demasiado_largo' : 'valor_invalido'
+  const { fields } = campos
   const r = await conDatos(conexion, principal, (tx) => updateRiskItem(tx, partyId, itemId, fields))
   return r.kind === 'ok' ? 'guardado' : 'inexistente'
 }

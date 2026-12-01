@@ -9,12 +9,14 @@ import { after, describe, it } from 'node:test'
 import postgres from 'postgres'
 
 import {
+  checkRiskItemFields,
   cleanRiskItemCode,
-  cleanRiskItemFields,
   commentRiskItem,
   createRiskItem,
   listRiskItems,
   retireRiskItem,
+  riskColumnRule,
+  riskScore,
   updateRiskItem,
 } from './listas-de-riesgos.ts'
 
@@ -100,14 +102,14 @@ const comoUsuario = async (tx: postgres.TransactionSql, id: string): Promise<voi
   await tx`select set_config('authz.usuario_id', ${id}, true)`
 }
 
-describe('listas de riesgos (0030)', () => {
+describe('listas de riesgos (0030, 0040)', () => {
   it('crea, edita y da de baja un ítem, y queda quién hizo cada cambio', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       await comoUsuario(tx, m.ana)
       const creado = await createRiskItem(tx, {
         partyId: m.bodega, list: 'RIESGO', code: 'R1',
-        fields: { sector: 'Bodega', riesgo: 'Incendio o explosión', impacto: 'Alto' },
+        fields: { sector: 'Bodega', riesgo: 'Incendio o explosión', impacto: '4' },
       })
       assert.equal(creado.kind, 'ok')
       await createRiskItem(tx, { partyId: m.bodega, list: 'RIESGO', code: 'R10', fields: { riesgo: 'Robo' } })
@@ -115,14 +117,14 @@ describe('listas de riesgos (0030)', () => {
       await createRiskItem(tx, { partyId: m.bodega, list: 'ACCION', code: 'A01', fields: { accion: 'Despejar salidas' } })
 
       await comoUsuario(tx, m.beto)
-      await updateRiskItem(tx, m.bodega, creado.id, { sector: 'Bodega', riesgo: 'Incendio o explosión', impacto: 'Medio' })
+      await updateRiskItem(tx, m.bodega, creado.id, { sector: 'Bodega', riesgo: 'Incendio o explosión', impacto: '3' })
       await commentRiskItem(tx, m.bodega, creado.id, 'Revisado en la visita del 17/11.')
 
       const riesgos = await listRiskItems(tx, m.bodega, { list: 'RIESGO' })
       assert.deepEqual(riesgos.map((r) => r.code), ['R1', 'R2', 'R10'])
       const r1 = riesgos[0]
       assert.ok(r1)
-      assert.equal(r1.fields.impacto, 'Medio')
+      assert.equal(r1.fields.impacto, '3')
       assert.equal(r1.versions, 2)
       assert.equal(r1.createdByName, 'Ana')
       assert.equal(r1.updatedByName, 'Beto')
@@ -131,12 +133,12 @@ describe('listas de riesgos (0030)', () => {
       // La versión anterior queda.
       const historia = await tx<{ impacto: string }[]>`
         select fields->>'impacto' as impacto from risk_item_version where item_id = ${creado.id} order by created_at`
-      assert.deepEqual(historia.map((h) => h.impacto), ['Alto', 'Medio'])
+      assert.deepEqual(historia.map((h) => h.impacto), ['4', '3'])
 
       assert.equal((await retireRiskItem(tx, m.bodega, creado.id)).kind, 'ok')
       assert.deepEqual((await listRiskItems(tx, m.bodega, { list: 'RIESGO' })).map((r) => r.code), ['R2', 'R10'])
       const conBajas = await listRiskItems(tx, m.bodega, { list: 'RIESGO', includeRetired: true })
-      assert.equal(conBajas.find((r) => r.code === 'R1')?.fields.impacto, 'Medio')
+      assert.equal(conBajas.find((r) => r.code === 'R1')?.fields.impacto, '3')
       assert.equal((await listRiskItems(tx, m.bodega)).length, 3)
     })
   })
@@ -174,12 +176,55 @@ describe('listas de riesgos (0030)', () => {
     })
   })
 
-  it('guarda sólo las columnas de la lista y códigos válidos', () => {
-    assert.deepEqual(cleanRiskItemFields('ACCION', { accion: '  Despejar salidas ', riesgo: 'no es de acciones', decision: '' }), {
-      accion: 'Despejar salidas',
+  it('ordena Riesgos por puntaje P × I × V y deja al final los que no tienen', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await comoUsuario(tx, m.ana)
+      const nivel = (p: string, i: string, v: string) => ({ probabilidad: p, impacto: i, vulnerabilidad: v })
+      await createRiskItem(tx, { partyId: m.bodega, list: 'RIESGO', code: 'R1', fields: nivel('2', '3', '3') })
+      await createRiskItem(tx, { partyId: m.bodega, list: 'RIESGO', code: 'R2', fields: { riesgo: 'Sin valorar' } })
+      await createRiskItem(tx, { partyId: m.bodega, list: 'RIESGO', code: 'R3', fields: nivel('4', '4', '3') })
+      await createRiskItem(tx, { partyId: m.bodega, list: 'RIESGO', code: 'R4', fields: nivel('3', '3', '2') })
+      const riesgos = await listRiskItems(tx, m.bodega, { list: 'RIESGO' })
+      assert.deepEqual(riesgos.map((r) => [r.code, r.score]), [['R3', 48], ['R1', 18], ['R4', 18], ['R2', null]])
     })
-    assert.equal(cleanRiskItemFields('FUENTE', { documento: 'x'.repeat(4001) }), null)
+  })
+
+  it('acepta las listas Retenciones e Información faltante', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await comoUsuario(tx, m.ana)
+      const rt = await createRiskItem(tx, { partyId: m.bodega, list: 'RETENCION', code: 'RT1', fields: { motivo: 'Deducible' } })
+      const pv = await createRiskItem(tx, { partyId: m.bodega, list: 'FALTANTE', code: 'PV01', fields: { que_falta: 'Inventario' } })
+      assert.equal(rt.kind, 'ok')
+      assert.equal(pv.kind, 'ok')
+      const listas = (await listRiskItems(tx, m.bodega)).map((i) => [i.list, i.score])
+      assert.deepEqual(listas, [['RETENCION', null], ['FALTANTE', null]])
+    })
+  })
+
+  it('guarda sólo las columnas de la lista, con niveles y opciones válidos, y códigos válidos', () => {
+    assert.deepEqual(checkRiskItemFields('ACCION', { accion: '  Despejar salidas ', riesgo: 'no es de acciones', decision: '' }), {
+      ok: true,
+      fields: { accion: 'Despejar salidas' },
+    })
+    assert.deepEqual(checkRiskItemFields('FUENTE', { documento: 'x'.repeat(4001) }), { ok: false, reason: 'too_long' })
+    // Las opciones se escriben como en la columna, aunque lleguen sin acentos o en minúsculas.
+    assert.deepEqual(
+      checkRiskItemFields('RIESGO', { probabilidad: ' 4 ', estado: 'estimado', etiquetas: 'financiero, personas' }),
+      { ok: true, fields: { probabilidad: '4', estado: 'Estimado', etiquetas: 'Personas, Financiero' } },
+    )
+    assert.deepEqual(checkRiskItemFields('TRANSFERENCIA', { estado: 'sin poliza' }), { ok: true, fields: { estado: 'Sin póliza' } })
+    const alto = checkRiskItemFields('RIESGO', { impacto: 'Alto' })
+    assert.ok(!alto.ok && alto.reason === 'invalid')
+    assert.equal(riskColumnRule(alto.column), 'Impacto va de 1 a 5')
+    assert.equal(checkRiskItemFields('RIESGO', { probabilidad: '6' }).ok, false)
+    assert.equal(checkRiskItemFields('RIESGO', { etiquetas: 'Personas, Reputación' }).ok, false)
+    assert.equal(checkRiskItemFields('ACCION', { tipo: 'Evitar' }).ok, false)
+    assert.equal(riskScore({ probabilidad: '4', impacto: '4', vulnerabilidad: '3' }), 48)
+    assert.equal(riskScore({ probabilidad: '4', impacto: 'Alto', vulnerabilidad: '3' }), null)
     assert.equal(cleanRiskItemCode(' a01 '), 'A01')
+    assert.equal(cleanRiskItemCode('gap01'), 'GAP01')
     assert.equal(cleanRiskItemCode('R-1'), null)
     assert.equal(cleanRiskItemCode(''), null)
   })

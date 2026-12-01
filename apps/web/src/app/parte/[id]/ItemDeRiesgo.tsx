@@ -27,16 +27,54 @@ const MensajeDeError = ({ estado }: { readonly estado: Resultado }) =>
     </p>
   ) : null
 
+const NIVELES: readonly string[] = ['1', '2', '3', '4', '5']
+
+/** Un nivel o una opción: lista desplegable. Un valor viejo que no es opción se ofrece igual, marcado. */
+const Eleccion = ({ columna, valor }: { readonly columna: RiskListColumn; readonly valor: string }) => {
+  const opciones = columna.kind === 'nivel' ? NIVELES : (columna.options ?? [])
+  return (
+    <select id={`campo_${columna.key}`} name={`campo_${columna.key}`} defaultValue={valor}>
+      <option value="">—</option>
+      {valor !== '' && !opciones.includes(valor) ? <option value={valor}>{valor} (valor anterior, elegí otro)</option> : null}
+      {opciones.map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+const Etiquetas = ({ columna, valor }: { readonly columna: RiskListColumn; readonly valor: string }) => {
+  const marcadas = valor.split(',').map((v) => v.trim())
+  return (
+    <fieldset className="fila" id={`campo_${columna.key}`}>
+      {(columna.options ?? []).map((o) => (
+        <label key={o}>
+          <input type="checkbox" name={`campo_${columna.key}`} value={o} defaultChecked={marcadas.includes(o)} /> {o}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+const Campo = ({ columna, valor }: { readonly columna: RiskListColumn; readonly valor: string }) => {
+  const nombre = `campo_${columna.key}`
+  if (columna.kind === 'nivel' || columna.kind === 'opcion') return <Eleccion columna={columna} valor={valor} />
+  if (columna.kind === 'etiquetas') return <Etiquetas columna={columna} valor={valor} />
+  if (columna.long === true) return <textarea id={nombre} name={nombre} defaultValue={valor} rows={3} maxLength={4000} />
+  return <input id={nombre} name={nombre} defaultValue={valor} maxLength={4000} />
+}
+
 const Campos = ({ columnas, valores }: { readonly columnas: readonly RiskListColumn[]; readonly valores: Readonly<Record<string, string>> }) => (
   <div className="campos-riesgo">
     {columnas.map((c) => (
       <div key={c.key} className={c.long === true ? 'campo campo--ancho' : 'campo'}>
-        <label htmlFor={`campo_${c.key}`}>{c.label}</label>
-        {c.long === true ? (
-          <textarea id={`campo_${c.key}`} name={`campo_${c.key}`} defaultValue={valores[c.key] ?? ''} rows={3} maxLength={4000} />
-        ) : (
-          <input id={`campo_${c.key}`} name={`campo_${c.key}`} defaultValue={valores[c.key] ?? ''} maxLength={4000} />
-        )}
+        <label htmlFor={`campo_${c.key}`}>
+          {c.label}
+          {c.kind === 'nivel' ? ' (1 a 5)' : ''}
+        </label>
+        <Campo columna={c} valor={valores[c.key] ?? ''} />
       </div>
     ))}
   </div>

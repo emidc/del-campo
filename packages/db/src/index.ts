@@ -297,21 +297,23 @@ export type {
   Survey,
 } from './riesgos.ts'
 
-// T-0061: listas de riesgos de cada empresa (0030).
+// T-0061: listas de riesgos de cada empresa (0030, 0040).
 export {
   MAX_FIELD_LENGTH,
   RISK_LISTS,
   RISK_LIST_COLUMNS,
   RISK_LIST_PREFIX,
   cleanRiskItemCode,
-  cleanRiskItemFields,
+  checkRiskItemFields,
+  riskColumnRule,
+  riskScore,
   commentRiskItem,
   createRiskItem,
   listRiskItems,
   retireRiskItem,
   updateRiskItem,
 } from './listas-de-riesgos.ts'
-export type { NewRiskItem, RiskItem, RiskItemComment, RiskItemFields, RiskItemWrite, RiskList, RiskListColumn } from './listas-de-riesgos.ts'
+export type { NewRiskItem, RiskFieldsCheck, RiskItem, RiskItemComment, RiskItemFields, RiskItemWrite, RiskList, RiskListColumn } from './listas-de-riesgos.ts'
 
 // Automotores de un cliente y de sus pólizas (0035).
 export {
