@@ -26,8 +26,8 @@ import type {
 import {
   RISK_LISTS,
   RISK_LIST_COLUMNS,
+  checkRiskItemFields,
   cleanRiskItemCode,
-  cleanRiskItemFields,
   commentRiskItem,
   coveragesAt,
   createLocation,
@@ -39,6 +39,7 @@ import {
   recordFact,
   recordSurvey,
   retireRiskItem,
+  riskColumnRule,
   tallyFindings,
   updateRiskItem,
 } from '@del-campo/db'
@@ -207,7 +208,8 @@ const correr = async <T>(contexto: ContextoRiesgos, operacion: (tx: Ejecutor) =>
 const leerRiesgos: Herramienta<ContextoRiesgos> = {
   name: 'leer_riesgos_empresa',
   description:
-    'Lee todo lo de riesgos de una empresa: las listas Riesgos, Acciones, Transferencia y Fuentes (con sus comentarios), ' +
+    'Lee todo lo de riesgos de una empresa: las listas Riesgos (ordenada por puntaje), Acciones, Transferencia, ' +
+    'Retenciones, Información faltante y Fuentes (con sus comentarios), ' +
     'las ubicaciones, las condiciones vigentes (con estado y fuente), los relevamientos con sus hallazgos y las ' +
     'conclusiones del agente con su revisión. Leerla antes de proponer cambios.',
   soloLectura: true,
@@ -290,10 +292,13 @@ const cifrasDeCartera: Herramienta<ContextoRiesgos> = {
 const guardarItem: Herramienta<ContextoRiesgos> = {
   name: 'guardar_item_riesgo',
   description:
-    'Crea o edita un ítem de las listas de una empresa (RIESGO, ACCION, TRANSFERENCIA, FUENTE). Sin item_id lo crea con ' +
-    'el código indicado (R1, A01, T01, Z3). Con item_id lo edita: sólo cambia los campos que se envían (un texto vacío ' +
+    'Crea o edita un ítem de las listas de una empresa: RIESGO, ACCION, TRANSFERENCIA, RETENCION (riesgos aceptados o ' +
+    'retenidos), FALTANTE (información que falta) y FUENTE. Sin item_id lo crea con el código indicado (R1, A01, T01, ' +
+    'GAP01, RT1, PV01, Z3; sin guiones). Con item_id lo edita: sólo cambia los campos que se envían (un texto vacío ' +
     'borra el campo) y lo anterior queda en el historial. dar_de_baja true lo saca de la lista sin borrarlo. ' +
-    'Las columnas de cada lista están en columnas_de_cada_lista de leer_riesgos_empresa. Guardar sólo lo que el equipo aprobó.',
+    'Las columnas de cada lista están en columnas_de_cada_lista de leer_riesgos_empresa: las de kind nivel van de 1 a 5, ' +
+    'las de kind opcion llevan una de options y las de kind etiquetas una o más separadas por coma. El puntaje de un ' +
+    'riesgo (P × I × V) lo calcula Broker OS: no se envía. Guardar sólo lo que el equipo aprobó.',
   soloLectura: false,
   inputSchema: {
     type: 'object',
@@ -321,8 +326,15 @@ const guardarItem: Herramienta<ContextoRiesgos> = {
     if (desconocidas.length > 0) {
       throw new ErrorDeHerramienta(`La lista ${listaElegida} no tiene: ${desconocidas.join(', ')}. Columnas: ${[...columnas].join(', ')}.`)
     }
-    const campos = cleanRiskItemFields(listaElegida, crudo)
-    if (campos === null) throw new ErrorDeHerramienta('Algún campo es demasiado largo (hasta 4000 caracteres).')
+    const revision = checkRiskItemFields(listaElegida, crudo)
+    if (!revision.ok) {
+      throw new ErrorDeHerramienta(
+        revision.reason === 'too_long'
+          ? 'Algún campo es demasiado largo (hasta 4000 caracteres).'
+          : `"${revision.value}" no sirve: ${riskColumnRule(revision.column)}.`,
+      )
+    }
+    const campos = revision.fields
 
     if (item === null) {
       const codigo = cleanRiskItemCode(requerido(a, 'codigo', 20))

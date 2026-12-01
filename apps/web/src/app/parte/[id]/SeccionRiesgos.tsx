@@ -32,6 +32,8 @@ export async function SeccionRiesgos({
     riesgos: `Riesgos (${String(activos('RIESGO'))})`,
     acciones: `Acciones (${String(activos('ACCION'))})`,
     transferencia: `Transferencia (${String(activos('TRANSFERENCIA'))})`,
+    retenciones: `Retenciones (${String(activos('RETENCION'))})`,
+    faltantes: `Información faltante (${String(activos('FALTANTE'))})`,
     fuentes: `Fuentes (${String(activos('FUENTE'))})`,
     relevamientos: `Ubicaciones y relevamientos (${String(datos.relevamientos.length)})`,
     conclusiones: `Conclusiones del agente (${String(datos.conclusiones.length)})`,
@@ -73,6 +75,7 @@ function Lista({
 }) {
   const columnas = RISK_LIST_COLUMNS[lista]
   const resumen = columnas.filter((c) => c.summary === true)
+  const conPuntaje = lista === 'RIESGO'
   const vigentes = items.filter((i) => !i.retired)
   const bajas = items.filter((i) => i.retired)
   const elegido = items.find((i) => i.id === itemId) ?? null
@@ -87,6 +90,7 @@ function Lista({
         {resumen.map((c) => (
           <td key={c.key}>{i.fields[c.key] ?? '—'}</td>
         ))}
+        {conPuntaje ? <td>{i.score === null ? '—' : <strong>{i.score}</strong>}</td> : null}
         <td>{i.comments.length === 0 ? '' : String(i.comments.length)}</td>
       </tr>
     ))
@@ -115,6 +119,7 @@ function Lista({
                 {resumen.map((c) => (
                   <th key={c.key}>{c.label}</th>
                 ))}
+                {conPuntaje ? <th title="Probabilidad × impacto × vulnerabilidad">Puntaje</th> : null}
                 <th aria-label="Comentarios">💬</th>
               </tr>
             </thead>
@@ -137,7 +142,7 @@ function Lista({
 }
 
 function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly item: RiskItem; readonly cerrar: string }) {
-  const columnas = RISK_LIST_COLUMNS[item.list]
+  const columnas = RISK_LIST_COLUMNS[item.list].filter((c) => c.legacy !== true || item.fields[c.key] !== undefined)
   return (
     <article className="tarjeta detalle-riesgo" id="item">
       <div className="encabezado-tarjeta">
@@ -154,6 +159,12 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
         </div>
       </div>
       <dl className="kv">
+        {item.list === 'RIESGO' ? (
+          <>
+            <dt>Puntaje (P × I × V)</dt>
+            <dd>{item.score === null ? 'Falta algún factor' : <strong>{item.score}</strong>}</dd>
+          </>
+        ) : null}
         {columnas.map((c) => (
           <div key={c.key} style={{ display: 'contents' }}>
             <dt>{c.label}</dt>

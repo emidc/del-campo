@@ -1,13 +1,14 @@
-// Listas de riesgos de una empresa (0030_listas_de_riesgos.sql): Riesgos, Acciones,
-// Transferencia y Fuentes. Las columnas de cada lista son las de la planilla de inspección
-// de Antucura (17/11/2026) y viven acá, no en la base: cambiarlas no requiere migrar.
+// Listas de riesgos de una empresa (0030 y 0040): Riesgos, Acciones, Transferencia,
+// Retenciones, Información faltante y Fuentes. Las columnas nacieron de la planilla de
+// Antucura (17/11/2026) y se ajustaron con el ejercicio de Construcción y Minería
+// (01/12/2026, modelo v2). Viven acá, no en la base: cambiarlas no requiere migrar.
 // Corren con el Ejecutor que les dan: RLS decide qué se ve y `authz.usuario()` es quien actúa.
 
 import type postgres from 'postgres'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
-export const RISK_LISTS = ['RIESGO', 'ACCION', 'TRANSFERENCIA', 'FUENTE'] as const
+export const RISK_LISTS = ['RIESGO', 'ACCION', 'TRANSFERENCIA', 'RETENCION', 'FALTANTE', 'FUENTE'] as const
 export type RiskList = (typeof RISK_LISTS)[number]
 
 export interface RiskListColumn {
@@ -17,50 +18,102 @@ export interface RiskListColumn {
   readonly summary?: boolean
   /** Texto largo: se edita en un área de texto. */
   readonly long?: boolean
+  /**
+   * `nivel`: un número de 1 a 5 (5 es lo peor). `opcion`: uno de `options`. `etiquetas`: uno o
+   * más de `options`, separados por coma. Sin `kind` es texto libre.
+   */
+  readonly kind?: 'nivel' | 'opcion' | 'etiquetas'
+  readonly options?: readonly string[]
+  /** Columna de la planilla anterior: se muestra y se edita sólo si el ítem la tiene cargada. */
+  readonly legacy?: boolean
 }
+
+const NIVEL = { kind: 'nivel' } as const
+const opcion = (...options: string[]) => ({ kind: 'opcion', options }) as const
 
 export const RISK_LIST_COLUMNS: Readonly<Record<RiskList, readonly RiskListColumn[]>> = {
   RIESGO: [
-    { key: 'sector', label: 'Sector', summary: true },
+    { key: 'ubicacion', label: 'Ubicación u obra' },
+    { key: 'sector', label: 'Proceso o sector', summary: true },
     { key: 'riesgo', label: 'Riesgo', summary: true },
     { key: 'escenario', label: 'Escenario y consecuencia', long: true },
-    { key: 'impacto', label: 'Impacto preliminar', summary: true },
-    { key: 'probabilidad', label: 'Probabilidad preliminar', summary: true },
-    { key: 'base_probabilidad', label: 'Base de probabilidad', long: true },
-    { key: 'vulnerabilidad', label: 'Vulnerabilidad preliminar', summary: true },
-    { key: 'base_vulnerabilidad', label: 'Base de vulnerabilidad', long: true },
+    { key: 'etiquetas', label: 'Etiquetas', summary: true, kind: 'etiquetas', options: ['Personas', 'Bienes materiales', 'Financiero'] },
+    { key: 'probabilidad', label: 'Probabilidad', summary: true, ...NIVEL },
+    { key: 'impacto', label: 'Impacto', summary: true, ...NIVEL },
+    { key: 'vulnerabilidad', label: 'Vulnerabilidad', summary: true, ...NIVEL },
+    { key: 'estado', label: 'Estado de la valoración', summary: true, ...opcion('Estimado', 'Condicional', 'Pendiente', 'Confirmado') },
+    { key: 'condicion', label: 'Condición (si es condicional)', long: true },
+    { key: 'base', label: 'Base de la valoración', long: true },
+    { key: 'fuentes', label: 'Fuentes' },
+    { key: 'que_confirmar', label: 'Qué falta confirmar', long: true },
     { key: 'que_relevar', label: 'Qué relevar', long: true },
     { key: 'modalidad', label: 'Modalidad' },
     { key: 'evidencia_previa', label: 'Evidencia previa' },
-    { key: 'fuentes', label: 'Fuentes' },
     { key: 'estado_visita', label: 'Estado en visita' },
     { key: 'hallazgo', label: 'Hallazgo y evidencia', long: true },
-    { key: 'probabilidad_revisada', label: 'Probabilidad revisada' },
-    { key: 'vulnerabilidad_revisada', label: 'Vulnerabilidad revisada' },
-    { key: 'impacto_revisado', label: 'Impacto revisado' },
+    { key: 'base_probabilidad', label: 'Base de probabilidad', long: true, legacy: true },
+    { key: 'base_vulnerabilidad', label: 'Base de vulnerabilidad', long: true, legacy: true },
+    { key: 'probabilidad_revisada', label: 'Probabilidad revisada', legacy: true },
+    { key: 'vulnerabilidad_revisada', label: 'Vulnerabilidad revisada', legacy: true },
+    { key: 'impacto_revisado', label: 'Impacto revisado', legacy: true },
   ],
   ACCION: [
     { key: 'riesgos', label: 'Riesgos', summary: true },
-    { key: 'prioridad', label: 'Prioridad provisional', summary: true },
-    { key: 'accion', label: 'Acción a evaluar', summary: true, long: true },
-    { key: 'responsable_propuesto', label: 'Responsable propuesto', summary: true },
+    { key: 'accion', label: 'Acción', summary: true, long: true },
+    { key: 'tipo', label: 'Tipo', summary: true, ...opcion('Reducir', 'Transferir', 'Aceptar') },
+    { key: 'a_cargo_de', label: 'A cargo de', summary: true, ...opcion('Empresa', 'Del Campo') },
+    { key: 'responsable_propuesto', label: 'Responsable propuesto' },
+    { key: 'prioridad', label: 'Prioridad', summary: true, ...opcion('Crítica', 'Alta', 'Media', 'Baja') },
+    { key: 'fecha_objetivo', label: 'Fecha objetivo', summary: true },
     { key: 'evidencia_cierre', label: 'Evidencia de cierre', long: true },
+    { key: 'vista_cliente', label: 'En la vista para el cliente', ...opcion('Sí', 'No') },
     { key: 'fuentes', label: 'Fuentes' },
-    { key: 'decision', label: 'Decisión', long: true },
+    { key: 'decision', label: 'Decisión de la empresa', long: true },
     { key: 'responsable_acordado', label: 'Responsable acordado' },
-    { key: 'fecha_objetivo', label: 'Fecha objetivo' },
   ],
   TRANSFERENCIA: [
     { key: 'riesgos', label: 'Riesgos', summary: true },
-    { key: 'cobertura', label: 'Cobertura a revisar', summary: true },
+    { key: 'poliza', label: 'Póliza, aseguradora y número', summary: true },
+    { key: 'cobertura', label: 'Cobertura', summary: true },
     { key: 'que_cubre', label: 'Qué cubre', long: true },
+    { key: 'limite', label: 'Límite o sublímite' },
+    { key: 'deducible', label: 'Deducible o franquicia' },
+    { key: 'cargas', label: 'Cargas y condiciones', long: true },
     { key: 'que_limita', label: 'Qué limita', long: true },
-    { key: 'que_excluye', label: 'Qué excluye expresamente', long: true },
-    { key: 'estado_brecha', label: 'Estado de la brecha', summary: true },
-    { key: 'que_confirmar', label: 'Qué confirmar o evaluar', long: true },
-    { key: 'prioridad_contraparte', label: 'Prioridad y contraparte', summary: true },
+    { key: 'que_excluye', label: 'Exclusiones expresas', long: true },
+    {
+      key: 'estado',
+      label: 'Estado',
+      summary: true,
+      ...opcion('Cubierto', 'Cubierto con límite', 'No cubierto', 'Sin póliza', 'Pendiente'),
+    },
+    { key: 'brecha', label: 'Brecha', summary: true, ...opcion('GAP comprobado', 'Por verificar') },
+    { key: 'decision_sugerida', label: 'Decisión sugerida', long: true },
+    { key: 'que_confirmar', label: 'Qué confirmar', long: true },
+    { key: 'prioridad_contraparte', label: 'Prioridad y contraparte' },
     { key: 'fuentes', label: 'Fuentes' },
     { key: 'respuesta', label: 'Respuesta o evidencia', long: true },
+    { key: 'estado_brecha', label: 'Estado de la brecha', long: true, legacy: true },
+  ],
+  RETENCION: [
+    { key: 'riesgos', label: 'Riesgos', summary: true },
+    { key: 'retencion', label: 'Parte que se retiene', summary: true, long: true },
+    {
+      key: 'motivo',
+      label: 'Motivo',
+      summary: true,
+      ...opcion('Deducible', 'Sublímite superado', 'Exclusión', 'Sin cobertura', 'Riesgo aceptado'),
+    },
+    { key: 'por_que', label: 'Por qué se acepta o se propone aceptar', long: true },
+    { key: 'monto', label: 'Monto o magnitud', long: true },
+    { key: 'quien_aprueba', label: 'Quién debería aprobarlo', summary: true },
+    { key: 'fuentes', label: 'Fuentes' },
+  ],
+  FALTANTE: [
+    { key: 'que_falta', label: 'Qué falta', summary: true, long: true },
+    { key: 'a_quien', label: 'A quién pedirlo', summary: true },
+    { key: 'destraba', label: 'Qué riesgo o cobertura destraba', summary: true },
+    { key: 'fuentes', label: 'Fuentes' },
   ],
   FUENTE: [
     { key: 'documento', label: 'Documento', summary: true },
@@ -69,11 +122,13 @@ export const RISK_LIST_COLUMNS: Readonly<Record<RiskList, readonly RiskListColum
   ],
 }
 
-/** El prefijo con que la planilla numera cada lista. */
+/** El prefijo con que se numera cada lista. */
 export const RISK_LIST_PREFIX: Readonly<Record<RiskList, string>> = {
   RIESGO: 'R',
   ACCION: 'A',
   TRANSFERENCIA: 'T',
+  RETENCION: 'RT',
+  FALTANTE: 'PV',
   FUENTE: '',
 }
 
@@ -81,21 +136,70 @@ export const MAX_FIELD_LENGTH = 4000
 
 export type RiskItemFields = Readonly<Record<string, string>>
 
+const sinAcentos = (texto: string): string =>
+  texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[\s_]+/g, ' ').trim()
+
+/** La opción tal como está escrita en la columna, o null si no es una de ellas. */
+const opcionDe = (columna: RiskListColumn, valor: string): string | null =>
+  columna.options?.find((o) => sinAcentos(o) === sinAcentos(valor)) ?? null
+
+/** El valor de una columna escrito como corresponde a su tipo, o null si no es válido. */
+const valorDe = (columna: RiskListColumn, texto: string): string | null => {
+  switch (columna.kind) {
+    case 'nivel':
+      return /^[1-5]$/.test(texto) ? texto : null
+    case 'opcion':
+      return opcionDe(columna, texto)
+    case 'etiquetas': {
+      const elegidas = texto.split(/[,;·]/).map((t) => t.trim()).filter((t) => t !== '')
+      const validas = elegidas.map((t) => opcionDe(columna, t))
+      if (validas.some((v) => v === null)) return null
+      return (columna.options ?? []).filter((o) => validas.includes(o)).join(', ')
+    }
+    default:
+      return texto
+  }
+}
+
+export type RiskFieldsCheck =
+  | { readonly ok: true; readonly fields: RiskItemFields }
+  | { readonly ok: false; readonly reason: 'too_long' }
+  | { readonly ok: false; readonly reason: 'invalid'; readonly column: RiskListColumn; readonly value: string }
+
 /**
- * Deja sólo las columnas de la lista, sin espacios de más y sin las vacías. Devuelve null si
- * algún valor es demasiado largo.
+ * Deja sólo las columnas de la lista, sin espacios de más y sin las vacías, con los niveles y
+ * las opciones escritos como en la columna. Dice qué columna falla si algún valor es demasiado
+ * largo o no es un nivel u opción válida.
  */
-export const cleanRiskItemFields = (list: RiskList, crudo: Readonly<Record<string, unknown>>): RiskItemFields | null => {
+export const checkRiskItemFields = (list: RiskList, crudo: Readonly<Record<string, unknown>>): RiskFieldsCheck => {
   const limpio: Record<string, string> = {}
-  for (const { key } of RISK_LIST_COLUMNS[list]) {
-    const valor = crudo[key]
+  for (const columna of RISK_LIST_COLUMNS[list]) {
+    const valor = crudo[columna.key]
     if (typeof valor !== 'string') continue
     const texto = valor.trim()
     if (texto === '') continue
-    if (texto.length > MAX_FIELD_LENGTH) return null
-    limpio[key] = texto
+    if (texto.length > MAX_FIELD_LENGTH) return { ok: false, reason: 'too_long' }
+    const escrito = valorDe(columna, texto)
+    if (escrito === null) return { ok: false, reason: 'invalid', column: columna, value: texto }
+    limpio[columna.key] = escrito
   }
-  return limpio
+  return { ok: true, fields: limpio }
+}
+
+/** Qué acepta una columna con tipo, para un mensaje de error. */
+export const riskColumnRule = (columna: RiskListColumn): string =>
+  columna.kind === 'nivel'
+    ? `${columna.label} va de 1 a 5`
+    : `${columna.label} acepta ${columna.kind === 'etiquetas' ? 'una o más de' : 'sólo'}: ${(columna.options ?? []).join(', ')}`
+
+/** Puntaje P × I × V, de 1 a 125. Null si falta alguno de los tres o no es un nivel. */
+export const riskScore = (fields: RiskItemFields): number | null => {
+  let puntaje = 1
+  for (const valor of [fields.probabilidad, fields.impacto, fields.vulnerabilidad]) {
+    if (valor === undefined || !/^[1-5]$/.test(valor)) return null
+    puntaje *= Number(valor)
+  }
+  return puntaje
 }
 
 const CODIGO = /^[A-Z][A-Z0-9]{0,9}$/
@@ -118,6 +222,8 @@ export interface RiskItem {
   readonly list: RiskList
   readonly code: string
   readonly fields: RiskItemFields
+  /** P × I × V en Riesgos; null si le falta algún factor o en las otras listas. */
+  readonly score: number | null
   readonly retired: boolean
   readonly createdAt: string
   readonly createdByName: string | null
@@ -139,7 +245,7 @@ export const listRiskItems = async (
   opciones: { readonly list?: RiskList; readonly includeRetired?: boolean } = {},
 ): Promise<readonly RiskItem[]> => {
   const lista = opciones.list ?? null
-  const filas = await sql<RiskItem[]>`
+  const filas = await sql<Omit<RiskItem, 'score'>[]>`
     select c.id, c.list, c.code, c.fields, c.retired, to_json(c.created_at) #>> '{}' as "createdAt",
            authz.nombre_integrante(c.created_by_user_id) as "createdByName",
            to_json(c.updated_at) #>> '{}' as "updatedAt", authz.nombre_integrante(c.updated_by_user_id) as "updatedByName",
@@ -156,7 +262,14 @@ export const listRiskItems = async (
       and (${lista}::text is null or c.list = ${lista})
       and (${opciones.includeRetired === true} or not c.retired)
   `
-  return [...filas].sort((a, b) => RISK_LISTS.indexOf(a.list) - RISK_LISTS.indexOf(b.list) || ordenDeCodigo(a.code, b.code))
+  const items = filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
+  // Riesgos va por puntaje, de mayor a menor; los que no tienen puntaje, al final.
+  return items.sort(
+    (a, b) =>
+      RISK_LISTS.indexOf(a.list) - RISK_LISTS.indexOf(b.list) ||
+      (b.score ?? 0) - (a.score ?? 0) ||
+      ordenDeCodigo(a.code, b.code),
+  )
 }
 
 export interface NewRiskItem {

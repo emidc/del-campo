@@ -52,7 +52,9 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
   it('el equipo carga, edita, comenta y da de baja ítems de las listas', async () => {
     await descartable(async (tx) => {
       const empresa = await sembrar(tx)
-      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'r1', { riesgo: 'Incendio', impacto: 'Alto' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'r1', { riesgo: 'Incendio', impacto: '4' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R9', { impacto: 'Alto' }), 'valor_invalido')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RETENCION', 'RT1', { motivo: 'deducible' }), 'guardado')
       assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R1', { riesgo: 'Otro' }), 'repetido')
       assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R 1', {}), 'codigo_invalido')
       assert.equal(await crearItemCon(tx, quien, empresa, 'TRANSFERENCIA', 'T01', { cobertura: 'Robo' }), 'guardado')
@@ -60,7 +62,7 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       const [r1] = (await riesgosDeEmpresaCon(tx, quien, empresa)).items
       assert.ok(r1)
       assert.equal(r1.code, 'R1')
-      assert.equal(await editarItemCon(tx, quien, empresa, r1.id, 'RIESGO', { riesgo: 'Incendio', impacto: 'Medio' }), 'guardado')
+      assert.equal(await editarItemCon(tx, quien, empresa, r1.id, 'RIESGO', { riesgo: 'Incendio', impacto: '3' }), 'guardado')
       assert.equal(await comentarItemCon(tx, quien, empresa, r1.id, '  '), 'vacio')
       assert.equal(await comentarItemCon(tx, quien, empresa, r1.id, 'Confirmado en la visita'), 'guardado')
       assert.equal(await darDeBajaItemCon(tx, quien, empresa, r1.id, true), 'guardado')
@@ -68,11 +70,12 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       const vista = await riesgosDeEmpresaCon(tx, quien, empresa)
       const editado = vista.items.find((i) => i.code === 'R1')
       assert.ok(editado)
-      assert.equal(editado.fields.impacto, 'Medio')
+      assert.equal(editado.fields.impacto, '3')
       assert.equal(editado.retired, true)
       assert.equal(editado.updatedByName, 'Manu')
       assert.deepEqual(editado.comments.map((c) => c.body), ['Confirmado en la visita'])
-      assert.deepEqual(vista.items.map((i) => i.list), ['RIESGO', 'TRANSFERENCIA'])
+      assert.deepEqual(vista.items.map((i) => i.list), ['RIESGO', 'TRANSFERENCIA', 'RETENCION'])
+      assert.equal(vista.items.find((i) => i.code === 'RT1')?.fields.motivo, 'Deducible')
     })
   })
 

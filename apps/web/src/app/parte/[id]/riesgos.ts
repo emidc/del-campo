@@ -3,7 +3,16 @@
 
 import type { RiskList } from '@del-campo/api'
 
-export const SUBSECCIONES = ['riesgos', 'acciones', 'transferencia', 'fuentes', 'relevamientos', 'conclusiones'] as const
+export const SUBSECCIONES = [
+  'riesgos',
+  'acciones',
+  'transferencia',
+  'retenciones',
+  'faltantes',
+  'fuentes',
+  'relevamientos',
+  'conclusiones',
+] as const
 export type Subseccion = (typeof SUBSECCIONES)[number]
 
 export const esSubseccion = (valor: string | undefined): valor is Subseccion =>
@@ -13,6 +22,8 @@ export const LISTA_DE: Readonly<Partial<Record<Subseccion, RiskList>>> = {
   riesgos: 'RIESGO',
   acciones: 'ACCION',
   transferencia: 'TRANSFERENCIA',
+  retenciones: 'RETENCION',
+  faltantes: 'FALTANTE',
   fuentes: 'FUENTE',
 }
 
@@ -20,6 +31,8 @@ export const NOMBRE_DE_LISTA: Readonly<Record<RiskList, string>> = {
   RIESGO: 'Riesgos',
   ACCION: 'Acciones',
   TRANSFERENCIA: 'Transferencia',
+  RETENCION: 'Retenciones',
+  FALTANTE: 'Información faltante',
   FUENTE: 'Fuentes',
 }
 
