@@ -265,17 +265,22 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
         llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'RIESGO', codigo: 'R2', campos: { puntaje: '80' } }),
         /no tiene: puntaje/,
       )
-      await llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'RIESGO', item_id: item, campos: { impacto: '5', sector: 'Bodega' } })
+      await rechaza(
+        llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'RIESGO', codigo: 'R2', campos: { impacto: 'Alto' } }),
+        /"Alto" no sirve: Impacto va de 1 a 5/,
+      )
+      await llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'RIESGO', item_id: item, campos: { impacto: '5', probabilidad: '2', vulnerabilidad: '3', sector: 'Bodega' } })
       await llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'RIESGO', item_id: item, campos: { sector: '' }, dar_de_baja: true })
       await llamar(tx, 'comentar_item_riesgo', { cliente_id: m.empresa, item_id: item, texto: 'Revisar con Manuel' })
       await rechaza(llamar(tx, 'comentar_item_riesgo', { cliente_id: m.otra, item_id: item, texto: 'x' }), /No hay un ítem/)
 
-      const vista = await llamar<{ items: { fields: Record<string, string>; retired: boolean; versions: number; updatedByAgent: string; comments: { agent: string }[] }[] }>(
+      const vista = await llamar<{ items: { fields: Record<string, string>; score: number | null; retired: boolean; versions: number; updatedByAgent: string; comments: { agent: string }[] }[] }>(
         tx, 'leer_riesgos_empresa', { cliente_id: m.empresa },
       )
       const [r1] = vista.items
       assert.ok(r1)
-      assert.deepEqual(r1.fields, { riesgo: 'Incendio en sala de barricas', impacto: '5' })
+      assert.deepEqual(r1.fields, { riesgo: 'Incendio en sala de barricas', impacto: '5', probabilidad: '2', vulnerabilidad: '3' })
+      assert.equal(r1.score, 30)
       assert.equal(r1.retired, true)
       assert.equal(r1.versions, 4)
       assert.equal(r1.updatedByAgent, 'riesgos@1')

@@ -41,8 +41,17 @@ const responder = async (parte: string, escritura: Promise<ResultadoDeItem>): Pr
   return { ok: true }
 }
 
+// Las etiquetas llegan como varias casillas con el mismo nombre: se guardan separadas por coma.
 const camposDe = (form: FormData, lista: keyof typeof RISK_LIST_COLUMNS): Record<string, string> =>
-  Object.fromEntries(RISK_LIST_COLUMNS[lista].map(({ key }) => [key, texto(form, `campo_${key}`)]))
+  Object.fromEntries(
+    RISK_LIST_COLUMNS[lista].map(({ key }) => [
+      key,
+      form
+        .getAll(`campo_${key}`)
+        .filter((v) => typeof v === 'string')
+        .join(', '),
+    ]),
+  )
 
 export async function crearItem(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
