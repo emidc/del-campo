@@ -1,6 +1,7 @@
 // T-0062 — Las herramientas que Broker OS le ofrece a un agente. Pocas y con nombre de
 // tarea; cada una corre con el usuario dueño del token, por el mismo camino que la app.
 
+import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import { party, policy, search } from '../vs01/queries.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
@@ -32,7 +33,8 @@ const buscarClientes: Herramienta<ContextoMcp> = {
   name: 'buscar_clientes',
   description:
     'Busca clientes de Del Campo (empresas o personas) por nombre de empresa, apellido, nombre, CUIT, DNI o número de póliza. ' +
-    'Devuelve cada cliente con su id y sus pólizas vigentes encontradas. Usar el id en leer_cliente.',
+    'Devuelve cada cliente con su id y sus pólizas vigentes encontradas, también los que no tienen pólizas. Usar el id en ' +
+    'leer_cliente. El nombre se compara sin ignorar acentos: si no aparece, probar sin acentos o por CUIT.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
@@ -78,6 +80,20 @@ const buscarClientes: Herramienta<ContextoMcp> = {
         vigencia_hasta: candidato.currentVersion?.termEndDate ?? null,
       })
       clientes.set(titular.partyId, cliente)
+    }
+
+    // La búsqueda de arriba parte de las pólizas: un cliente sin pólizas cargadas no aparece.
+    // Se suman las empresas y personas que coinciden por nombre, CUIT o DNI, sin pólizas.
+    const sinPoliza = (id: string, tipo: string, nombre: string, cuit: string | null, dni: string | null) => {
+      if (!clientes.has(id)) clientes.set(id, { id, tipo, nombre, cuit, dni, polizas: [] })
+    }
+    for (const buscado of [criterios.company, criterios.cuit]) {
+      if (buscado === undefined) continue
+      for (const e of await buscarEmpresas(principal, buscado)) sinPoliza(e.partyId, 'empresa', e.displayName, e.cuit, null)
+    }
+    for (const buscado of [criterios.lastName, criterios.firstName, criterios.dni]) {
+      if (buscado === undefined) continue
+      for (const p of await buscarPersonas(principal, buscado)) sinPoliza(p.partyId, 'persona', p.displayName, null, p.dni)
     }
     return { clientes: [...clientes.values()] }
   },
