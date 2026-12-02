@@ -6,6 +6,7 @@
 
 import type postgres from 'postgres'
 
+import { addMissingInstallments, hasInstallments } from './installment.ts'
 import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -464,6 +465,9 @@ export const registerRebilling = async (sql: QueryExecutor, input: RebillingInpu
   await sql`
     insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
     values (authz.usuario(), 'app', 'policy.rebill', 'policy', ${poliza.id}, 'ok')`
+  // Si extiende la vigencia de una póliza en efectivo, sus cuotas siguen hasta el nuevo fin.
+  if (hasInstallments(terms.paymentMethod, terms.riskType))
+    await addMissingInstallments(sql, poliza.id, { start: terms.termStartDate, end: terms.termEndDate })
   return { kind: 'ok', endorsementNumber: numero }
 }
 

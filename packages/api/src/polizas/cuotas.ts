@@ -4,6 +4,7 @@
 import type { AmountMode, Installment, PaymentTiming, RenewalItem } from '@del-campo/db'
 import {
   MAX_INSTALLMENTS,
+  addMissingInstallments,
   MAX_PAY_DAY,
   dayOfMonthAfter,
   defaultPlan,
@@ -39,12 +40,14 @@ export interface CuotasDePoliza {
   readonly guardadas: boolean
   /** Alguna cuota guardada cae fuera de la vigencia actual (cambió la vigencia o el plan se pasa). */
   readonly fueraDeVigencia: boolean
+  /** Las cuotas que faltan para cubrir la vigencia, por ejemplo después de una refacturación. */
+  readonly faltan: readonly Installment[]
 }
 
 export const cuotasDePolizaCon = async (conexion: Conexion, principal: Principal, policyId: string): Promise<CuotasDePoliza | null> => {
   if (!esUuid(policyId)) return null
   const r = await conDatos(conexion, principal, (tx) => policyInstallments(tx, policyId))
-  return r === null ? null : { cuotas: r.installments, guardadas: r.saved, fueraDeVigencia: r.outsideTerm }
+  return r === null ? null : { cuotas: r.installments, guardadas: r.saved, fueraDeVigencia: r.outsideTerm, faltan: r.missing }
 }
 
 export type ResultadoDeCuotas = 'guardado' | 'invalido' | 'inexistente' | 'con_pagadas'
@@ -107,6 +110,12 @@ export const marcarCuotaCon = async (
   return (await conDatos(conexion, principal, (tx) => setInstallmentPaid(tx, policyId, numero, pagada))) ? 'guardado' : 'inexistente'
 }
 
+/** Agrega las cuotas que faltan para cubrir la vigencia de la póliza. */
+export const completarCuotasCon = async (conexion: Conexion, principal: Principal, policyId: string): Promise<ResultadoDeCuotas> => {
+  if (!esUuid(policyId)) return 'inexistente'
+  return (await conDatos(conexion, principal, (tx) => addMissingInstallments(tx, policyId))) > 0 ? 'guardado' : 'inexistente'
+}
+
 // ── Pagos ─────────────────────────────────────────────────────────────────────
 
 export interface Pago {
@@ -161,4 +170,5 @@ export const editarCuotas = (principal: Principal, policyId: string, datos: Dato
   editarCuotasCon(sql(), principal, policyId, datos)
 export const marcarCuota = (principal: Principal, policyId: string, numero: number, pagada: boolean): Promise<ResultadoDeCuotas> =>
   marcarCuotaCon(sql(), principal, policyId, numero, pagada)
+export const completarCuotas = (principal: Principal, policyId: string): Promise<ResultadoDeCuotas> => completarCuotasCon(sql(), principal, policyId)
 export const pagosDelMes = (principal: Principal, hoy: string): Promise<Pago[]> => pagosDelMesCon(sql(), principal, hoy)

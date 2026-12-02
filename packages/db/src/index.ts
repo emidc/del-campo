@@ -140,6 +140,8 @@ export {
   listCashPolicies,
   listInstallments,
   markPaidUntil,
+  missingInstallments,
+  addMissingInstallments,
   recalculateUntouchedPlans,
   normalizeText,
   paysInCash,

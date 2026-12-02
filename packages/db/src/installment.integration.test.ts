@@ -6,7 +6,9 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import { registerRebilling } from './policy-edit.ts'
 import {
+  addMissingInstallments,
   editInstallmentPlan,
   listCashPolicies,
   markPaidUntil,
@@ -235,6 +237,64 @@ describe('cuotas de póliza (0036)', () => {
       await setInstallmentPaid(tx, poliza, 1, true)
       assert.deepEqual(await recalculateUntouchedPlans(tx, '2026-11-27'), { recalculated: 0, skipped: 1 })
       assert.equal((await policyInstallments(tx, poliza))?.installments[0]?.dueDate, '2026-09-10')
+    })
+  })
+
+  it('una refacturación que extiende la vigencia agrega las cuotas que faltan, sólo en efectivo', async () => {
+    await descartable(async (tx) => {
+      const { poliza } = await sembrar(tx)
+      for (const n of [1, 2, 3]) await setInstallmentPaid(tx, poliza, n, true)
+      const refacturar = (numero: number, paymentMethod: string, termEndDate: string) =>
+        registerRebilling(tx, {
+          policyId: poliza,
+          effectiveFrom: `2026-11-0${String(numero)}`,
+          endorsementNumber: numero,
+          termStartDate: '2026-09-09',
+          termEndDate,
+          premium: '600',
+          totalPremium: '900',
+          sumInsured: '',
+          currency: 'ARS',
+          producer: '',
+          riskType: '',
+          paymentMethod,
+          renewalMode: 'MANUAL',
+        })
+      assert.equal((await refacturar(1, 'Tarjeta', '2027-01-09')).kind, 'ok')
+      assert.equal((await policyInstallments(tx, poliza))?.installments.length, 3)
+
+      assert.equal((await refacturar(2, 'Efectivo', '2027-03-09')).kind, 'ok')
+      const r = await policyInstallments(tx, poliza)
+      assert.ok(r)
+      assert.deepEqual(r.installments.map((c) => [c.number, c.dueDate, c.amount, c.paid]), [
+        [1, '2026-10-10', '300.00', true],
+        [2, '2026-11-10', '300.00', true],
+        [3, '2026-12-10', '300.00', true],
+        [4, '2027-01-10', '300.00', false],
+        [5, '2027-02-10', '300.00', false],
+        [6, '2027-03-10', '300.00', false],
+      ])
+      assert.deepEqual(r.missing, [])
+    })
+  })
+
+  it('avisa las cuotas que faltan cuando la vigencia se extendió sin ellas, y las genera', async () => {
+    await descartable(async (tx) => {
+      const { poliza } = await sembrar(tx)
+      await setInstallmentPaid(tx, poliza, 3, true)
+      await tx`reset role`
+      await tx`update policy_version set term_end_date = '2027-02-09' where policy_id = ${poliza}`
+      await tx`set local role broker_app`
+      assert.deepEqual((await policyInstallments(tx, poliza))?.missing.map((c) => [c.number, c.dueDate]), [
+        [4, '2027-01-10'],
+        [5, '2027-02-10'],
+      ])
+      assert.equal(await addMissingInstallments(tx, poliza), 2)
+      const r = await policyInstallments(tx, poliza)
+      assert.ok(r)
+      assert.equal(r.installments.length, 5)
+      assert.deepEqual(r.missing, [])
+      assert.equal(await addMissingInstallments(tx, poliza), 0)
     })
   })
 

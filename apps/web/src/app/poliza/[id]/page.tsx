@@ -260,6 +260,7 @@ export default async function PolizaPage({
           premio={actual.totalPremium}
           moneda={actual.currency}
           fueraDeVigencia={cuotas.fueraDeVigencia}
+          faltan={cuotas.faltan}
         />
       ) : null}
 

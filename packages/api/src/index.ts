@@ -381,6 +381,7 @@ export {
   MAX_INSTALLMENTS,
   MAX_PAY_DAY,
   MENSAJE_DE_CUOTAS,
+  completarCuotas,
   cuotasDePoliza,
   cuotasDelMes,
   editarCuotas,

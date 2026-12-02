@@ -110,6 +110,25 @@ export const defaultPlan = (termStart: string, termEnd: string, totalPremium: st
   return buildPlan(termStart, n, roundedAmounts(totalPremium, n), DEFAULT_PAY_DAY, 'ARREARS')
 }
 
+/**
+ * Las cuotas que le faltan a un plan guardado para cubrir la vigencia: una por mes hasta
+ * llegar a una cuota por mes de vigencia (`monthsCovered`, como el plan propuesto). Siguen
+ * a la última, el mismo día de cada mes y con su mismo importe, pendientes. Pasa cuando un
+ * endoso de refacturación extiende el fin de vigencia.
+ */
+export const missingInstallments = (saved: readonly Installment[], termStart: string, termEnd: string): Installment[] => {
+  const ultima = saved.at(-1)
+  if (ultima === undefined) return []
+  const faltan = Math.min(MAX_INSTALLMENTS, monthsCovered(termStart, termEnd)) - saved.length
+  const diaDePago = Number(ultima.dueDate.slice(8, 10))
+  return Array.from({ length: Math.max(0, faltan) }, (_, i) => ({
+    number: ultima.number + i + 1,
+    dueDate: dayOfMonthAfter(ultima.dueDate, i + 1, diaDePago),
+    amount: ultima.amount,
+    paid: false,
+  }))
+}
+
 interface Row {
   readonly policy_id: string
   readonly number: number
@@ -192,17 +211,47 @@ export const editInstallmentPlan = async (sql: QueryExecutor, policyId: string, 
 export const policyInstallments = async (
   sql: QueryExecutor,
   policyId: string,
-): Promise<{ readonly installments: Installment[]; readonly saved: boolean; readonly outsideTerm: boolean } | null> => {
+): Promise<{
+  readonly installments: Installment[]
+  readonly saved: boolean
+  readonly outsideTerm: boolean
+  /** Las cuotas que faltan para cubrir la vigencia (`missingInstallments`). */
+  readonly missing: Installment[]
+} | null> => {
   const term = await termOf(sql, policyId)
   if (term === null) return null
   const guardadas = (await listInstallments(sql, [policyId])).get(policyId)
   if (guardadas === undefined)
-    return { installments: defaultPlan(term.term_start_date, term.term_end_date, term.total_premium), saved: false, outsideTerm: false }
+    return { installments: defaultPlan(term.term_start_date, term.term_end_date, term.total_premium), saved: false, outsideTerm: false, missing: [] }
   // A mes vencido la última cae el mes siguiente al último mes de vigencia.
   const desde = `${term.term_start_date.slice(0, 7)}-01`
   const hasta = dayOfMonthAfter(term.term_end_date, 2, 1)
   const outsideTerm = guardadas.some((c) => c.dueDate < desde || c.dueDate >= hasta)
-  return { installments: guardadas, saved: true, outsideTerm }
+  return { installments: guardadas, saved: true, outsideTerm, missing: missingInstallments(guardadas, term.term_start_date, term.term_end_date) }
+}
+
+/**
+ * Agrega al plan guardado las cuotas que le faltan para cubrir la vigencia
+ * (`missingInstallments`). Sin plan guardado no hace nada: el propuesto ya sale de la
+ * vigencia. `term` es la vigencia a cubrir; si no se pasa, la de la versión vigente.
+ * Devuelve cuántas cuotas agregó.
+ */
+export const addMissingInstallments = async (
+  sql: QueryExecutor,
+  policyId: string,
+  term?: { readonly start: string; readonly end: string },
+): Promise<number> => {
+  const actual = term === undefined ? await termOf(sql, policyId) : null
+  const vigencia = term ?? (actual === null ? null : { start: actual.term_start_date, end: actual.term_end_date })
+  if (vigencia === null) return 0
+  const guardadas = (await listInstallments(sql, [policyId])).get(policyId) ?? []
+  const faltan = missingInstallments(guardadas, vigencia.start, vigencia.end)
+  for (const c of faltan)
+    await sql`
+      insert into policy_installment (policy_id, number, due_date, amount, updated_by_user_id)
+      values (${policyId}, ${c.number}, ${c.dueDate}::date, ${c.amount}::numeric, authz.usuario())
+      on conflict (policy_id, number) do nothing`
+  return faltan.length
 }
 
 /**
