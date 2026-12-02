@@ -10,7 +10,7 @@ import { fecha, importe, importeEditable } from '@/lib/formato'
 
 import { Campo, ModalDeFormulario } from '../poliza/FormularioDePoliza'
 
-import { editarPlan, marcarPago } from './acciones'
+import { editarPlan, generarCuotasFaltantes, marcarPago } from './acciones'
 
 export interface Cuota {
   readonly number: number
@@ -75,6 +75,7 @@ export function Cuotas({
   premio,
   moneda,
   fueraDeVigencia,
+  faltan,
 }: {
   readonly poliza: string
   readonly numero: string
@@ -85,6 +86,8 @@ export function Cuotas({
   readonly moneda: string | null
   /** Alguna cuota cae fuera de la vigencia actual. */
   readonly fueraDeVigencia: boolean
+  /** Las cuotas que faltan para cubrir la vigencia, por ejemplo después de una refacturación. */
+  readonly faltan: readonly Cuota[]
 }) {
   const [editando, setEditando] = useState(false)
   const cerrar = useCallback(() => { setEditando(false) }, [])
@@ -103,6 +106,7 @@ export function Cuotas({
       {fueraDeVigencia ? (
         <p className="estado estado--aviso">Hay cuotas fuera de la vigencia de la póliza. Revisá el plan con Editar.</p>
       ) : null}
+      <CuotasFaltantes poliza={poliza} faltan={faltan} />
       <div className="desborde">
         <table className="tabla-cuotas">
           <thead>
@@ -154,6 +158,38 @@ export function Cuotas({
         )}
       </ModalDeFormulario>
     </section>
+  )
+}
+
+/** El aviso de que el plan no llega al fin de vigencia, con el botón que agrega las cuotas que faltan. */
+function CuotasFaltantes({ poliza, faltan }: { readonly poliza: string; readonly faltan: readonly Cuota[] }) {
+  const [error, setError] = useState<string | null>(null)
+  const [generando, iniciar] = useTransition()
+  const ultima = faltan.at(-1)
+  if (ultima === undefined) return null
+  return (
+    <p className="estado estado--aviso">
+      Faltan cuotas hasta el {fecha(ultima.dueDate)}.{' '}
+      <button
+        type="button"
+        className="boton boton--secundario"
+        disabled={generando}
+        onClick={() => {
+          setError(null)
+          iniciar(async () => {
+            const r = await generarCuotasFaltantes(poliza)
+            if (!r.ok) setError(r.error)
+          })
+        }}
+      >
+        {generando ? 'Generando…' : `Generar ${String(faltan.length)} cuota${faltan.length === 1 ? '' : 's'}`}
+      </button>
+      {error === null ? null : (
+        <span className="error-en-fila" role="alert">
+          {error}
+        </span>
+      )}
+    </p>
   )
 }
 
