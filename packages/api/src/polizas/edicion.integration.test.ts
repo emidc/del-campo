@@ -532,6 +532,9 @@ describe('ficha del contacto', () => {
       const org = await empresa(tx, 'Ferretería Sintética SRL')
       const opciones = await buscarEmpresasCon(tx, quien, 'ferreter')
       assert.deepEqual(opciones.map((o) => o.partyId), [org])
+      // El CUIT importado de Zoho queda con guiones: se encuentra igual con o sin ellos.
+      assert.deepEqual((await buscarEmpresasCon(tx, quien, '30111111111')).map((o) => o.partyId), [org], 'CUIT sin guiones')
+      assert.deepEqual((await buscarEmpresasCon(tx, quien, '30-11111111-1')).map((o) => o.partyId), [org], 'CUIT con guiones')
       assert.deepEqual(await asociarEmpresaCon(tx, quien, m.ana, org), { kind: 'ok' })
       assert.equal((await asociarEmpresaCon(tx, quien, m.ana, org)).kind, 'invalid', 'no duplica')
       assert.equal((await asociarEmpresaCon(tx, quien, m.ana, m.ana)).kind, 'invalid', 'una persona no es una empresa')
