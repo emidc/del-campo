@@ -205,7 +205,7 @@ export const searchOrganizations = async (sql: QueryExecutor, texto: string): Pr
     from organization_profile op
     join party p on p.id = op.party_id and p.status = 'ACTIVE'
     where op.legal_name ilike ${patron} or op.trade_name ilike ${patron}
-      or (${digitos} <> '' and regexp_replace(coalesce(op.cuit, ''), '\D', '', 'g') like ${`%${digitos}%`})
+      or (${digitos} <> '' and regexp_replace(coalesce(op.cuit, ''), '\\D', '', 'g') like ${`%${digitos}%`})
     order by coalesce(op.trade_name, op.legal_name), op.party_id
     limit 10`
   return filas.map((f) => ({ ...f, cuit: formatCuit(f.cuit) }))

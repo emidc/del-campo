@@ -443,7 +443,7 @@ export const searchPolicies = async (
     where (${firstName}::text is null or pp.first_name ilike '%' || ${firstName}::text || '%')
       and (${lastName}::text is null or pp.last_name ilike '%' || ${lastName}::text || '%')
       and (${dni}::text is null or lower(pp.dni) = lower(${dni}::text))
-      and (${cuit}::text is null or regexp_replace(coalesce(op.cuit, ''), '\D', '', 'g') = regexp_replace(${cuit}::text, '\D', '', 'g'))
+      and (${cuit}::text is null or regexp_replace(coalesce(op.cuit, ''), '\\D', '', 'g') = regexp_replace(${cuit}::text, '\\D', '', 'g'))
       and (
         ${company}::text is null
         or op.legal_name ilike '%' || ${company}::text || '%'
