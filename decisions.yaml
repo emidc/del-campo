@@ -1778,14 +1778,18 @@ decisions:
       (IA-01 del plan 12): cuentas y planes, entrenamiento apagado en las tres, «no quiero
       restringir ningún modelo», «el nivel 2 está permitido con Claude y Codex» y, después,
       «para gemini quiero agregar todos los modelos del plan y registrarla en nivel 2»; aprobada
-      con el merge de este cambio. D-0074, D-0070, D-0082, R-19.
+      con el merge de este cambio. Ampliada el 2026-12-04 con la cuenta de ChatGPT de Manuel
+      («su cuenta es Plus, datos de entrenamiento está desactivado y solo la usa el»), en el
+      hilo del agente de riesgos. D-0074, D-0070, D-0082, R-19.
     adr: DECISIONS/0088-cuentas-de-ia-registradas.md
     statement: >
       Quedan registradas para información de nivel 2 (D-0074) tres cuentas de Emiliano del
       Campo, que es la única persona que las usa: Claude de Anthropic, plan Pro, y
       ChatGPT/Codex de OpenAI, plan Plus, las dos personales; y Gemini de Google en el
       Workspace de Del Campo, plan Work Pro. En las tres, el owner declaró apagado el uso de
-      sus conversaciones para entrenar modelos. El registro abarca todos los modelos que
+      sus conversaciones para entrenar modelos. Desde el 2026-12-04 también queda registrada la cuenta
+      personal de ChatGPT de Manuel, plan Plus, que usa sólo él y con el entrenamiento
+      apagado según informó el owner. El registro abarca todos los modelos que
       cada plan ofrece, sin restringir ninguno; esto reemplaza en parte a D-0074, que pedía
       nombrar cada modelo. El nivel 3 sigue excluido en todas. Si se vuelve a activar el
       entrenamiento, cambia el plan o el proveedor cambia sus condiciones, la cuenta deja

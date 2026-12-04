@@ -24,8 +24,11 @@ Codex, y ese mismo día sumó Gemini con todos los modelos de su plan.
 | Cuenta personal de Emiliano | Anthropic, Claude Pro | Apagado (declarado por el owner) | Todos los del plan | **Registrada** |
 | Cuenta personal de Emiliano | OpenAI, ChatGPT Plus (incluye Codex) | Apagado (declarado por el owner) | Todos los del plan | **Registrada** |
 | Cuenta de Workspace de Del Campo | Google, Gemini en Workspace (Work Pro) | Apagado (declarado por el owner) | Todos los del plan | **Registrada** |
+| Cuenta personal de Manuel | OpenAI, ChatGPT Plus | Apagado (declarado por el owner, 2026-12-04) | Todos los del plan | **Registrada** |
 
-- Las usa sólo Emiliano. Otra persona necesita su propio registro.
+- Cada cuenta la usa sólo su dueño. Otra persona necesita su propio registro.
+- La cuenta de Manuel se sumó el 2026-12-04, para usar la skill de riesgos con Broker OS
+  por MCP. El owner informó el plan, que el entrenamiento está apagado y que la usa sólo él.
 - El registro no guarda direcciones de correo: identifica la cuenta por su dueño y su tipo.
 - El nivel 3 (datos personales innecesarios, salud, datos bancarios, secretos y
   credenciales) sigue excluido en todas.
