@@ -2466,3 +2466,183 @@ a.conjunto--activo:hover {
   font-size: 0.8rem;
   font-weight: 600;
 }
+
+/* ── Tareas: filtros, vista lista/tablero y panel lateral ─────────────────── */
+
+.barra-tareas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.filtros__campo {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--tinta-suave);
+}
+
+.filtros__campo input,
+.filtros__campo select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--tinta);
+  background: var(--panel);
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  padding: 6px 10px;
+  min-height: 36px;
+}
+
+.filtros__campo--texto input {
+  width: min(18rem, 80vw);
+}
+
+.filtros__limpiar {
+  min-height: 36px;
+}
+
+.vistas {
+  display: inline-flex;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  overflow: hidden;
+}
+
+.vistas a {
+  padding: 7px 14px;
+  text-decoration: none;
+  color: var(--marca);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.vistas a + a {
+  border-left: 1px solid var(--borde-control);
+}
+
+.vistas a[aria-current='page'] {
+  background: var(--marca);
+  color: #fff;
+}
+
+/* Toda la tarjeta abre el panel; el arrastre sigue siendo de la tarjeta. */
+.tarjeta-tarea {
+  position: relative;
+}
+
+.tarjeta-tarea:hover {
+  border-color: var(--acento-claro);
+}
+
+.tarjeta-tarea__titulo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.tarjeta-tarea__cliente {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--tinta-suave);
+  overflow-wrap: anywhere;
+}
+
+.tarjeta-tarea--abierta {
+  border-color: var(--acento);
+  box-shadow: inset 0 0 0 1px var(--acento);
+}
+
+.tabla-tareas tr.fila--abierta td {
+  background: var(--panel-2);
+}
+
+.panel-tarea {
+  position: fixed;
+  top: var(--alto-superior);
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  width: min(30rem, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--borde);
+  box-shadow: -12px 0 32px rgb(19 41 77 / 0.12);
+}
+
+.panel-tarea__cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 8px;
+  border-bottom: 1px solid var(--borde);
+}
+
+.panel-tarea__cabecera h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+.panel-tarea__cabecera .antetitulo {
+  margin: 0 0 2px;
+}
+
+.panel-tarea__cuerpo {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 18px 18px;
+}
+
+.kv--panel {
+  grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+  margin-bottom: 16px;
+}
+
+.panel-tarea__comentario {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.panel-tarea__comentario label {
+  font-size: 14px;
+  color: var(--tinta-suave);
+}
+
+.panel-tarea__comentario textarea {
+  font: inherit;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  padding: 8px 10px;
+}
+
+.panel-tarea__pie {
+  display: grid;
+  gap: 2px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--borde);
+  background: var(--panel-2);
+}
+
+.panel-tarea__pie a {
+  font-weight: 600;
+}
+
+/* En pantallas anchas el panel no tapa el contenido: la página le deja lugar. */
+@media (min-width: 1280px) {
+  .con-panel {
+    padding-right: calc(30rem + 16px);
+  }
+}
