@@ -83,7 +83,9 @@ function Lista({
     lista.map((i) => (
       <tr key={i.id} className={i.id === itemId ? 'fila--elegida' : undefined}>
         <td className="nombre">
-          <Link href={i.id === itemId ? enlace() : enlace(i.id)} scroll={false}>
+          {/* El detalle se abre arriba de la tabla: el ancla lo trae a la vista (si no, en una lista
+              larga parecía que el ítem no abría). */}
+          <Link href={i.id === itemId ? enlace() : `${enlace(i.id)}#item`} scroll={i.id !== itemId}>
             {i.code}
           </Link>
         </td>
