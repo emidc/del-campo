@@ -58,15 +58,34 @@ const Etiquetas = ({ columna, valor }: { readonly columna: RiskListColumn; reado
   )
 }
 
+const ES_FECHA = /^\d{4}-\d{2}-\d{2}$/
+
+/** Un día. Un plazo viejo en texto («30 días») no entra en el calendario: se avisa y pasa al disparador. */
+const Fecha = ({ columna, valor }: { readonly columna: RiskListColumn; readonly valor: string }) => (
+  <>
+    <input type="date" id={`campo_${columna.key}`} name={`campo_${columna.key}`} defaultValue={ES_FECHA.test(valor) ? valor : ''} />
+    {valor !== '' && !ES_FECHA.test(valor) ? <p className="meta">Decía «{valor}»: elegí la fecha; el texto queda en el disparador.</p> : null}
+  </>
+)
+
 const Campo = ({ columna, valor }: { readonly columna: RiskListColumn; readonly valor: string }) => {
   const nombre = `campo_${columna.key}`
+  if (columna.kind === 'fecha') return <Fecha columna={columna} valor={valor} />
   if (columna.kind === 'nivel' || columna.kind === 'opcion') return <Eleccion columna={columna} valor={valor} />
   if (columna.kind === 'etiquetas') return <Etiquetas columna={columna} valor={valor} />
   if (columna.long === true) return <textarea id={nombre} name={nombre} defaultValue={valor} rows={3} maxLength={4000} />
   return <input id={nombre} name={nombre} defaultValue={valor} maxLength={4000} />
 }
 
-const Campos = ({ columnas, valores }: { readonly columnas: readonly RiskListColumn[]; readonly valores: Readonly<Record<string, string>> }) => (
+// Una fecha objetivo vieja en texto se ofrece como disparador, si no hay otro.
+const conDisparador = (valores: Readonly<Record<string, string>>): Readonly<Record<string, string>> => {
+  const plazo = valores.fecha_objetivo
+  return plazo === undefined || ES_FECHA.test(plazo) || (valores.disparador ?? '') !== '' ? valores : { ...valores, disparador: plazo }
+}
+
+const Campos = ({ columnas, valores: crudos }: { readonly columnas: readonly RiskListColumn[]; readonly valores: Readonly<Record<string, string>> }) => {
+  const valores = conDisparador(crudos)
+  return (
   <div className="campos-riesgo">
     {columnas.map((c) => (
       <div key={c.key} className={c.long === true ? 'campo campo--ancho' : 'campo'}>
@@ -78,7 +97,8 @@ const Campos = ({ columnas, valores }: { readonly columnas: readonly RiskListCol
       </div>
     ))}
   </div>
-)
+  )
+}
 
 export function EditarItem({
   parte,

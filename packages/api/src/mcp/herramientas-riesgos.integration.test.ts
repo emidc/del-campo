@@ -287,4 +287,26 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
       assert.deepEqual(r1.comments.map((c) => c.agent), ['riesgos@1'])
     })
   })
+
+  it('guarda la fecha objetivo como fecha, el plazo en texto en el disparador y el estado de la acción', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await rechaza(
+        llamar(tx, 'guardar_item_riesgo', { cliente_id: m.empresa, lista: 'ACCION', codigo: 'A01', campos: { fecha_objetivo: '30 días' } }),
+        /"30 días" no sirve: Fecha objetivo va como fecha AAAA-MM-DD; un plazo en texto va en el disparador/,
+      )
+      await llamar(tx, 'guardar_item_riesgo', {
+        cliente_id: m.empresa, lista: 'ACCION', codigo: 'A01',
+        campos: { accion: 'Probar la bomba de incendio', fecha_objetivo: '2027-01-15', disparador: 'Antes de la próxima bajada', estado: 'pendiente' },
+      })
+      const vista = await llamar<{ items: { list: string; fields: Record<string, string>; statusSince: string | null }[] }>(
+        tx, 'leer_riesgos_empresa', { cliente_id: m.empresa },
+      )
+      const a01 = vista.items.find((i) => i.list === 'ACCION')
+      assert.ok(a01)
+      assert.equal(a01.fields.fecha_objetivo, '2027-01-15')
+      assert.equal(a01.fields.estado, 'Pendiente')
+      assert.ok(a01.statusSince !== null)
+    })
+  })
 })

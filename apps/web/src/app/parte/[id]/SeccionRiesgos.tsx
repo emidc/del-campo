@@ -1,4 +1,4 @@
-import type { Principal, RiskItem, RiskList, RiesgosDeEmpresa } from '@del-campo/api'
+import type { Principal, RiskItem, RiskList, RiskListColumn, RiesgosDeEmpresa } from '@del-campo/api'
 import { RISK_LIST_COLUMNS, RISK_LIST_PREFIX, listasDeRiesgos } from '@del-campo/api'
 import Link from 'next/link'
 
@@ -10,6 +10,10 @@ import type { Subseccion } from './riesgos'
 import { ASPECTO, ESTADO_DE_CONDICION, LISTA_DE, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, SUBSECCIONES, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
+
+/** Lo que muestra una celda: las fechas como 31/12/2026; un plazo viejo en texto, tal cual. */
+const valorDe = (columna: RiskListColumn, valor: string | undefined): string =>
+  columna.kind === 'fecha' ? fecha(valor) : (valor ?? '—')
 
 /**
  * La sección Riesgos de una empresa (T-0061): las listas de la planilla de inspección y lo que
@@ -90,7 +94,7 @@ function Lista({
           </Link>
         </td>
         {resumen.map((c) => (
-          <td key={c.key}>{i.fields[c.key] ?? '—'}</td>
+          <td key={c.key}>{valorDe(c, i.fields[c.key])}</td>
         ))}
         {conPuntaje ? <td>{i.score === null ? '—' : <strong>{i.score}</strong>}</td> : null}
         <td>{i.comments.length === 0 ? '' : String(i.comments.length)}</td>
@@ -176,8 +180,9 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
                   Abrir
                 </a>
               ) : (
-                (item.fields[c.key] ?? '—')
+                valorDe(c, item.fields[c.key])
               )}
+              {c.key === 'estado' && item.statusSince !== null ? <span className="meta"> · desde el {fecha(item.statusSince)}</span> : null}
             </dd>
           </div>
         ))}

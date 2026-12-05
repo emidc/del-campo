@@ -10,6 +10,7 @@ import postgres from 'postgres'
 
 import {
   checkRiskItemFields,
+  esFecha,
   cleanRiskItemCode,
   commentRiskItem,
   createRiskItem,
@@ -143,6 +144,27 @@ describe('listas de riesgos (0030, 0040)', () => {
     })
   })
 
+  it('dice desde cuándo una acción tiene su estado, aunque se edite otra cosa', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await comoUsuario(tx, m.ana)
+      const a = await createRiskItem(tx, { partyId: m.bodega, list: 'ACCION', code: 'A01', fields: { accion: 'Despejar salidas', estado: 'Pendiente' } })
+      assert.equal(a.kind, 'ok')
+      const fechas = async () =>
+        (await tx<{ creada: string }[]>`
+          select to_json(created_at) #>> '{}' as creada from risk_item_version where item_id = ${a.id} order by created_at`).map((v) => v.creada)
+      const desde = async () => (await listRiskItems(tx, m.bodega, { list: 'ACCION' }))[0]?.statusSince
+
+      await updateRiskItem(tx, m.bodega, a.id, { accion: 'Despejar salidas del depósito', estado: 'Pendiente' })
+      assert.equal(await desde(), (await fechas())[0])
+      await updateRiskItem(tx, m.bodega, a.id, { accion: 'Despejar salidas del depósito', estado: 'En curso' })
+      await updateRiskItem(tx, m.bodega, a.id, { accion: 'Despejar salidas del depósito', estado: 'En curso', fecha_objetivo: '2027-01-15' })
+      assert.equal(await desde(), (await fechas())[2])
+      await updateRiskItem(tx, m.bodega, a.id, { accion: 'Despejar salidas del depósito' })
+      assert.equal(await desde(), null)
+    })
+  })
+
   it('no repite un código en la misma lista ni toca ítems de otra empresa', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
@@ -236,6 +258,25 @@ describe('listas de riesgos (0030, 0040)', () => {
         },
       },
     )
+    // Acciones: fecha objetivo como fecha, el plazo en texto en el disparador, y estado.
+    assert.deepEqual(
+      checkRiskItemFields('ACCION', { fecha_objetivo: '2027-03-31', disparador: 'Antes de la próxima bajada', estado: 'en curso' }),
+      { ok: true, fields: { fecha_objetivo: '2027-03-31', disparador: 'Antes de la próxima bajada', estado: 'En curso' } },
+    )
+    const plazo = checkRiskItemFields('ACCION', { fecha_objetivo: '30 días' })
+    assert.ok(!plazo.ok && plazo.reason === 'invalid')
+    assert.match(riskColumnRule(plazo.column), /AAAA-MM-DD/)
+    assert.equal(checkRiskItemFields('ACCION', { fecha_objetivo: '2027-02-30' }).ok, false)
+    assert.equal(checkRiskItemFields('ACCION', { fecha_objetivo: '31/03/2027' }).ok, false)
+    assert.equal(checkRiskItemFields('ACCION', { estado: 'Cerrada' }).ok, false)
+    assert.equal(esFecha('2028-02-29'), true)
+    assert.equal(esFecha('2027-02-29'), false)
+    // Riesgos: decisión de tratamiento y quién aceptó lo residual.
+    assert.deepEqual(
+      checkRiskItemFields('RIESGO', { tratamiento: 'aceptar', residual_aceptado_por: 'Gerencia', residual_aceptado_el: '2026-12-05' }),
+      { ok: true, fields: { tratamiento: 'Aceptar', residual_aceptado_por: 'Gerencia', residual_aceptado_el: '2026-12-05' } },
+    )
+    assert.equal(checkRiskItemFields('RIESGO', { tratamiento: 'Evitar' }).ok, false)
     assert.equal(riskScore({ probabilidad: '4', impacto: '4', vulnerabilidad: '3' }), 48)
     assert.equal(riskScore({ probabilidad: '4', impacto: 'Alto', vulnerabilidad: '3' }), null)
     assert.equal(cleanRiskItemCode(' a01 '), 'A01')
