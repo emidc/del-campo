@@ -1763,6 +1763,8 @@ button.accion-icono:hover {
 
 .detalle-riesgo {
   margin-bottom: 18px;
+  /* Que la barra superior fija no tape el código al abrirlo con el ancla #item. */
+  scroll-margin-top: 130px;
 }
 
 .texto-largo {

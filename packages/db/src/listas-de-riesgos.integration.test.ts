@@ -221,6 +221,21 @@ describe('listas de riesgos (0030, 0040)', () => {
     assert.equal(checkRiskItemFields('RIESGO', { probabilidad: '6' }).ok, false)
     assert.equal(checkRiskItemFields('RIESGO', { etiquetas: 'Personas, Reputación' }).ok, false)
     assert.equal(checkRiskItemFields('ACCION', { tipo: 'Evitar' }).ok, false)
+    assert.deepEqual(
+      checkRiskItemFields('ACCION', {
+        costo_implementacion: 'Requiere cotización: tableros del laboratorio',
+        costo_recurrente: 'USD 300 por año',
+        alternativa_menor_costo: 'Señalizar y despejar; queda la exposición eléctrica',
+      }),
+      {
+        ok: true,
+        fields: {
+          costo_implementacion: 'Requiere cotización: tableros del laboratorio',
+          costo_recurrente: 'USD 300 por año',
+          alternativa_menor_costo: 'Señalizar y despejar; queda la exposición eléctrica',
+        },
+      },
+    )
     assert.equal(riskScore({ probabilidad: '4', impacto: '4', vulnerabilidad: '3' }), 48)
     assert.equal(riskScore({ probabilidad: '4', impacto: 'Alto', vulnerabilidad: '3' }), null)
     assert.equal(cleanRiskItemCode(' a01 '), 'A01')
