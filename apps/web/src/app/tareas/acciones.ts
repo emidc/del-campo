@@ -91,6 +91,7 @@ export async function comentar(form: FormData): Promise<void> {
   const comentario = texto(form, 'comentario')
   if (comentario !== '') await consultar(comentarTarea(principal, id, comentario))
   revalidatePath(`/tareas/${id}`)
+  revalidatePath('/tareas')
 }
 
 // ── Ficha de la tarea: edición en el lugar, acciones del equipo y borrado ────────

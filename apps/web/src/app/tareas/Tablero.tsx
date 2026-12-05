@@ -1,8 +1,8 @@
 'use client'
 
-// Tablero de «Tareas de la semana»: una columna por estado y una tarjeta por tarea. Al
-// soltar una tarjeta en otra columna se guarda el estado con la misma acción que la ficha;
-// si falla, la tarjeta vuelve a su columna y se muestra el error.
+// Tablero de tareas: una columna por estado y una tarjeta por tarea. Al soltar una tarjeta
+// en otra columna se guarda el estado con la misma acción que la ficha; si falla, la
+// tarjeta vuelve a su columna y se muestra el error. Tocar una tarjeta abre su panel.
 
 import type { TaskStatus, TaskSummary, TeamMemberProfile } from '@del-campo/api'
 import Link from 'next/link'
@@ -13,12 +13,14 @@ import { editarCampo } from '@/app/tareas/acciones'
 
 const ESTADOS: readonly TaskStatus[] = ['PENDIENTE', 'EN_CURSO', 'TRABADA', 'EN_REVISION', 'HECHA']
 
-export function TableroSemanal({
+export function Tablero({
   tareas,
   nombres,
   prioridades,
   hoy,
   integrantes,
+  enlaces,
+  abierta,
 }: {
   readonly tareas: readonly TaskSummary[]
   readonly nombres: Readonly<Record<TaskStatus, string>>
@@ -26,6 +28,10 @@ export function TableroSemanal({
   readonly hoy: string
   /** Foto y nombre de cada integrante, por id. */
   readonly integrantes: Readonly<Record<string, TeamMemberProfile>>
+  /** A dónde lleva cada tarjeta, por id: la misma pantalla con su panel abierto. */
+  readonly enlaces: Readonly<Record<string, string>>
+  /** La tarea cuyo panel está abierto. */
+  readonly abierta: string | null
 }) {
   const [estados, setEstados] = useState<Readonly<Record<string, TaskStatus>>>(() =>
     Object.fromEntries(tareas.map((t) => [t.id, t.status])),
@@ -94,7 +100,11 @@ export function TableroSemanal({
               {columna.map((t) => (
                 <article
                   key={t.id}
-                  className={arrastrada === t.id ? 'tarjeta-tarea tarjeta-tarea--arrastrada' : 'tarjeta-tarea'}
+                  className={[
+                    'tarjeta-tarea',
+                    arrastrada === t.id ? 'tarjeta-tarea--arrastrada' : '',
+                    abierta === t.id ? 'tarjeta-tarea--abierta' : '',
+                  ].join(' ').trim()}
                   draggable
                   onDragStart={(e) => {
                     e.dataTransfer.setData('text/plain', t.id)
@@ -106,9 +116,16 @@ export function TableroSemanal({
                     setDestino(null)
                   }}
                 >
-                  <Link href={`/tareas/${t.id}`} className="tarjeta-tarea__titulo">
+                  <Link
+                    href={enlaces[t.id] ?? `/tareas/${t.id}`}
+                    scroll={false}
+                    draggable={false}
+                    className="tarjeta-tarea__titulo"
+                    aria-current={abierta === t.id ? 'true' : undefined}
+                  >
                     {t.title}
                   </Link>
+                  {t.partyName === null ? null : <p className="tarjeta-tarea__cliente">{t.partyName}</p>}
                   <p className="meta">
                     {t.assignedUserId === null ? (
                       'Sin responsable'

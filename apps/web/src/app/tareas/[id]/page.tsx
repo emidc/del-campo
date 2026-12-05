@@ -1,4 +1,3 @@
-import type { TaskEvent } from '@del-campo/api'
 import {
   ESTADOS_DE_TAREA,
   PRIORIDADES_DE_TAREA,
@@ -20,6 +19,7 @@ import { CampoEditable, EliminarConDialogo, TituloEditable } from '@/app/_compon
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { comentar, editarCampo, eliminar, pasar, renombrar } from '@/app/tareas/acciones'
 import { CasillaSemanal } from '@/app/tareas/CasillaSemanal'
+import { renglonesDeHistoria } from '@/app/tareas/historia'
 import { fecha, fechaHora } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -27,25 +27,6 @@ import { AccionesDelEquipo } from './AccionesDelEquipo'
 import { Historia } from './Historia'
 
 export const dynamic = 'force-dynamic'
-
-const describir = (evento: TaskEvent): string => {
-  switch (evento.kind) {
-    case 'ALTA':
-      return 'Creó la tarea'
-    case 'COMENTARIO':
-      return 'Comentario'
-    case 'ASIGNACION':
-      return `Pasó a ${evento.body ?? 'sin responsable'}`
-    case 'ESTADO':
-      return `Estado: ${evento.fromStatus === null ? '' : `${ESTADOS_DE_TAREA[evento.fromStatus]} → `}${ESTADOS_DE_TAREA[evento.toStatus ?? 'PENDIENTE']}`
-    case 'CAMBIO':
-    case 'ACCION':
-      return evento.body ?? ''
-  }
-}
-
-const conCuerpo = (evento: TaskEvent): boolean =>
-  evento.body !== null && evento.kind !== 'ASIGNACION' && evento.kind !== 'CAMBIO' && evento.kind !== 'ACCION'
 
 export default async function TareaPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   const principal = await requireAdmitted()
@@ -227,13 +208,7 @@ export default async function TareaPage({ params }: { readonly params: Promise<{
 
         <section className="tarjeta">
           <Historia
-            eventos={t.events.map((evento) => ({
-              id: evento.id,
-              cuando: fechaHora(evento.createdAt),
-              autor: evento.authorName ?? 'integrante dado de baja',
-              titulo: describir(evento),
-              cuerpo: conCuerpo(evento) ? evento.body : null,
-            }))}
+            eventos={renglonesDeHistoria(t.events)}
           />
         </section>
       </div>
