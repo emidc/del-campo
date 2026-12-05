@@ -307,6 +307,7 @@ export {
   RISK_LIST_PREFIX,
   cleanRiskItemCode,
   checkRiskItemFields,
+  esFecha,
   riskColumnRule,
   riskScore,
   commentRiskItem,

@@ -20,15 +20,16 @@ export interface RiskListColumn {
   readonly long?: boolean
   /**
    * `nivel`: un número de 1 a 5 (5 es lo peor). `opcion`: uno de `options`. `etiquetas`: uno o
-   * más de `options`, separados por coma. Sin `kind` es texto libre.
+   * más de `options`, separados por coma. `fecha`: un día, AAAA-MM-DD. Sin `kind` es texto libre.
    */
-  readonly kind?: 'nivel' | 'opcion' | 'etiquetas'
+  readonly kind?: 'nivel' | 'opcion' | 'etiquetas' | 'fecha'
   readonly options?: readonly string[]
   /** Columna de la planilla anterior: se muestra y se edita sólo si el ítem la tiene cargada. */
   readonly legacy?: boolean
 }
 
 const NIVEL = { kind: 'nivel' } as const
+const FECHA = { kind: 'fecha' } as const
 const opcion = (...options: string[]) => ({ kind: 'opcion', options }) as const
 
 export const RISK_LIST_COLUMNS: Readonly<Record<RiskList, readonly RiskListColumn[]>> = {
@@ -42,6 +43,14 @@ export const RISK_LIST_COLUMNS: Readonly<Record<RiskList, readonly RiskListColum
     { key: 'impacto', label: 'Impacto', summary: true, ...NIVEL },
     { key: 'vulnerabilidad', label: 'Vulnerabilidad', summary: true, ...NIVEL },
     { key: 'estado', label: 'Estado de la valoración', summary: true, ...opcion('Estimado', 'Condicional', 'Pendiente', 'Confirmado') },
+    {
+      key: 'tratamiento',
+      label: 'Decisión de tratamiento',
+      summary: true,
+      ...opcion('Reducir', 'Transferir', 'Aceptar', 'Combinado', 'Sin decidir'),
+    },
+    { key: 'residual_aceptado_por', label: 'Quién aceptó lo residual' },
+    { key: 'residual_aceptado_el', label: 'Cuándo lo aceptó', ...FECHA },
     { key: 'condicion', label: 'Condición (si es condicional)', long: true },
     { key: 'base', label: 'Base de la valoración', long: true },
     { key: 'fuentes', label: 'Fuentes' },
@@ -64,7 +73,14 @@ export const RISK_LIST_COLUMNS: Readonly<Record<RiskList, readonly RiskListColum
     { key: 'a_cargo_de', label: 'A cargo de', summary: true, ...opcion('Empresa', 'Del Campo') },
     { key: 'responsable_propuesto', label: 'Responsable propuesto' },
     { key: 'prioridad', label: 'Prioridad', summary: true, ...opcion('Crítica', 'Alta', 'Media', 'Baja') },
-    { key: 'fecha_objetivo', label: 'Fecha objetivo', summary: true },
+    {
+      key: 'estado',
+      label: 'Estado',
+      summary: true,
+      ...opcion('Pendiente', 'En curso', 'Ejecutada por verificar', 'Verificada', 'Descartada'),
+    },
+    { key: 'fecha_objetivo', label: 'Fecha objetivo', summary: true, ...FECHA },
+    { key: 'disparador', label: 'Disparador o condición del plazo (p. ej. «antes de la próxima bajada»)' },
     { key: 'costo_implementacion', label: 'Costo de implementación (monto o «requiere cotización» y alcance)', long: true },
     { key: 'costo_recurrente', label: 'Costo recurrente' },
     { key: 'alternativa_menor_costo', label: 'Alternativa de menor costo y exposición que deja', long: true },
@@ -142,6 +158,13 @@ export type RiskItemFields = Readonly<Record<string, string>>
 const sinAcentos = (texto: string): string =>
   texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[\s_]+/g, ' ').trim()
 
+/** Un día real escrito AAAA-MM-DD (2026-02-30 no lo es). */
+export const esFecha = (texto: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false
+  const dia = new Date(`${texto}T00:00:00Z`)
+  return !Number.isNaN(dia.getTime()) && dia.toISOString().slice(0, 10) === texto
+}
+
 /** La opción tal como está escrita en la columna, o null si no es una de ellas. */
 const opcionDe = (columna: RiskListColumn, valor: string): string | null =>
   columna.options?.find((o) => sinAcentos(o) === sinAcentos(valor)) ?? null
@@ -151,6 +174,8 @@ const valorDe = (columna: RiskListColumn, texto: string): string | null => {
   switch (columna.kind) {
     case 'nivel':
       return /^[1-5]$/.test(texto) ? texto : null
+    case 'fecha':
+      return esFecha(texto) ? texto : null
     case 'opcion':
       return opcionDe(columna, texto)
     case 'etiquetas': {
@@ -193,7 +218,9 @@ export const checkRiskItemFields = (list: RiskList, crudo: Readonly<Record<strin
 export const riskColumnRule = (columna: RiskListColumn): string =>
   columna.kind === 'nivel'
     ? `${columna.label} va de 1 a 5`
-    : `${columna.label} acepta ${columna.kind === 'etiquetas' ? 'una o más de' : 'sólo'}: ${(columna.options ?? []).join(', ')}`
+    : columna.kind === 'fecha'
+      ? `${columna.label} va como fecha AAAA-MM-DD; un plazo en texto va en el disparador`
+      : `${columna.label} acepta ${columna.kind === 'etiquetas' ? 'una o más de' : 'sólo'}: ${(columna.options ?? []).join(', ')}`
 
 /** Puntaje P × I × V, de 1 a 125. Null si falta alguno de los tres o no es un nivel. */
 export const riskScore = (fields: RiskItemFields): number | null => {
@@ -233,6 +260,8 @@ export interface RiskItem {
   readonly updatedAt: string
   readonly updatedByName: string | null
   readonly updatedByAgent: string | null
+  /** Desde cuándo tiene el estado que tiene (la primera versión con ese valor); null si no tiene estado. */
+  readonly statusSince: string | null
   /** Cuántas versiones tiene: 1 si nunca se editó. */
   readonly versions: number
   readonly comments: readonly RiskItemComment[]
@@ -253,6 +282,13 @@ export const listRiskItems = async (
            authz.nombre_integrante(c.created_by_user_id) as "createdByName",
            to_json(c.updated_at) #>> '{}' as "updatedAt", authz.nombre_integrante(c.updated_by_user_id) as "updatedByName",
            c.updated_by_agent as "updatedByAgent",
+           case when c.fields ? 'estado' then (
+             select to_json(min(v.created_at)) #>> '{}' from risk_item_version v
+             where v.item_id = c.id and v.created_at > coalesce((
+               select max(w.created_at) from risk_item_version w
+               where w.item_id = c.id and w.fields->>'estado' is distinct from c.fields->>'estado'
+             ), '-infinity')
+           ) end as "statusSince",
            (select count(*)::int from risk_item_version v where v.item_id = c.id) as versions,
            coalesce((
              select json_agg(json_build_object(

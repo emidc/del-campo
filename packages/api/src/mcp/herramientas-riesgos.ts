@@ -209,7 +209,7 @@ const leerRiesgos: Herramienta<ContextoRiesgos> = {
   name: 'leer_riesgos_empresa',
   description:
     'Lee todo lo de riesgos de una empresa: las listas Riesgos (ordenada por puntaje), Acciones, Transferencia, ' +
-    'Retenciones, Información faltante y Fuentes (con sus comentarios), ' +
+    'Retenciones, Información faltante y Fuentes (con sus comentarios y, si tienen estado, desde cuándo: statusSince), ' +
     'las ubicaciones, las condiciones vigentes (con estado y fuente), los relevamientos con sus hallazgos y las ' +
     'conclusiones del agente con su revisión. Leerla antes de proponer cambios.',
   soloLectura: true,
@@ -297,7 +297,10 @@ const guardarItem: Herramienta<ContextoRiesgos> = {
     'GAP01, RT1, PV01, Z3; sin guiones). Con item_id lo edita: sólo cambia los campos que se envían (un texto vacío ' +
     'borra el campo) y lo anterior queda en el historial. dar_de_baja true lo saca de la lista sin borrarlo. ' +
     'Las columnas de cada lista están en columnas_de_cada_lista de leer_riesgos_empresa: las de kind nivel van de 1 a 5, ' +
-    'las de kind opcion llevan una de options y las de kind etiquetas una o más separadas por coma. El puntaje de un ' +
+    'las de kind opcion llevan una de options, las de kind etiquetas una o más separadas por coma y las de kind fecha ' +
+    'un día AAAA-MM-DD. En ACCION, fecha_objetivo es una fecha y un plazo en texto («antes de la próxima bajada») va en ' +
+    'disparador; estado es Pendiente, En curso, Ejecutada por verificar, Verificada o Descartada. En RIESGO, tratamiento ' +
+    'es la decisión (Reducir, Transferir, Aceptar, Combinado, Sin decidir) y, si se acepta lo residual, quién y cuándo. El puntaje de un ' +
     'riesgo (P × I × V) lo calcula Broker OS: no se envía. Guardar sólo lo que el equipo aprobó.',
   soloLectura: false,
   inputSchema: {
