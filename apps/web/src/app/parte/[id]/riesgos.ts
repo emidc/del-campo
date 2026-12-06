@@ -282,8 +282,9 @@ export const repartir = (e: Escenario): Reparto => {
   const sa = positivo(e.sumaAsegurada)
   const factor = e.prorrata && valor > 0 ? Math.min(1, sa / valor) : 1
   const ajustada = perdida * factor
-  const deducible = Math.min(ajustada, Math.max((positivo(e.deduciblePct) / 100) * perdida, positivo(e.deducibleMinimo)))
-  const tope = positivo(e.sublimite) > 0 ? positivo(e.sublimite) : sa > 0 ? sa : Infinity
+  const deducible = Math.min(ajustada, Math.max((positivo(e.deduciblePct) / 100) * ajustada, positivo(e.deducibleMinimo)))
+  // Sin sublímite el tope es la suma asegurada; sin suma asegurada, la aseguradora no paga.
+  const tope = positivo(e.sublimite) > 0 ? positivo(e.sublimite) : sa
   const indemnizacion = Math.min(tope, ajustada - deducible)
   return {
     indemnizacion,
@@ -347,17 +348,17 @@ export const alertas = (items: readonly Item[], hoy: string): Alerta[] => {
 
 // ── ¿Estoy cubierto si…? ─────────────────────────────────────────────────────────────────────
 
-const VACIAS = new Set(['para', 'como', 'cuando', 'donde', 'esta', 'estoy', 'tengo', 'pasa', 'hace', 'algo', 'sobre', 'desde', 'hasta', 'entre', 'cubierto', 'cubre'])
+const VACIAS = new Set(['que', 'los', 'las', 'del', 'por', 'una', 'con', 'sin', 'mis', 'hay', 'nos', 'les', 'fue', 'son', 'muy', 'mas', 'pero', 'para', 'como', 'cuando', 'donde', 'esta', 'estoy', 'tengo', 'pasa', 'hace', 'algo', 'sobre', 'desde', 'hasta', 'entre', 'cubierto', 'cubre'])
 
-/** Las palabras de la pregunta que sirven para buscar: cuatro letras o más, sin las vacías. */
+/** Las palabras de la pregunta que sirven para buscar: tres letras o más (así entran «gas» o «ART»), sin las vacías. */
 export const palabrasDe = (pregunta: string): string[] =>
-  [...new Set(plano(pregunta).split(/[^a-zñ0-9]+/).filter((p) => p.length >= 4 && !VACIAS.has(p)))]
+  [...new Set(plano(pregunta).split(/[^a-zñ0-9]+/).filter((p) => p.length >= 3 && !VACIAS.has(p)))]
 
 export interface Coincidencia<T> {
   readonly item: T
   /** Palabras de la pregunta que aparecen en lo que cubre. */
   readonly enCobertura: number
-  /** Palabras que aparecen en exclusiones o límites. */
+  /** Palabras que aparecen en exclusiones, límites o cargas. */
   readonly enExclusiones: number
 }
 
@@ -374,7 +375,7 @@ export const buscarCobertura = <T extends Item>(items: readonly T[], pregunta: s
     .map((item) => ({
       item,
       enCobertura: cuenta(plano(`${item.fields.cobertura ?? ''} ${item.fields.que_cubre ?? ''} ${item.fields.poliza ?? ''}`)),
-      enExclusiones: cuenta(plano(`${item.fields.que_excluye ?? ''} ${item.fields.que_limita ?? ''}`)),
+      enExclusiones: cuenta(plano(`${item.fields.que_excluye ?? ''} ${item.fields.que_limita ?? ''} ${item.fields.cargas ?? ''}`)),
     }))
     .filter((c) => c.enCobertura + c.enExclusiones > 0)
     .sort((a, b) => b.enCobertura + b.enExclusiones - (a.enCobertura + a.enExclusiones))

@@ -25,8 +25,13 @@ describe('calculadora de pérdida retenida', () => {
   it('reduce por infraseguro sólo a prorrata', () => {
     const r = repartir({ ...base, sumaAsegurada: 1_300_000 })
     assert.equal(r.infraseguro, 150_000)
-    assert.equal(r.indemnizacion, 120_000)
+    assert.equal(r.deducible, 15_000)
+    assert.equal(r.indemnizacion, 135_000)
     assert.equal(repartir({ ...base, sumaAsegurada: 1_300_000, prorrata: false }).infraseguro, 0)
+  })
+
+  it('sin suma asegurada ni sublímite no paga nada', () => {
+    assert.equal(repartir({ ...base, sumaAsegurada: 0, prorrata: false }).indemnizacion, 0)
   })
 
   it('no da números negativos con datos vacíos', () => {
@@ -67,6 +72,7 @@ describe('¿Estoy cubierto si…?', () => {
 
   it('saca las palabras vacías', () => {
     assert.deepEqual(palabrasDe('¿Estoy cubierto si se inunda el depósito?'), ['inunda', 'deposito'])
+    assert.deepEqual(palabrasDe('pérdida de gas'), ['perdida', 'gas'])
   })
 
   it('encuentra por raíz y separa lo que excluye', () => {

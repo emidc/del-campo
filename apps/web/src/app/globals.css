@@ -2938,8 +2938,8 @@ a.mapa-calor__celda:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.calculadora__casilla {
-  display: flex !important;
+.calculadora__campos .calculadora__casilla {
+  display: flex;
   align-items: center;
   gap: 8px;
   grid-column: 1 / -1;
@@ -2991,5 +2991,36 @@ a.mapa-calor__celda:hover {
   .mapa-calor__celda {
     min-height: 40px;
     aspect-ratio: auto;
+  }
+}
+
+.calculadora__monto {
+  font-size: 12px;
+  color: var(--tinta-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.alertas__mas summary {
+  margin-top: 6px;
+  color: var(--acento);
+  cursor: pointer;
+}
+
+.estado-cobertura {
+  font-weight: 600;
+}
+
+.estado-cobertura--si { color: #276b45; }
+.estado-cobertura--parcial { color: #a35407; }
+.estado-cobertura--no { color: #b3261e; }
+
+.herramientas-polizas {
+  margin-top: 22px;
+}
+
+@media (max-width: 700px) {
+  .alerta__tipo {
+    display: block;
+    min-width: 0;
   }
 }

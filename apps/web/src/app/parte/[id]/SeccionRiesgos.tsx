@@ -112,8 +112,10 @@ export async function SeccionRiesgos({
       ) : null}
       {pestana === 'polizas' ? (
         <>
+          {lista('transferencia', 'TRANSFERENCIA', 'Coberturas: qué se transfiere y qué falta')}
+          {lista('retenciones', 'RETENCION', 'Retenciones: lo que queda en la empresa')}
           <div className="grid-2 grid-2--par herramientas-polizas">
-            <section className="tarjeta-herramienta">
+            <section className="tarjeta-herramienta" id="cubierto">
               <h3>¿Estoy cubierto si…?</h3>
               <Cubierto partyId={partyId} items={datos.items} pregunta={pregunta} enlace={enlace} />
             </section>
@@ -122,8 +124,6 @@ export async function SeccionRiesgos({
               <CalculadoraDePerdida />
             </section>
           </div>
-          {lista('transferencia', 'TRANSFERENCIA', 'Coberturas: qué se transfiere y qué falta')}
-          {lista('retenciones', 'RETENCION', 'Retenciones: lo que queda en la empresa')}
         </>
       ) : null}
       {pestana === 'evidencia' ? (
@@ -516,9 +516,9 @@ function Resumen({
   const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
   const prioritarios = riesgos.filter((i) => ['critico', 'alto'].includes(banda(i.score))).slice(0, 6)
   const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
-  const vencidas = acciones.filter((a) => estaVencida(a.fields, hoy)).slice(0, 5)
-  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso' && !estaVencida(a.fields, hoy)).slice(0, 5 - vencidas.length)
-  const aMirar = [...vencidas, ...enCurso]
+  // Las vencidas ya están en «Para atender»: acá van las que están en curso y en fecha.
+  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso' && !estaVencida(a.fields, hoy)).slice(0, 5)
+  const aMirar = enCurso
   const avisos = alertas(items, hoy)
   return (
     <>
@@ -608,13 +608,35 @@ function Alertas({ avisos, enlace }: { readonly avisos: readonly Alerta[]; reado
         {visibles.map((a) => (
           <li key={`${a.tipo}-${a.itemId}`} className={`alerta alerta--${a.tipo}`}>
             <span className="alerta__tipo">{NOMBRE_DE_ALERTA[a.tipo]}</span>
-            <Link href={`${enlace(a.lista, a.itemId)}#item`}>{a.codigo}</Link> {a.texto}
+            <Link href={enlace(a.lista, a.itemId)} scroll={false}>{a.codigo}</Link> {a.texto}
           </li>
         ))}
       </ul>
-      {avisos.length > visibles.length ? <p className="meta">y {avisos.length - visibles.length} más.</p> : null}
+      {avisos.length > visibles.length ? (
+        <details className="alertas__mas">
+          <summary>Ver {avisos.length - visibles.length} más</summary>
+          <ul className="alertas__lista">
+            {avisos.slice(visibles.length).map((a) => (
+              <li key={`${a.tipo}-${a.itemId}`} className={`alerta alerta--${a.tipo}`}>
+                <span className="alerta__tipo">{NOMBRE_DE_ALERTA[a.tipo]}</span>
+                <Link href={enlace(a.lista, a.itemId)} scroll={false}>
+                  {a.codigo}
+                </Link>{' '}
+                {a.texto}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   )
+}
+
+const CLASE_DE_ESTADO: Readonly<Record<string, string>> = {
+  Cubierto: 'si',
+  'Cubierto con límite': 'parcial',
+  'No cubierto': 'no',
+  'Sin póliza': 'no',
 }
 
 function Cubierto({
@@ -629,10 +651,11 @@ function Cubierto({
   readonly enlace: (s: Subseccion, item?: string) => string
 }) {
   const hay = palabrasDe(pregunta).length > 0
+  const escribio = pregunta.trim() !== ''
   const resultado = hay ? buscarCobertura(items, pregunta) : []
   return (
     <>
-      <form method="get" action={`/parte/${partyId}`} className="cubierto__form" role="search">
+      <form method="get" action={`/parte/${partyId}#cubierto`} className="cubierto__form" role="search">
         <input type="hidden" name="seccion" value="riesgos" />
         <input type="hidden" name="lista" value="polizas" />
         <input type="search" name="cubierto" defaultValue={pregunta} placeholder="Ej.: se inunda el depósito" aria-label="¿Estoy cubierto si…?" />
@@ -641,18 +664,22 @@ function Cubierto({
         </button>
       </form>
       {!hay ? (
-        <p className="meta">Busca en las coberturas cargadas qué dicen sobre lo que pasó. No reemplaza leer la póliza.</p>
+        <p className="meta">
+          {escribio ? 'Escribí una palabra más específica (por ejemplo «incendio», «robo» o «inundación»).' : 'Busca en las coberturas cargadas qué dicen sobre lo que pasó. No reemplaza leer la póliza.'}
+        </p>
       ) : resultado.length === 0 ? (
         <p className="meta">Ninguna cobertura cargada lo menciona. Conviene revisarlo con la póliza o la aseguradora.</p>
       ) : (
         <ul className="lista lista--riesgos">
           {resultado.map(({ item: t, enCobertura, enExclusiones }) => (
             <li key={t.id}>
-              <Link href={`${enlace('transferencia', t.id)}#item`}>{t.code}</Link> {t.fields.cobertura ?? t.fields.poliza ?? ''}
+              <Link href={enlace('transferencia', t.id)} scroll={false}>{t.code}</Link> {t.fields.cobertura ?? t.fields.poliza ?? ''}
               <p className="meta">
-                {enExclusiones > 0 ? <span className="pendiente">Lo menciona en exclusiones o límites · </span> : null}
-                {enCobertura > 0 ? 'Lo menciona en lo que cubre · ' : null}
-                {t.fields.estado ?? 'Sin estado'}
+                <span className={`estado-cobertura estado-cobertura--${CLASE_DE_ESTADO[t.fields.estado ?? ''] ?? 'neutro'}`}>
+                  {t.fields.estado ?? 'Sin estado'}
+                </span>
+                {enCobertura > 0 ? ' · Lo menciona en lo que cubre' : null}
+                {enExclusiones > 0 ? <span className="pendiente"> · Lo menciona en exclusiones, límites o cargas</span> : null}
                 {t.fields.limite === undefined ? '' : ` · Límite: ${t.fields.limite.slice(0, 80)}`}
               </p>
             </li>

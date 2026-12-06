@@ -43,6 +43,7 @@ export function CalculadoraDePerdida() {
 
   return (
     <div className="calculadora">
+      <p className="meta">Valores de ejemplo: cambialos por los del siniestro que quieras analizar.</p>
       <div className="calculadora__campos">
         {CAMPOS.map(([clave, etiqueta]) => (
           <label key={clave}>
@@ -56,6 +57,7 @@ export function CalculadoraDePerdida() {
                 setE({ ...e, [clave]: Math.max(0, Number(ev.target.value) || 0) })
               }}
             />
+            {clave === 'deduciblePct' ? null : <span className="calculadora__monto">{monto(e[clave])}</span>}
           </label>
         ))}
         <label className="calculadora__casilla">
@@ -75,7 +77,7 @@ export function CalculadoraDePerdida() {
         {tramo(r.sobreLimite, 'banda--alto', 'Sobre el límite')}
         {tramo(r.infraseguro, 'banda--critico', 'Infraseguro')}
       </div>
-      <dl className="calculadora__resultado">
+      <dl className="calculadora__resultado" aria-live="polite">
         <div>
           <dt>Paga la aseguradora</dt>
           <dd>{monto(r.indemnizacion)}</dd>
