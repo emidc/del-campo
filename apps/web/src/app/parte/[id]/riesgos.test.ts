@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { SIN_FILTROS, bandaMasGrave, esBanda, pestanaDe, estaVencida, resumirRiesgos, atributo, banda, bandaDeCelda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
+import { SIN_FILTROS, bandaMasGrave, esBanda, pestanaDe, estaVencida, resumirRiesgos, atributo, banda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
 
 describe('sección Riesgos de la ficha (T-0061)', () => {
   it('sugiere el código siguiente con el formato de la lista', () => {
@@ -50,8 +50,6 @@ describe('bandas, mapa y filtros de Riesgos', () => {
     assert.equal(celdaDe(r('x', '5', '5', '1').fields), '1-4')
     assert.equal(celdaDe(r('x', '1', '1', '2').fields), '2-0')
     assert.equal(celdaDe(r('x', 'Alta', '3', '5').fields), null)
-    assert.equal(bandaDeCelda(5, 4), 'critico')
-    assert.equal(bandaDeCelda(1, 0), 'bajo')
   })
 
   it('filtra por banda, tratamiento, celda y nombre', () => {
@@ -91,10 +89,11 @@ describe('resumen de riesgos', () => {
         item('ACCION', { estado: 'Verificada', fecha_objetivo: '2026-10-01' }),
         item('ACCION', { estado: 'Ejecutada por verificar' }),
         item('ACCION', { fecha_objetivo: 'antes de la bajada' }),
+        item('ACCION', { estado: 'Descartada' }),
       ],
       '2026-12-06',
     )
-    assert.deepEqual(r.acciones, { pendientes: 2, enCurso: 1, porVerificar: 1, vencidas: 1, cerradas: 1 })
+    assert.deepEqual(r.acciones, { pendientes: 2, enCurso: 1, porVerificar: 1, vencidas: 1, cerradas: 2, verificadas: 1, descartadas: 1 })
     assert.equal(estaVencida({ estado: 'Descartada', fecha_objetivo: '2026-01-01' }, '2026-12-06'), false)
   })
 })

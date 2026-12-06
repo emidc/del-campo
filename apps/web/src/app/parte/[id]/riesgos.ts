@@ -156,12 +156,6 @@ const ORDEN_DE_BANDA: readonly Banda[] = ['sin_valorar', 'bajo', 'medio', 'alto'
 export const bandaMasGrave = (bandas: readonly Banda[]): Banda =>
   bandas.reduce<Banda>((max, b) => (ORDEN_DE_BANDA.indexOf(b) > ORDEN_DE_BANDA.indexOf(max) ? b : max), 'sin_valorar')
 
-/** Una celda vacía se pinta con la banda del puntaje en el medio del tramo; una con riesgos, con la más grave de ellos. */
-export const bandaDeCelda = (impacto: number, tramo: number): Banda => {
-  const [desde, hasta] = TRAMOS_PV[tramo] ?? [1, 1]
-  return banda(Math.round(((desde + hasta) / 2) * impacto))
-}
-
 /** Impacto 5: consecuencia catastrófica, se marca aparte de la banda. */
 export const esCatastrofico = (campos: Readonly<Record<string, string>>): boolean => campos.impacto === '5'
 
@@ -214,7 +208,10 @@ export interface ResumenDeRiesgos {
     readonly enCurso: number
     readonly porVerificar: number
     readonly vencidas: number
+    /** Verificadas más descartadas. */
     readonly cerradas: number
+    readonly verificadas: number
+    readonly descartadas: number
   }
 }
 
@@ -243,6 +240,8 @@ export const resumirRiesgos = (items: readonly ItemResumible[], hoy: string): Re
       porVerificar: conEstado('Ejecutada por verificar'),
       vencidas: acciones.filter((a) => estaVencida(a.fields, hoy)).length,
       cerradas: acciones.filter((a) => CERRADAS.has(a.fields.estado ?? '')).length,
+      verificadas: conEstado('Verificada'),
+      descartadas: conEstado('Descartada'),
     },
   }
 }

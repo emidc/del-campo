@@ -1,42 +1,75 @@
 'use client'
 
 // El gráfico de la evolución de la exposición del Resumen de riesgos: un escalón por cada día
-// con cambios (la exposición se mantiene hasta el cambio siguiente), con cruz y globo al pasar
-// el cursor o al recorrerlo con las flechas.
+// con cambios (la exposición se mantiene hasta el cambio siguiente), la línea punteada de la
+// carga y, sombreado, cuánto bajó desde ahí. Al pasar el cursor o con las flechas se recorre
+// cada día con cambios y el globo dice qué riesgo cambió.
 
 import { useState } from 'react'
 
 import { fecha } from '@/lib/formato'
 
-import type { PuntoDeExposicion } from './evolucion'
+export interface PuntoDelGrafico {
+  /** AAAA-MM-DD. */
+  readonly dia: string
+  readonly exposicion: number
+  /** Una línea por riesgo que cambió ese día, ya escrita. */
+  readonly cambios: readonly string[]
+}
 
 const dias = (dia: string): number => Date.parse(`${dia}T00:00:00Z`) / 86_400_000
 
-/** Un tope redondo para el eje: 1, 2 o 5 por una potencia de diez. */
-const tope = (maximo: number): number => {
+const PASOS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
+/** Un techo redondo con aire arriba: 1,1 × el máximo, llevado a 1, 1,5, 2, 2,5, 3, 4, 5, 6 u 8 por una potencia de diez. */
+export const techoDelEje = (maximo: number): number => {
   if (maximo <= 0) return 10
-  const base = 10 ** Math.floor(Math.log10(maximo))
-  return ([1, 2, 5, 10].map((m) => m * base).find((t) => t >= maximo) ?? 10 * base)
+  const buscado = maximo * 1.1
+  const base = 10 ** Math.floor(Math.log10(buscado))
+  return (PASOS.map((m) => m * base).find((t) => t >= buscado) ?? 10 * base)
 }
 
-export function GraficoDeExposicion({ puntos }: { readonly puntos: readonly PuntoDeExposicion[] }) {
+const conSigno = (n: number): string => (n > 0 ? `+${String(n)}` : n < 0 ? `−${String(-n)}` : '0')
+
+/** Cuántas líneas de cambios entran en el globo. */
+const LINEAS_DEL_GLOBO = 4
+
+export function GraficoDeExposicion({ puntos, base }: { readonly puntos: readonly PuntoDelGrafico[]; readonly base: { readonly dia: string; readonly exposicion: number } }) {
   const [elegido, setElegido] = useState<number | null>(null)
   const [primero] = puntos
   const ultimo = puntos.at(-1)
-  if (primero === undefined || ultimo === undefined || puntos.length < 2)
-    return <p className="meta grafico-exposicion__vacio">La evolución aparece cuando haya cambios en más de un día.</p>
+  if (primero === undefined || ultimo === undefined) return null
 
   const inicio = dias(primero.dia)
   const largo = Math.max(dias(ultimo.dia) - inicio, 1)
-  const techo = tope(Math.max(...puntos.map((p) => p.exposicion)))
-  const x = (p: PuntoDeExposicion) => ((dias(p.dia) - inicio) / largo) * 100
-  const y = (p: PuntoDeExposicion) => 100 - (p.exposicion / techo) * 100
-  const linea = puntos.map((p, n) => (n === 0 ? `M0 ${String(y(p))}` : `H${String(x(p))} V${String(y(p))}`)).join(' ')
-  const punto = elegido === null ? null : puntos[elegido]
+  const techo = techoDelEje(Math.max(base.exposicion, ...puntos.map((p) => p.exposicion)))
+  const x = (dia: string) => ((dias(dia) - inicio) / largo) * 100
+  const y = (valor: number) => 100 - (valor / techo) * 100
+  const escalones = (valores: readonly number[]) =>
+    valores.map((v, n) => (n === 0 ? `M${String(x(puntos[0]?.dia ?? primero.dia))} ${String(y(v))}` : `H${String(x(puntos[n]?.dia ?? primero.dia))} V${String(y(v))}`)).join(' ')
+  const linea = escalones(puntos.map((p) => p.exposicion))
+  // La sombra: entre la línea de la carga y la curva, sólo donde la curva está por debajo.
+  const desde = Math.max(0, puntos.findIndex((p) => p.dia === base.dia))
+  const tramo = puntos.slice(desde)
+  const sombra = `M${String(x(base.dia))} ${String(y(base.exposicion))} ${tramo
+    .map((p, n) => `${n === 0 ? '' : `H${String(x(p.dia))} `}V${String(y(Math.min(p.exposicion, base.exposicion)))}`)
+    .join(' ')} H100 V${String(y(base.exposicion))} Z`
+  // Con la curva apenas debajo de la línea de la carga, el rótulo de hoy la taparía.
+  const pegadoALaCarga = y(ultimo.exposicion) - y(base.exposicion) >= 0 && y(ultimo.exposicion) - y(base.exposicion) < 10
+  // Los días que se pueden recorrer: los que tuvieron cambios.
+  const hitos = puntos.flatMap((p, n) => (p.cambios.length > 0 ? [n] : []))
+  const punto = elegido === null ? null : (puntos[elegido] ?? null)
+  const anterior = elegido === null || elegido === 0 ? null : (puntos[elegido - 1] ?? null)
 
   const elegirEn = (fraccion: number) => {
-    const n = puntos.findLastIndex((p) => x(p) <= fraccion * 100 + 1e-9)
-    setElegido(Math.max(n, 0))
+    const objetivo = fraccion * 100
+    const cercano = hitos.reduce<number | null>((mejor, n) => {
+      const p = puntos[n]
+      const m = mejor === null ? undefined : puntos[mejor]
+      if (p === undefined) return mejor
+      return m === undefined || Math.abs(x(p.dia) - objetivo) < Math.abs(x(m.dia) - objetivo) ? n : mejor
+    }, null)
+    setElegido(cercano)
   }
 
   return (
@@ -50,7 +83,7 @@ export function GraficoDeExposicion({ puntos }: { readonly puntos: readonly Punt
         className="grafico-exposicion__area"
         role="group"
         tabIndex={0}
-        aria-label={`Exposición del ${fecha(primero.dia)} al ${fecha(ultimo.dia)}: de ${String(primero.exposicion)} a ${String(ultimo.exposicion)}. Con las flechas se recorre cada cambio.`}
+        aria-label={`Exposición del ${fecha(primero.dia)} a hoy: de ${String(base.exposicion)} en la carga a ${String(ultimo.exposicion)}. Con las flechas se recorre cada día con cambios.`}
         onPointerMove={(e) => {
           const caja = e.currentTarget.getBoundingClientRect()
           elegirEn(Math.min(Math.max((e.clientX - caja.left) / caja.width, 0), 1))
@@ -60,33 +93,57 @@ export function GraficoDeExposicion({ puntos }: { readonly puntos: readonly Punt
         onKeyDown={(e) => {
           if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
           e.preventDefault()
-          const actual = elegido ?? (e.key === 'ArrowLeft' ? puntos.length : -1)
-          setElegido(Math.min(Math.max(actual + (e.key === 'ArrowRight' ? 1 : -1), 0), puntos.length - 1))
+          const actual = elegido === null ? (e.key === 'ArrowLeft' ? hitos.length : -1) : hitos.indexOf(elegido)
+          const siguiente = Math.min(Math.max(actual + (e.key === 'ArrowRight' ? 1 : -1), 0), hitos.length - 1)
+          setElegido(hitos[siguiente] ?? null)
         }}
       >
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <line className="grafico-exposicion__guia" x1="0" x2="100" y1="50" y2="50" vectorEffect="non-scaling-stroke" />
+          <line className="grafico-exposicion__grilla" x1="0" x2="100" y1="0" y2="0" vectorEffect="non-scaling-stroke" />
+          <line className="grafico-exposicion__grilla" x1="0" x2="100" y1="50" y2="50" vectorEffect="non-scaling-stroke" />
           <line className="grafico-exposicion__base" x1="0" x2="100" y1="100" y2="100" vectorEffect="non-scaling-stroke" />
-          <path className="grafico-exposicion__relleno" d={`${linea} H100 V100 H0 Z`} />
-          <path className="grafico-exposicion__linea" d={linea} vectorEffect="non-scaling-stroke" />
-          {punto === null || punto === undefined ? null : (
-            <line className="grafico-exposicion__cruz" x1={x(punto)} x2={x(punto)} y1="0" y2="100" vectorEffect="non-scaling-stroke" />
-          )}
+          <path className="grafico-exposicion__sombra" d={sombra} />
+          <line
+            className="grafico-exposicion__carga"
+            x1={x(base.dia)}
+            x2="100"
+            y1={y(base.exposicion)}
+            y2={y(base.exposicion)}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path className="grafico-exposicion__linea" d={`${linea} H100`} vectorEffect="non-scaling-stroke" />
+          {punto === null ? null : <line className="grafico-exposicion__cruz" x1={x(punto.dia)} x2={x(punto.dia)} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
         </svg>
-        <span className="grafico-exposicion__hoy" style={{ top: `${String(y(ultimo))}%` }} aria-hidden="true" />
-        {punto === null || punto === undefined ? null : (
+        <span className="grafico-exposicion__rotulo-carga" style={{ left: `${String(x(base.dia))}%`, top: `${String(y(base.exposicion))}%` }} aria-hidden="true">
+          Carga · {base.exposicion}
+        </span>
+        {hitos.slice(1).map((n) => {
+          const p = puntos[n]
+          return p === undefined ? null : (
+            <span key={p.dia} className="grafico-exposicion__hito" style={{ left: `${String(x(p.dia))}%`, top: `${String(y(p.exposicion))}%` }} aria-hidden="true" />
+          )
+        })}
+        <span className="grafico-exposicion__hoy" style={{ top: `${String(y(ultimo.exposicion))}%` }} aria-hidden="true" />
+        <span
+          className={`grafico-exposicion__rotulo-hoy${pegadoALaCarga ? ' grafico-exposicion__rotulo-hoy--abajo' : ''}`}
+          style={{ top: `${String(y(ultimo.exposicion))}%` }}
+          aria-hidden="true"
+        >
+          {ultimo.exposicion} hoy
+        </span>
+        {punto === null ? null : (
           <>
-            <span className="grafico-exposicion__marca" style={{ left: `${String(x(punto))}%`, top: `${String(y(punto))}%` }} aria-hidden="true" />
-            <div
-              className={`grafico-exposicion__globo${x(punto) > 60 ? ' grafico-exposicion__globo--izquierda' : ''}`}
-              style={{ left: `${String(x(punto))}%` }}
-              role="status"
-            >
-              <strong>{fecha(punto.dia)}</strong>
-              <span>Exposición {punto.exposicion}</span>
-              <span className="meta">
-                {punto.graves === 0 ? 'Ningún riesgo alto ni crítico' : `${String(punto.graves)} ${punto.graves === 1 ? 'riesgo alto o crítico' : 'riesgos altos o críticos'}`}
-              </span>
+            <span className="grafico-exposicion__marca" style={{ left: `${String(x(punto.dia))}%`, top: `${String(y(punto.exposicion))}%` }} aria-hidden="true" />
+            <div className={`grafico-exposicion__globo${x(punto.dia) > 55 ? ' grafico-exposicion__globo--izquierda' : ''}`} style={{ left: `${String(x(punto.dia))}%` }} role="status">
+              <span className="meta">{fecha(punto.dia)}</span>
+              <strong>Exposición {punto.exposicion}</strong>
+              <span className="meta">{anterior === null ? 'Carga inicial' : `${conSigno(punto.exposicion - anterior.exposicion)} en el día`}</span>
+              <ul>
+                {punto.cambios.slice(0, LINEAS_DEL_GLOBO).map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+                {punto.cambios.length > LINEAS_DEL_GLOBO ? <li className="meta">y {punto.cambios.length - LINEAS_DEL_GLOBO} más</li> : null}
+              </ul>
             </div>
           </>
         )}

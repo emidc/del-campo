@@ -1,4 +1,4 @@
-import type { Principal, RiskItem, RiskList, RiskListColumn, RiskVersion, RiesgosDeEmpresa } from '@del-campo/api'
+import type { Principal, RiskItem, RiskList, RiskListColumn, RiesgosDeEmpresa } from '@del-campo/api'
 import { MAX_FIELD_LENGTH, RISK_LIST_COLUMNS, RISK_LIST_PREFIX, accesosDeEmpresa, historialDeRiesgos, listasDeRiesgos } from '@del-campo/api'
 import Link from 'next/link'
 
@@ -12,13 +12,12 @@ import { consultar } from '@/lib/sesion'
 
 import { InvitarAlPortal, QuitarDelPortal } from './AccesoAlPortal'
 import { CalculadoraDePerdida } from './CalculadoraDePerdida'
-import { evolucionDeExposicion } from './evolucion'
-import { GraficoDeExposicion } from './GraficoDeExposicion'
 import { editarCampoDeItem } from './acciones-riesgos'
 import { BajaDeItem, ComentarItem, NuevoItem } from './ItemDeRiesgo'
+import { ResumenDeRiesgos } from './ResumenDeRiesgos'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
-import type { Alerta, FiltrosDeRiesgos, Pestana, Subseccion, TipoDeAlerta } from './riesgos'
-import { BANDAS_CON_SIN_VALORAR, LISTAS_DEL_PORTAL, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
+import type { FiltrosDeRiesgos, Pestana, Subseccion } from './riesgos'
+import { LISTAS_DEL_PORTAL, banda, esCatastrofico, estaVencida, filtrarRiesgos, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -122,7 +121,7 @@ export async function SeccionRiesgos({
       </nav>
       {pestana === 'resumen' ? (
         <>
-          <Resumen partyId={partyId} items={datos.items} historial={historial} enlace={enlace} />
+          <ResumenDeRiesgos partyId={partyId} items={datos.items} historial={historial} hoy={hoyEnArgentina()} enlace={enlace} />
           <AccesoDeLaEmpresa principal={principal} partyId={partyId} />
         </>
       ) : null}
@@ -243,22 +242,43 @@ function Lista({
   const tratamientos = columnas.find((c) => c.key === 'tratamiento')?.options ?? []
   const bajas = items.filter((i) => i.retired)
   const elegido = items.find((i) => i.id === itemId) ?? null
+  const abrir = (i: RiskItem) => (
+    <td className="nombre">
+      {/* El detalle se abre en el panel lateral, sin mover la lista. */}
+      <Link href={i.id === itemId ? enlace() : enlace(i.id)} scroll={false}>
+        {i.code}
+      </Link>
+    </td>
+  )
+  const comentarios = (i: RiskItem) => (
+    <td className="col-comentarios">
+      {i.comments.length === 0 ? '' : <span aria-label={cantidad(i.comments.length, 'comentario', 'comentarios')}>{i.comments.length}</span>}
+    </td>
+  )
   const filas = (lista: readonly RiskItem[]) =>
     lista.map((i) => (
       <tr key={i.id} className={i.id === itemId ? 'fila--elegida' : undefined}>
-        <td className="nombre">
-          {/* El detalle se abre en el panel lateral, sin mover la lista.
-              larga parecía que el ítem no abría). */}
-          <Link href={i.id === itemId ? enlace() : enlace(i.id)} scroll={false}>
-            {i.code}
-          </Link>
-        </td>
+        {abrir(i)}
         {resumen.map((c) => (
           <td key={c.key}>{valorDe(c, i.fields[c.key])}</td>
         ))}
-        {conPuntaje ? <td>{i.score === null ? '—' : <strong>{i.score}</strong>}</td> : null}
-        {conPuntaje ? (
-          <td className="celda-banda">
+        {comentarios(i)}
+      </tr>
+    ))
+  // Riesgos tiene su propia tabla: siete columnas, P · I · V junto al puntaje y el sector y las
+  // etiquetas debajo del nombre. El resto de las columnas está en el panel.
+  const filasDeRiesgos = (lista: readonly RiskItem[]) =>
+    lista.map((i) => {
+      const [p, im, v] = [i.fields.probabilidad, i.fields.impacto, i.fields.vulnerabilidad]
+      const detalle = [i.fields.sector, i.fields.etiquetas].filter((x) => x !== undefined && x !== '').join(' · ')
+      return (
+        <tr key={i.id} className={i.id === itemId ? 'fila--elegida' : undefined}>
+          {abrir(i)}
+          <td className="col-riesgo">
+            <span className="tabla-riesgos__nombre">{i.fields.riesgo ?? '—'}</span>
+            {detalle === '' ? null : <span className="tabla-riesgos__detalle">{detalle}</span>}
+          </td>
+          <td className="sin-corte">
             {i.retired ? null : (
               <>
                 <MarcaDeBanda b={banda(i.score)} />
@@ -266,10 +286,68 @@ function Lista({
               </>
             )}
           </td>
-        ) : null}
-        <td>{i.comments.length === 0 ? '' : String(i.comments.length)}</td>
-      </tr>
-    ))
+          <td className="sin-corte tabla-riesgos__puntaje">
+            {i.score === null ? <span className="meta">—</span> : <strong>{i.score}</strong>}
+            {p === undefined && im === undefined && v === undefined ? null : (
+              <>
+                {' '}
+                <span className="tabla-riesgos__factores" aria-hidden="true">
+                  {p ?? '–'}·{im ?? '–'}·{v ?? '–'}
+                </span>
+                <span className="solo-lectores">
+                  Probabilidad {p ?? 'sin cargar'}, impacto {im ?? 'sin cargar'}, vulnerabilidad {v ?? 'sin cargar'}
+                </span>
+              </>
+            )}
+          </td>
+          <td className="col-valoracion">{i.fields.estado ?? '—'}</td>
+          <td className="col-tratamiento">{i.fields.tratamiento ?? <span className="meta">Sin decidir</span>}</td>
+          {comentarios(i)}
+        </tr>
+      )
+    })
+  const iconoComentarios = (
+    <th scope="col" className="col-comentarios" aria-label="Comentarios" title="Comentarios">
+      <svg className="icono-comentarios" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 3.2h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.2L4.4 13.6v-2.4H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+      </svg>
+    </th>
+  )
+  const encabezado = conPuntaje ? (
+    <tr>
+      <th scope="col">Código</th>
+      <th scope="col" className="col-riesgo">
+        Riesgo
+      </th>
+      <th scope="col">Banda</th>
+      <th scope="col">
+        <abbr title="Puntaje (probabilidad × impacto × vulnerabilidad) y cada factor: probabilidad · impacto · vulnerabilidad">Puntaje · P·I·V</abbr>
+      </th>
+      <th scope="col" className="col-valoracion">
+        Valoración
+      </th>
+      <th scope="col" className="col-tratamiento">
+        Tratamiento
+      </th>
+      {iconoComentarios}
+    </tr>
+  ) : (
+    <tr>
+      <th>ID</th>
+      {resumen.map((c) => (
+        <th key={c.key}>{c.label}</th>
+      ))}
+      {iconoComentarios}
+    </tr>
+  )
+  const tabla = (lista: readonly RiskItem[], conEncabezado: boolean) => (
+    <div className="desborde contenedor-tabla">
+      <table className={conPuntaje ? 'tabla-riesgos tabla-riesgos--riesgos' : 'tabla-riesgos'}>
+        {conEncabezado ? <thead>{encabezado}</thead> : null}
+        <tbody>{conPuntaje ? filasDeRiesgos(lista) : filas(lista)}</tbody>
+      </table>
+    </div>
+  )
 
   return (
     <div>
@@ -295,31 +373,12 @@ function Lista({
       ) : vigentes.length === 0 ? (
         <p className="meta">Ningún riesgo coincide con los filtros.</p>
       ) : (
-        <div className="desborde">
-          <table className="tabla-riesgos">
-            <thead>
-              <tr>
-                <th>ID</th>
-                {resumen.map((c) => (
-                  <th key={c.key}>{c.label}</th>
-                ))}
-                {conPuntaje ? <th title="Probabilidad × impacto × vulnerabilidad">Puntaje</th> : null}
-                {conPuntaje ? <th>Banda</th> : null}
-                <th aria-label="Comentarios">💬</th>
-              </tr>
-            </thead>
-            <tbody>{filas(vigentes)}</tbody>
-          </table>
-        </div>
+        tabla(vigentes, true)
       )}
       {bajas.length === 0 ? null : (
         <details className="bajas">
           <summary>Dados de baja ({bajas.length})</summary>
-          <div className="desborde">
-            <table className="tabla-riesgos">
-              <tbody>{filas(bajas)}</tbody>
-            </table>
-          </div>
+          {tabla(bajas, false)}
         </details>
       )}
     </div>
@@ -559,128 +618,6 @@ function Conclusiones({ datos }: { readonly datos: RiesgosDeEmpresa }) {
 }
 
 
-function Resumen({
-  partyId,
-  items,
-  historial,
-  enlace,
-}: {
-  readonly partyId: string
-  readonly items: readonly RiskItem[]
-  readonly historial: readonly RiskVersion[]
-  readonly enlace: (s: Subseccion, item?: string) => string
-}) {
-  const hoy = hoyEnArgentina()
-  const r = resumirRiesgos(items, hoy)
-  const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
-  const prioritarios = riesgos.filter((i) => ['critico', 'alto'].includes(banda(i.score))).slice(0, 6)
-  const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
-  // Las vencidas ya están en «Para atender»: acá van las que están en curso y en fecha.
-  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso' && !estaVencida(a.fields, hoy)).slice(0, 5)
-  const avisos = alertas(items, hoy)
-  const evolucion = evolucionDeExposicion(historial, hoy)
-  const exposicion = riesgos.reduce((suma, i) => suma + (i.score ?? 0), 0)
-  const masNumerosa = Math.max(1, ...BANDAS_CON_SIN_VALORAR.map((b) => r.porBanda[b]))
-  return (
-    <div className="resumen-riesgos">
-      {riesgos.length === 0 ? (
-        <p className="meta">
-          Todavía no hay riesgos cargados para esta empresa. <Link href={enlace('riesgos')}>Cargar el primero</Link>
-        </p>
-      ) : null}
-      <div className="resumen-riesgos__cabecera">
-        <section className="panel-resumen" aria-labelledby="titulo-exposicion">
-          <p className="antetitulo" id="titulo-exposicion">
-            Exposición a riesgos
-          </p>
-          <p className="exposicion">
-            <span className="exposicion__valor">{exposicion}</span>
-            <span className="exposicion__variacion">
-              {evolucion.puntos.length < 2 || evolucion.maximo === null
-                ? null
-                : evolucion.reduccion > 0
-                  ? `${String(evolucion.reduccion)} % menos que el máximo del ${fecha(evolucion.maximo.dia)}`
-                  : 'Todavía sin reducción desde la carga'}
-            </span>
-          </p>
-          <GraficoDeExposicion puntos={evolucion.puntos} />
-          <p className="meta">Suma de P × I × V de los riesgos vigentes. Baja cada vez que un riesgo se mitiga, se transfiere o se da de baja.</p>
-        </section>
-        <section className="panel-resumen" aria-labelledby="titulo-bandas">
-          <p className="antetitulo" id="titulo-bandas">
-            Riesgos por banda
-          </p>
-          <ul className="bandas-resumen">
-            {BANDAS_CON_SIN_VALORAR.map((b) => (
-              <li key={b}>
-                <Link href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })} className={r.porBanda[b] === 0 ? 'bandas-resumen__fila bandas-resumen__fila--vacia' : 'bandas-resumen__fila'}>
-                  <span className="bandas-resumen__nombre">{NOMBRE_DE_BANDA[b]}</span>
-                  <span className="bandas-resumen__barra" aria-hidden="true">
-                    <span className={`bandas-resumen__relleno bandas-resumen__relleno--${b}`} style={{ width: `${String((r.porBanda[b] / masNumerosa) * 100)}%` }} />
-                  </span>
-                  <span className="bandas-resumen__cuenta">{r.porBanda[b]}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="meta">
-            {r.catastroficos === 0 ? 'Ningún riesgo con impacto 5.' : (
-              <>
-                <IconoCatastrofico /> {cantidad(r.catastroficos, 'riesgo', 'riesgos')} con consecuencia catastrófica (impacto 5).
-              </>
-            )}{' '}
-            {r.sinTratamiento} sin decisión de tratamiento.
-          </p>
-        </section>
-      </div>
-      <Alertas avisos={avisos} enlace={enlace} />
-      <div className="grid-2 grid-2--par">
-        <section className="panel-resumen">
-          <h3>Riesgos a atender primero</h3>
-          {prioritarios.length === 0 ? (
-            <p className="meta">No hay riesgos críticos ni altos.</p>
-          ) : (
-            <ul className="lista lista--riesgos">
-              {prioritarios.map((i) => (
-                <li key={i.id}>
-                  <Link href={direccionDeRiesgos(partyId, SIN_FILTROS, i.id)}>{i.code}</Link> {i.fields.riesgo ?? ''}
-                  <p className="meta">
-                    <MarcaDeBanda b={banda(i.score)} />
-                    {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null} · puntaje {i.score} · {i.fields.tratamiento ?? 'Sin decidir'}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="panel-resumen">
-          <h3>Acciones</h3>
-          <p>
-            {cantidad(r.acciones.vencidas, 'vencida', 'vencidas')} · {r.acciones.enCurso} en curso · {cantidad(r.acciones.pendientes, 'pendiente', 'pendientes')} ·{' '}
-            {r.acciones.porVerificar} por verificar · {cantidad(r.acciones.cerradas, 'cerrada', 'cerradas')}
-          </p>
-          {enCurso.length === 0 ? null : (
-            <ul className="lista lista--riesgos">
-              {enCurso.map((a) => (
-                <li key={a.id}>
-                  <Link href={enlace('acciones', a.id)} scroll={false}>
-                    {a.code}
-                  </Link>{' '}
-                  {corto(a.fields.accion, 120)}
-                  <p className="meta">
-                    {a.fields.estado ?? 'Pendiente'}
-                    {a.fields.a_cargo_de === undefined ? '' : ` · a cargo de ${a.fields.a_cargo_de}`}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </div>
-  )
-}
-
 const ESTADO_EN_EL_PORTAL = { INVITED: 'Invitada, todavía no entró', ACTIVE: 'Con acceso', INACTIVE: 'Sin acceso' } as const
 
 /** T-0064: quién de la empresa entra a su portal de riesgos. */
@@ -709,51 +646,6 @@ async function AccesoDeLaEmpresa({ principal, partyId }: { readonly principal: P
         </ul>
       )}
       {administro ? <InvitarAlPortal parte={partyId} /> : <p className="meta">Para dar acceso a alguien de la empresa, pedíselo a un administrador.</p>}
-    </section>
-  )
-}
-
-const NOMBRE_DE_ALERTA: Readonly<Record<TipoDeAlerta, string>> = {
-  consulta: 'Comentario de la empresa sin responder',
-  vencida: 'Acción vencida',
-  brecha: 'Brecha de cobertura comprobada',
-  sin_decision: 'Riesgo crítico o alto sin decisión',
-  por_verificar: 'Acción ejecutada, falta verificar',
-  sin_valorar: 'Riesgo sin valorar',
-}
-
-function Alertas({ avisos, enlace }: { readonly avisos: readonly Alerta[]; readonly enlace: (s: Subseccion, item?: string) => string }) {
-  if (avisos.length === 0) return <p className="aviso-ok">Nada vencido ni pendiente de decisión.</p>
-  const visibles = avisos.slice(0, 6)
-  return (
-    <section className="alertas" aria-label="Alertas">
-      <h3>
-        Para atender <span className="meta">{avisos.length}</span>
-      </h3>
-      <ul className="alertas__lista">
-        {visibles.map((a) => (
-          <li key={`${a.tipo}-${a.itemId}`} className={`alerta alerta--${a.tipo}`}>
-            <span className="alerta__tipo">{NOMBRE_DE_ALERTA[a.tipo]}</span>
-            <Link href={enlace(a.lista, a.itemId)} scroll={false}>{a.codigo}</Link> {a.texto}
-          </li>
-        ))}
-      </ul>
-      {avisos.length > visibles.length ? (
-        <details className="alertas__mas">
-          <summary>Ver {avisos.length - visibles.length} más</summary>
-          <ul className="alertas__lista">
-            {avisos.slice(visibles.length).map((a) => (
-              <li key={`${a.tipo}-${a.itemId}`} className={`alerta alerta--${a.tipo}`}>
-                <span className="alerta__tipo">{NOMBRE_DE_ALERTA[a.tipo]}</span>
-                <Link href={enlace(a.lista, a.itemId)} scroll={false}>
-                  {a.codigo}
-                </Link>{' '}
-                {a.texto}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
     </section>
   )
 }
