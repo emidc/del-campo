@@ -2986,4 +2986,10 @@ a.mapa-calor__celda:hover {
 
 .calculadora__retenido dd {
   color: #b3261e;
+
+@media (max-width: 600px) {
+  .mapa-calor__celda {
+    min-height: 40px;
+    aspect-ratio: auto;
+  }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { SIN_FILTROS, pestanaDe, estaVencida, resumirRiesgos, atributo, banda, bandaDeCelda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
+import { SIN_FILTROS, bandaMasGrave, esBanda, pestanaDe, estaVencida, resumirRiesgos, atributo, banda, bandaDeCelda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
 
 describe('sección Riesgos de la ficha (T-0061)', () => {
   it('sugiere el código siguiente con el formato de la lista', () => {
@@ -39,6 +39,10 @@ describe('bandas, mapa y filtros de Riesgos', () => {
     assert.equal(banda(15), 'medio')
     assert.equal(banda(14), 'bajo')
     assert.equal(banda(1), 'bajo')
+    assert.equal(esBanda('critico'), true)
+    assert.equal(esBanda('constructor'), false)
+    assert.equal(bandaMasGrave(['bajo', 'critico', 'medio']), 'critico')
+    assert.equal(bandaMasGrave([]), 'sin_valorar')
   })
 
   it('ubica cada riesgo en su celda del mapa', () => {

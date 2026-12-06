@@ -43,9 +43,6 @@ export const pestanaDe = (s: Subseccion): Pestana => {
   }
 }
 
-/** Columnas del tablero del Plan: los estados de una acción. */
-export const ESTADOS_DE_ACCION = ['Pendiente', 'En curso', 'Ejecutada por verificar', 'Verificada', 'Descartada'] as const
-
 export const NOMBRE_DE_LISTA: Readonly<Record<RiskList, string>> = {
   RIESGO: 'Riesgos',
   ACCION: 'Acciones',
@@ -124,7 +121,7 @@ export const NOMBRE_DE_BANDA: Readonly<Record<Banda, string>> = {
   sin_valorar: 'Sin valorar',
 }
 
-export const esBanda = (valor: string | undefined): valor is Banda => valor !== undefined && valor in NOMBRE_DE_BANDA
+export const esBanda = (valor: string | undefined): valor is Banda => valor !== undefined && Object.hasOwn(NOMBRE_DE_BANDA, valor)
 
 export const banda = (puntaje: number | null): Banda =>
   puntaje === null ? 'sin_valorar' : (BANDAS.find((b) => puntaje >= b.desde)?.clave ?? 'bajo')
@@ -150,7 +147,13 @@ export const celdaDe = (campos: Readonly<Record<string, string>>): string | null
   return `${String(i)}-${String(tramo)}`
 }
 
-/** El color de una celda: la banda del puntaje en el medio del tramo. */
+const ORDEN_DE_BANDA: readonly Banda[] = ['sin_valorar', 'bajo', 'medio', 'alto', 'critico']
+
+/** La banda más grave de una lista (la de una celda del mapa con varios riesgos). */
+export const bandaMasGrave = (bandas: readonly Banda[]): Banda =>
+  bandas.reduce<Banda>((max, b) => (ORDEN_DE_BANDA.indexOf(b) > ORDEN_DE_BANDA.indexOf(max) ? b : max), 'sin_valorar')
+
+/** Una celda vacía se pinta con la banda del puntaje en el medio del tramo; una con riesgos, con la más grave de ellos. */
 export const bandaDeCelda = (impacto: number, tramo: number): Banda => {
   const [desde, hasta] = TRAMOS_PV[tramo] ?? [1, 1]
   return banda(Math.round(((desde + hasta) / 2) * impacto))

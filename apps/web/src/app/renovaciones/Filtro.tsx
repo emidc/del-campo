@@ -77,6 +77,7 @@ export function Filtro({
           {limpiar === null ? null : (
             <Link
               href={limpiar}
+              scroll={false}
               className={`filtro__opcion${elegidas.length === 0 ? ' filtro__opcion--activa' : ''}`}
               aria-current={elegidas.length === 0 ? 'true' : undefined}
               onClick={() => { setAbierto(false) }}
