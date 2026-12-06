@@ -330,7 +330,7 @@ function Detalle({ item, cerrar }: { readonly item: RiskItem; readonly cerrar: s
             <>
               <dt>Puntaje (probabilidad × impacto × vulnerabilidad)</dt>
               <dd>
-                <strong>{item.score}</strong> de 125
+                <strong>{item.score}</strong>
               </dd>
             </>
           ) : null}

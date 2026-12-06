@@ -298,7 +298,7 @@ export const listRiskItems = async (
              select json_agg(json_build_object(
                       'id', m.id, 'body', m.body, 'authorName', authz.nombre_integrante(m.created_by_user_id),
                       'agent', m.agent, 'createdAt', m.created_at, 'forClient', m.for_client,
-                      'fromClient', exists (select 1 from app_user u where u.id = m.created_by_user_id and u.role = 'CLIENTE'))
+                      'fromClient', m.from_client)
                     order by m.created_at, m.id)
              from risk_item_comment m where m.item_id = c.id
            ), '[]'::json) as comments
@@ -329,6 +329,8 @@ export interface PortfolioRiskItem {
   /** Siempre false: la cartera trae sólo los vigentes. Está para reusar las reglas de la ficha. */
   readonly retired: boolean
   readonly updatedAt: string
+  /** El último comentario de la conversación con la empresa es de la empresa: espera respuesta. */
+  readonly pendingClientComment: boolean
 }
 
 /**
@@ -338,7 +340,11 @@ export interface PortfolioRiskItem {
 export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly PortfolioRiskItem[]> => {
   const filas = await sql<Omit<PortfolioRiskItem, 'score'>[]>`
     select c.id, c.party_id as "partyId", p.display_name_cache as "partyName", c.list, c.code, c.fields, c.retired,
-           to_json(c.updated_at) #>> '{}' as "updatedAt"
+           to_json(c.updated_at) #>> '{}' as "updatedAt",
+           coalesce((
+             select m.from_client from risk_item_comment m
+             where m.item_id = c.id and m.for_client order by m.created_at desc, m.id desc limit 1
+           ), false) as "pendingClientComment"
     from risk_item_current c
     join party p on p.id = c.party_id
     where not c.retired and c.list in ('RIESGO', 'ACCION', 'TRANSFERENCIA')
@@ -417,11 +423,13 @@ export const commentRiskItem = async (
   body: string,
   agent: string | null = null,
   forClient = false,
+  /** Lo escribe un usuario de la empresa desde el portal: va siempre para la empresa. */
+  fromClient = false,
 ): Promise<RiskItemWrite> => {
   if (!(await existe(sql, partyId, itemId))) return { kind: 'not_found' }
   const [fila] = await sql<{ id: string }[]>`
-    insert into risk_item_comment (item_id, body, created_by_user_id, agent, for_client)
-    values (${itemId}, ${body}, authz.usuario(), ${agent}, ${forClient})
+    insert into risk_item_comment (item_id, body, created_by_user_id, agent, for_client, from_client)
+    values (${itemId}, ${body}, authz.usuario(), ${agent}, ${forClient || fromClient}, ${fromClient})
     returning id
   `
   if (fila === undefined) throw new Error('la inserción no devolvió fila')

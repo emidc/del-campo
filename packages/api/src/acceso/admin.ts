@@ -318,13 +318,14 @@ export const cerrarAsignacion = (
 
 /**
  * T-0064: invita a una persona de una empresa al portal. Crea el usuario CLIENTE INVITED, su
- * invitación y la asignación a la empresa, en una sola transacción. Avisarle es tarea de
- * un humano, como en el equipo.
+ * invitación y la asignación a la empresa, en una sola transacción. Si esa persona ya tuvo
+ * acceso a esta misma empresa y se lo quitaron, se lo devuelve. Avisarle es tarea de un
+ * humano, como en el equipo.
  */
 export const invitarCliente = (
   conexion: Conexion,
   pedido: { readonly actor: string; readonly email: string; readonly empresaPartyId: string; readonly dias?: number },
-): Promise<ResultadoAdmin<Invitacion>> => {
+): Promise<ResultadoAdmin<{ readonly usuarioId: string }>> => {
   const email = normalizarEmail(pedido.email)
   const dias = pedido.dias ?? DIAS_INVITACION
   return operar(conexion, pedido.actor, {
@@ -335,28 +336,48 @@ export const invitarCliente = (
       if (!Number.isInteger(dias) || dias < 1 || dias > 30) return rechazo('DIAS_INVALIDOS')
       const empresas = await tx`select 1 from party where id = ${pedido.empresaPartyId} and kind = 'ORGANIZATION'`
       if (empresas.length === 0) return rechazo('CLIENTE_INEXISTENTE')
-      const ocupado = await tx`
-        select 1 from app_user where email = ${email}
-        union all
-        select 1 from user_invitation where email = ${email} and consumed_at is null
-      `
-      if (ocupado.length > 0) return rechazo('YA_EXISTE')
       const venceEn = new Date(Date.now() + dias * DIA_MS)
+
+      const [existente] = await tx<{ id: string; status: string; role: string | null; deEstaEmpresa: boolean; conCredencial: boolean }[]>`
+        select u.id, u.status, u.role,
+          exists (select 1 from client_assignment a
+                  where a.user_id = u.id and a.client_party_id = ${pedido.empresaPartyId} and a.valid @> now()) as "deEstaEmpresa",
+          exists (select 1 from user_credential c where c.user_id = u.id) as "conCredencial"
+        from app_user u where u.email = ${email}
+        for update of u
+      `
+      if (existente !== undefined) {
+        if (existente.role !== 'CLIENTE' || existente.status !== 'INACTIVE' || !existente.deEstaEmpresa) return rechazo('YA_EXISTE')
+        // Ya entró alguna vez: vuelve a tener acceso con su misma cuenta de Google.
+        if (existente.conCredencial) {
+          await tx`update app_user set status = 'ACTIVE' where id = ${existente.id}`
+          return { ok: true, valor: { usuarioId: existente.id }, idObjeto: existente.id }
+        }
+        await tx`update app_user set status = 'INVITED' where id = ${existente.id}`
+        const renovadas = await tx`
+          update user_invitation set expires_at = ${venceEn} where user_id = ${existente.id} and consumed_at is null returning id
+        `
+        if (renovadas.length === 0)
+          await tx`insert into user_invitation (user_id, email, expires_at, created_by) values (${existente.id}, ${email}, ${venceEn}, ${pedido.actor})`
+        return { ok: true, valor: { usuarioId: existente.id }, idObjeto: existente.id }
+      }
+
+      const pendientes = await tx`select 1 from user_invitation where email = ${email} and consumed_at is null`
+      if (pendientes.length > 0) return rechazo('YA_EXISTE')
       const [usuario] = await tx<{ id: string }[]>`
         insert into app_user (email, status, auth_provider, role)
         values (${email}, 'INVITED', 'google', 'CLIENTE') returning id
       `
       if (usuario === undefined) throw new Error('insert sin fila')
-      const [invitacion] = await tx<{ id: string }[]>`
+      await tx`
         insert into user_invitation (user_id, email, expires_at, created_by)
-        values (${usuario.id}, ${email}, ${venceEn}, ${pedido.actor}) returning id
+        values (${usuario.id}, ${email}, ${venceEn}, ${pedido.actor})
       `
-      if (invitacion === undefined) throw new Error('insert sin fila')
       await tx`
         insert into client_assignment (user_id, client_party_id, assigned_by)
         values (${usuario.id}, ${pedido.empresaPartyId}, ${pedido.actor})
       `
-      return { ok: true, valor: { usuarioId: usuario.id, invitacionId: invitacion.id, venceEn }, idObjeto: usuario.id }
+      return { ok: true, valor: { usuarioId: usuario.id }, idObjeto: usuario.id }
     },
   })
 }

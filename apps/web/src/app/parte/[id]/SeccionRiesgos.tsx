@@ -375,7 +375,7 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
             ))}
           </ul>
         )}
-        <ComentarItem parte={partyId} item={item.id} conPortal={LISTAS_DEL_PORTAL.has(item.list)} />
+        <ComentarItem parte={partyId} item={item.id} conPortal={!item.retired && LISTAS_DEL_PORTAL.has(item.list) && !(item.list === 'ACCION' && item.fields.vista_cliente === 'No')} />
       </div>
     </aside>
   )

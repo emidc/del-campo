@@ -33,7 +33,8 @@ export default async function LoginPage({
         Ingresar con Google
       </a>
       <p style={{ marginTop: '1.5rem', fontSize: '0.78rem' }}>
-        Uso interno. El acceso se otorga por lista explícita; no hay registro público.
+        Para el equipo de Del Campo y las empresas invitadas a su portal. Si tu invitación venció, pedile una nueva a tu
+        contacto en Del Campo.
       </p>
     </main>
   )

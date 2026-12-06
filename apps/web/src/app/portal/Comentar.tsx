@@ -22,6 +22,11 @@ export function Comentar({ item }: { readonly item: string }) {
       <div className="fila">
         <BotonEnviar className="boton boton--chico">Enviar comentario</BotonEnviar>
       </div>
+      {estado?.ok === true ? (
+        <p className="meta" role="status">
+          Enviado. El equipo de Del Campo lo va a ver.
+        </p>
+      ) : null}
       {estado?.ok === false ? (
         <p className="error-en-fila" role="alert">
           {estado.error}

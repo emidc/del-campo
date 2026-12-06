@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { AccesoDenegado } from '../acceso/datos.ts'
 import { resolverUsuarioMcp } from '../mcp/tokens.ts'
-import { carteraDeRiesgosCon, comentarItemCon, crearItemCon, riesgosDeEmpresaCon } from '../riesgos/seccion.ts'
+import { carteraDeRiesgosCon, comentarItemCon, crearItemCon, darDeBajaItemCon, editarItemCon, riesgosDeEmpresaCon } from '../riesgos/seccion.ts'
 import type { Principal } from '../session/admission.ts'
 import { accesosDeEmpresaCon, comentarEnPortalCon, invitarAlPortalCon, panelDeEmpresaCon, quitarDelPortalCon, rolDeCon } from './portal.ts'
 
@@ -113,12 +113,17 @@ describe('portal de empresa (T-0064)', () => {
 
   it('la cliente no llega a nada de otra empresa ni a lo demás de Broker OS', async () => {
     await descartable(async (tx) => {
-      const { b } = await sembrar(tx)
+      const { a, b } = await sembrar(tx)
       const r1DeB = await idDe(tx, b, 'R1')
       assert.equal(await comentarEnPortalCon(tx, cliente, r1DeB, 'Hola'), 'inexistente')
       assert.equal(await comentarItemCon(tx, cliente, b, r1DeB, 'Hola', true), 'inexistente')
       assert.equal(await crearItemCon(tx, cliente, b, 'RIESGO', 'R9', { riesgo: 'Robo' }).catch(() => 'rechazado'), 'rechazado')
       assert.equal((await riesgosDeEmpresaCon(tx, cliente, b)).items.length, 0)
+      // Tampoco edita ni da de baja los de su propia empresa: la base no lo deja.
+      const r1DeA = (await panelDeEmpresaCon(tx, cliente))?.items.find((i) => i.code === 'R1')
+      assert.ok(r1DeA)
+      assert.equal(await editarItemCon(tx, cliente, a, r1DeA.id, 'RIESGO', { riesgo: 'Otro' }).catch(() => 'rechazado'), 'rechazado')
+      assert.equal(await darDeBajaItemCon(tx, cliente, a, r1DeA.id, true).catch(() => 'rechazado'), 'rechazado')
       assert.equal((await carteraDeRiesgosCon(tx, cliente)).length, 0)
       const partes = await tx.savepoint(async (sp) => {
         await sp`select set_config('role', 'broker_app', true), set_config('authz.usuario_id', (select id::text from app_user where email = ${cliente.email}), true)`
@@ -131,7 +136,7 @@ describe('portal de empresa (T-0064)', () => {
 
   it('la cliente comenta un ítem de su empresa y el equipo lo ve marcado como de la empresa', async () => {
     await descartable(async (tx) => {
-      const { a } = await sembrar(tx)
+      const { a, equipoId } = await sembrar(tx)
       const a1 = await idDe(tx, a, 'A1')
       assert.equal(await comentarEnPortalCon(tx, cliente, a1, '  '), 'vacio')
       assert.equal(await comentarEnPortalCon(tx, cliente, a1, 'Ya pedimos presupuesto'), 'guardado')
@@ -143,6 +148,26 @@ describe('portal de empresa (T-0064)', () => {
       const delEquipo = (await riesgosDeEmpresaCon(tx, equipo, a)).items.find((i) => i.code === 'A1')
       assert.ok(delEquipo)
       assert.deepEqual(delEquipo.comments.map((c) => [c.body, c.fromClient, c.forClient, c.authorName]), [['Ya pedimos presupuesto', true, true, 'Laura de Bodega A']])
+
+      // Una compañera de la misma empresa ve el comentario como de la empresa, con el nombre.
+      const companeraId = await usuario(tx, 'sub-portal-companera', 'CLIENTE')
+      await tx`insert into client_assignment (user_id, client_party_id, assigned_by) values (${companeraId}, ${a}, ${equipoId})`
+      const vista = (await panelDeEmpresaCon(tx, principal('sub-portal-companera')))?.items.find((i) => i.code === 'A1')
+      assert.deepEqual(vista?.comments.map((c) => [c.fromClient, c.authorName]), [[true, 'Laura de Bodega A']])
+      assert.equal((await carteraDeRiesgosCon(tx, equipo)).find((i) => i.id === a1)?.pendingClientComment, true)
+    })
+  })
+
+  it('un operador no da acceso; un administrador se lo devuelve a quien se lo quitaron', async () => {
+    await descartable(async (tx) => {
+      const { a, clienteId } = await sembrar(tx)
+      const operador = principal('sub-portal-operador')
+      await usuario(tx, operador.sub, 'OPERADOR')
+      assert.equal(await invitarAlPortalCon(tx, operador, a, 'otra@bodega-a.test'), 'ACTOR_NO_AUTORIZADO')
+      assert.equal(await quitarDelPortalCon(tx, operador, a, clienteId), 'ACTOR_NO_AUTORIZADO')
+      assert.equal(await quitarDelPortalCon(tx, equipo, a, clienteId), null)
+      assert.equal(await invitarAlPortalCon(tx, equipo, a, cliente.email), null)
+      assert.equal((await panelDeEmpresaCon(tx, cliente))?.empresa.partyId, a)
     })
   })
 

@@ -9,7 +9,7 @@ import { accionesConFecha, filtrarPorBanda, leerBanda, resumirCartera, sumarDias
 let n = 0
 const item = (partyId: string, list: RiskList, fields: Record<string, string>, score: number | null = null, updatedAt = '2026-12-01T10:00:00Z'): ItemDeCartera => {
   n += 1
-  return { id: `i${String(n)}`, partyId, partyName: partyId === 'a' ? 'Bodega Andina' : partyId === 'b' ? 'Olivares del Sur' : null, list, code: `X${String(n)}`, fields, score, retired: false, updatedAt }
+  return { id: `i${String(n)}`, partyId, partyName: partyId === 'a' ? 'Bodega Andina' : partyId === 'b' ? 'Olivares del Sur' : null, list, code: `X${String(n)}`, fields, score, retired: false, updatedAt, pendingClientComment: false }
 }
 
 const HOY = '2026-12-06'

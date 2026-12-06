@@ -89,7 +89,7 @@ export async function comentarItem(_previo: Resultado, form: FormData): Promise<
 const RECHAZO_DEL_PORTAL: Readonly<Record<string, string>> = {
   ACTOR_NO_AUTORIZADO: 'Sólo un administrador puede dar acceso al portal.',
   EMAIL_INVALIDO: 'Ese correo no es válido.',
-  YA_EXISTE: 'Ya hay un usuario con ese correo.',
+  YA_EXISTE: 'Ese correo ya es de alguien del equipo o de otra empresa.',
   CLIENTE_INEXISTENTE: 'El portal es sólo para empresas.',
   USUARIO_INEXISTENTE: 'Esa persona no tiene acceso a esta empresa.',
 }

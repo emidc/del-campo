@@ -36,6 +36,7 @@ export default async function RiesgosPage({
   const acciones = accionesConFecha(items, hoy)
   const catastroficos = empresas.reduce((s, e) => s + e.resumen.catastroficos, 0)
   const brechas = empresas.reduce((s, e) => s + e.brechas, 0)
+  const consultas = empresas.reduce((s, e) => s + e.consultas, 0)
 
   return (
     <main className="envoltorio">
@@ -83,6 +84,14 @@ export default async function RiesgosPage({
               'Ningún riesgo con impacto 5.'
             )}{' '}
             {brechas === 0 ? 'Ninguna brecha de cobertura comprobada.' : `${String(brechas)} ${brechas === 1 ? 'brecha de cobertura comprobada' : 'brechas de cobertura comprobadas'}.`}
+            {consultas === 0 ? null : (
+              <>
+                {' '}
+                <span className="pendiente">
+                  {consultas} {consultas === 1 ? 'comentario de una empresa sin responder' : 'comentarios de empresas sin responder'}.
+                </span>
+              </>
+            )}
           </p>
 
           <section className="cartera-riesgos">

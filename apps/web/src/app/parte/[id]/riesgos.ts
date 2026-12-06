@@ -313,7 +313,7 @@ interface Item {
   readonly retired: boolean
   readonly fields: Readonly<Record<string, string>>
   readonly score: number | null
-  readonly comments?: readonly { readonly fromClient: boolean }[]
+  readonly comments?: readonly { readonly fromClient: boolean; readonly forClient: boolean }[]
 }
 
 export type TipoDeAlerta = 'consulta' | 'vencida' | 'por_verificar' | 'sin_decision' | 'brecha' | 'sin_valorar'
@@ -339,8 +339,9 @@ export const alertas = (items: readonly Item[], hoy: string): Alerta[] => {
   const vigentes = items.filter((i) => !i.retired)
   const lista: Alerta[] = []
   for (const i of vigentes) {
-    // La empresa comentó desde el portal y nadie del equipo contestó después.
-    if (i.comments?.at(-1)?.fromClient === true && LISTAS_DEL_PORTAL.has(i.list))
+    // La empresa comentó desde el portal y nadie del equipo le contestó después (una nota
+    // interna no cuenta: la empresa no la ve).
+    if (i.comments?.filter((c) => c.forClient).at(-1)?.fromClient === true && LISTAS_DEL_PORTAL.has(i.list))
       lista.push({ tipo: 'consulta', itemId: i.id, codigo: i.code, lista: i.list === 'ACCION' ? 'acciones' : i.list === 'TRANSFERENCIA' ? 'transferencia' : 'riesgos', texto: corto(i.fields.riesgo ?? i.fields.accion ?? i.fields.cobertura) })
     if (i.list === 'ACCION') {
       if (estaVencida(i.fields, hoy)) lista.push({ tipo: 'vencida', itemId: i.id, codigo: i.code, lista: 'acciones', texto: corto(i.fields.accion) })

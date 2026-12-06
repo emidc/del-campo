@@ -84,7 +84,7 @@ export const comentarEnPortalCon = async (
     if (empresa === null) return 'inexistente'
     // Sólo los ítems que ve en su portal: no una acción oculta ni uno dado de baja.
     if (!paraLaEmpresa(await listRiskItems(tx, empresa.partyId)).some((i) => i.id === itemId)) return 'inexistente'
-    const r = await commentRiskItem(tx, empresa.partyId, itemId, body, null, true)
+    const r = await commentRiskItem(tx, empresa.partyId, itemId, body, null, true, true)
     return r.kind === 'ok' ? 'guardado' : 'inexistente'
   })
 }
@@ -119,6 +119,9 @@ const actor = async (conexion: Conexion, principal: Principal): Promise<string> 
   return r.valor
 }
 
+/** Vigencia de la invitación al portal: la máxima, como en el equipo, para no tener que repetirla. */
+const DIAS_DE_INVITACION = 30
+
 /** Invita a una persona de la empresa al portal. Null si salió bien, o el motivo del rechazo. */
 export const invitarAlPortalCon = async (
   conexion: Conexion,
@@ -127,7 +130,7 @@ export const invitarAlPortalCon = async (
   email: string,
 ): Promise<RechazoAdmin | null> => {
   if (!esUuid(partyId)) return 'CLIENTE_INEXISTENTE'
-  const r = await invitarCliente(conexion, { actor: await actor(conexion, principal), email, empresaPartyId: partyId, dias: 30 })
+  const r = await invitarCliente(conexion, { actor: await actor(conexion, principal), email, empresaPartyId: partyId, dias: DIAS_DE_INVITACION })
   return r.ok ? null : r.motivo
 }
 
