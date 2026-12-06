@@ -53,7 +53,8 @@ import { NuevaNota, TarjetaDeNota } from './Notas'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 
 import { SeccionRiesgos } from './SeccionRiesgos'
-import { esSubseccion } from './riesgos'
+import type { FiltrosDeRiesgos } from './riesgos'
+import { esBanda, esSubseccion } from './riesgos'
 import { AsociarContacto, AsociarEmpresa, ConvertirEnCliente, FilaDeContacto, NuevoContacto, QuitarDeEmpresa } from './Contactos'
 
 export const dynamic = 'force-dynamic'
@@ -84,6 +85,13 @@ export default async function PartePage({
   const listaPedida = unico('lista')
   const subRiesgos = esSubseccion(listaPedida) ? listaPedida : 'riesgos'
   const itemRiesgo = unico('item') ?? null
+  const bandaPedida = unico('banda')
+  const filtrosRiesgos: FiltrosDeRiesgos = {
+    banda: esBanda(bandaPedida) ? bandaPedida : null,
+    tratamiento: unico('tratamiento') ?? null,
+    celda: /^[1-5]-[0-4]$/.test(unico('celda') ?? '') ? (unico('celda') ?? null) : null,
+    buscar: (unico('q') ?? '').slice(0, 120),
+  }
   const asOf = fechaDeHoy()
   const [lote, vista, susGestiones, susTareas, susConversaciones, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
     Promise.all([
@@ -479,7 +487,7 @@ export default async function PartePage({
         <section className="tarjeta">
           <h2>Riesgos</h2>
           <Suspense fallback={<p className="meta">Cargando riesgos…</p>}>
-            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} />
+            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} filtros={filtrosRiesgos} />
           </Suspense>
         </section>
       ) : null}

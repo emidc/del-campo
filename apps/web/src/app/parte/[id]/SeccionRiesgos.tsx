@@ -6,8 +6,9 @@ import { fecha, instante } from '@/lib/formato'
 import { consultar } from '@/lib/sesion'
 
 import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
-import type { Subseccion } from './riesgos'
-import { ASPECTO, ESTADO_DE_CONDICION, LISTA_DE, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, SUBSECCIONES, atributo, codigoSiguiente } from './riesgos'
+import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
+import type { FiltrosDeRiesgos, Subseccion } from './riesgos'
+import { banda, esCatastrofico, filtrarRiesgos, ASPECTO, ESTADO_DE_CONDICION, LISTA_DE, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, SUBSECCIONES, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -24,11 +25,13 @@ export async function SeccionRiesgos({
   partyId,
   sub,
   itemId,
+  filtros,
 }: {
   readonly principal: Principal
   readonly partyId: string
   readonly sub: Subseccion
   readonly itemId: string | null
+  readonly filtros: FiltrosDeRiesgos
 }) {
   const datos = await consultar(listasDeRiesgos(principal, partyId))
   const activos = (lista: RiskList) => datos.items.filter((i) => i.list === lista && !i.retired).length
@@ -56,7 +59,14 @@ export async function SeccionRiesgos({
         ))}
       </nav>
       {lista === undefined ? null : (
-        <Lista partyId={partyId} lista={lista} items={datos.items.filter((i) => i.list === lista)} itemId={itemId} enlace={(id) => enlace(sub, id)} />
+        <Lista
+          partyId={partyId}
+          lista={lista}
+          items={datos.items.filter((i) => i.list === lista)}
+          itemId={itemId}
+          enlace={lista === 'RIESGO' ? (id) => direccionDeRiesgos(partyId, filtros, id) : (id) => enlace(sub, id)}
+          filtros={lista === 'RIESGO' ? filtros : null}
+        />
       )}
       {sub === 'relevamientos' ? <Relevamientos datos={datos} /> : null}
       {sub === 'conclusiones' ? <Conclusiones datos={datos} /> : null}
@@ -70,17 +80,22 @@ function Lista({
   items,
   itemId,
   enlace,
+  filtros,
 }: {
   readonly partyId: string
   readonly lista: RiskList
   readonly items: readonly RiskItem[]
   readonly itemId: string | null
   readonly enlace: (id?: string) => string
+  /** Sólo en Riesgos: los filtros de la dirección; las demás listas no filtran. */
+  readonly filtros: FiltrosDeRiesgos | null
 }) {
   const columnas = RISK_LIST_COLUMNS[lista]
   const resumen = columnas.filter((c) => c.summary === true)
   const conPuntaje = lista === 'RIESGO'
-  const vigentes = items.filter((i) => !i.retired)
+  const todos = items.filter((i) => !i.retired)
+  const vigentes = filtros === null ? todos : filtrarRiesgos(todos, filtros)
+  const tratamientos = columnas.find((c) => c.key === 'tratamiento')?.options ?? []
   const bajas = items.filter((i) => i.retired)
   const elegido = items.find((i) => i.id === itemId) ?? null
   const filas = (lista: readonly RiskItem[]) =>
@@ -97,6 +112,12 @@ function Lista({
           <td key={c.key}>{valorDe(c, i.fields[c.key])}</td>
         ))}
         {conPuntaje ? <td>{i.score === null ? '—' : <strong>{i.score}</strong>}</td> : null}
+        {conPuntaje ? (
+          <td className="celda-banda">
+            <MarcaDeBanda b={banda(i.score)} />
+            {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null}
+          </td>
+        ) : null}
         <td>{i.comments.length === 0 ? '' : String(i.comments.length)}</td>
       </tr>
     ))
@@ -114,8 +135,16 @@ function Lista({
           columnas={columnas}
         />
       </div>
-      {vigentes.length === 0 ? (
+      {filtros === null || todos.length === 0 ? null : (
+        <>
+          <MapaDeCalor riesgos={todos} f={filtros} partyId={partyId} />
+          <FiltrosDeLaLista riesgos={todos} f={filtros} partyId={partyId} tratamientos={tratamientos} mostrados={vigentes.length} />
+        </>
+      )}
+      {todos.length === 0 ? (
         <p className="meta">Todavía no hay ítems en {NOMBRE_DE_LISTA[lista]}.</p>
+      ) : vigentes.length === 0 ? (
+        <p className="meta">Ningún riesgo coincide con los filtros.</p>
       ) : (
         <div className="desborde">
           <table className="tabla-riesgos">
@@ -126,6 +155,7 @@ function Lista({
                   <th key={c.key}>{c.label}</th>
                 ))}
                 {conPuntaje ? <th title="Probabilidad × impacto × vulnerabilidad">Puntaje</th> : null}
+                {conPuntaje ? <th>Banda</th> : null}
                 <th aria-label="Comentarios">💬</th>
               </tr>
             </thead>
