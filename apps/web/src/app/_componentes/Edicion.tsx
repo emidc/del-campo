@@ -95,7 +95,13 @@ export function CampoEditable({
       <dt>{etiqueta}</dt>
       <dd className={editando ? 'editable editable--abierto' : 'editable'}>
         {editando ? (
-          <form action={enviar} className="edicion-en-fila">
+          <form
+            action={enviar}
+            className="edicion-en-fila"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') cerrar()
+            }}
+          >
             <CamposOcultos ocultos={ocultos} />
             {tipo === 'casillas' ? (
               <fieldset className="edicion-en-fila__casillas" aria-label={etiqueta}>
@@ -121,7 +127,6 @@ export function CampoEditable({
                 rows={4}
                 autoFocus
                 onKeyDown={(e) => {
-                  if (e.key === 'Escape') cerrar()
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit()
                 }}
               />

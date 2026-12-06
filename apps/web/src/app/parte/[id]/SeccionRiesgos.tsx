@@ -383,7 +383,8 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
             const actual = item.fields[c.key] ?? ''
             return (
               <CampoEditable
-                key={c.key}
+                // Con la clave del ítem, una edición abierta no pasa al ítem siguiente.
+                key={`${item.id}:${c.key}`}
                 etiqueta={c.label}
                 valor={c.kind === 'fecha' && !/^\d{4}-\d{2}-\d{2}$/.test(actual) ? '' : actual}
                 tipo={c.kind === undefined ? (c.long === true ? 'texto-largo' : 'text') : TIPO_DE_EDICION[c.kind]}

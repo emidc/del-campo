@@ -105,15 +105,16 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       assert.deepEqual(vista.find((i) => i.code === 'R1')?.fields, { probabilidad: '3', impacto: '5', vulnerabilidad: '2' })
       assert.deepEqual(vista.find((i) => i.code === 'A1')?.fields, { accion: 'Hidrantes', fecha_objetivo: '30 días', estado: 'En curso' })
 
+      // El historial trae la última versión de cada riesgo en el día, sólo con los tres factores.
       const historial = await historialDeRiesgosCon(tx, quien, empresa)
       assert.deepEqual(
-        historial.map((v) => [v.itemId === r1.id, v.fields.vulnerabilidad ?? null, v.fields.riesgo ?? null]),
-        [
-          [true, '4', 'Incendio'],
-          [true, '2', 'Incendio'],
-          [true, '2', null],
-        ],
+        historial.map((v) => [v.itemId, v.fields, v.retired]),
+        [[r1.id, { probabilidad: '3', impacto: '5', vulnerabilidad: '2' }, false]],
       )
+
+      // Un ítem dado de baja no se edita: hay que reactivarlo primero.
+      assert.equal(await darDeBajaItemCon(tx, quien, empresa, r1.id, true), 'guardado')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'impacto', '1'), 'inexistente')
     })
   })
 
