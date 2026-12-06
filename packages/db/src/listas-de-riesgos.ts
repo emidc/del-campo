@@ -320,6 +320,8 @@ export interface PortfolioRiskItem {
   readonly code: string
   readonly fields: RiskItemFields
   readonly score: number | null
+  /** Siempre false: la cartera trae sólo los vigentes. Está para reusar las reglas de la ficha. */
+  readonly retired: boolean
   readonly updatedAt: string
 }
 
@@ -329,15 +331,13 @@ export interface PortfolioRiskItem {
  */
 export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly PortfolioRiskItem[]> => {
   const filas = await sql<Omit<PortfolioRiskItem, 'score'>[]>`
-    select c.id, c.party_id as "partyId", p.display_name_cache as "partyName", c.list, c.code, c.fields,
+    select c.id, c.party_id as "partyId", p.display_name_cache as "partyName", c.list, c.code, c.fields, c.retired,
            to_json(c.updated_at) #>> '{}' as "updatedAt"
     from risk_item_current c
     join party p on p.id = c.party_id
     where not c.retired and c.list in ('RIESGO', 'ACCION', 'TRANSFERENCIA')
   `
-  return filas
-    .map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
-    .sort((a, b) => (a.partyName ?? '').localeCompare(b.partyName ?? '', 'es') || ordenDeCodigo(a.code, b.code))
+  return filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
 }
 
 export interface NewRiskItem {

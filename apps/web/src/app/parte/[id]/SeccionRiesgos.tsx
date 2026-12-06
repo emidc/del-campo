@@ -12,7 +12,7 @@ import { CalculadoraDePerdida } from './CalculadoraDePerdida'
 import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
 import type { Alerta, FiltrosDeRiesgos, Pestana, Subseccion, TipoDeAlerta } from './riesgos'
-import { BANDAS, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
+import { BANDAS_CON_SIN_VALORAR, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -529,7 +529,7 @@ function Resumen({
         </p>
       ) : null}
       <div className="indicadores indicadores--bandas">
-        {[...BANDAS.map((b) => b.clave), 'sin_valorar' as const].map((b) => (
+        {BANDAS_CON_SIN_VALORAR.map((b) => (
           <Link key={b} className={`indicador indicador--banda indicador--${b}`} href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })}>
             <span className="indicador__valor">{r.porBanda[b]}</span>
             <span className="indicador__titulo">{NOMBRE_DE_BANDA[b]}</span>

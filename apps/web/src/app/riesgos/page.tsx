@@ -3,16 +3,13 @@ import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { IconoCatastrofico, MarcaDeBanda } from '@/app/parte/[id]/MapaDeRiesgos'
-import type { Banda } from '@/app/parte/[id]/riesgos'
-import { BANDAS, NOMBRE_DE_BANDA } from '@/app/parte/[id]/riesgos'
+import { BANDAS_CON_SIN_VALORAR, NOMBRE_DE_BANDA } from '@/app/parte/[id]/riesgos'
 import { fecha } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { accionesConFecha, filtrarPorBanda, leerBanda, resumirCartera, totalPorBanda } from './cartera'
 
 export const dynamic = 'force-dynamic'
-
-const TODAS_LAS_BANDAS: readonly Banda[] = [...BANDAS.map((b) => b.clave), 'sin_valorar']
 
 const ficha = (partyId: string, lista = 'resumen', item?: string) =>
   `/parte/${partyId}?seccion=riesgos&lista=${lista}${item === undefined ? '' : `&item=${item}`}`
@@ -54,105 +51,39 @@ export default async function RiesgosPage({
       ) : (
         <>
           <nav className="indicadores indicadores--bandas" aria-label="Filtrar empresas por banda">
-            {TODAS_LAS_BANDAS.map((b) => {
+            {BANDAS_CON_SIN_VALORAR.map((b) => {
               const activa = filtro === b
-              return (
-                <Link
-                  key={b}
-                  className={`indicador indicador--banda indicador--${b}${activa ? ' indicador--activo' : ''}`}
-                  href={activa ? '/riesgos' : `/riesgos?banda=${b}`}
-                  aria-current={activa ? 'true' : undefined}
-                  scroll={false}
-                >
-                  <span className="indicador__valor">{total[b]}</span>
+              const { riesgos, empresas: enEmpresas } = total[b]
+              const contenido = (
+                <>
+                  <span className="indicador__valor">{riesgos}</span>
                   <span className="indicador__titulo">{NOMBRE_DE_BANDA[b]}</span>
+                  <span className="meta">{enEmpresas === 1 ? 'en 1 empresa' : `en ${String(enEmpresas)} empresas`}</span>
+                </>
+              )
+              const clase = `indicador indicador--banda indicador--${b}${activa ? ' indicador--activo' : ''}`
+              return riesgos === 0 ? (
+                <span key={b} className={`${clase} indicador--vacio`}>
+                  {contenido}
+                </span>
+              ) : (
+                <Link key={b} className={clase} href={activa ? '/riesgos' : `/riesgos?banda=${b}`} aria-current={activa ? 'true' : undefined} scroll={false}>
+                  {contenido}
                 </Link>
               )
             })}
           </nav>
           <p className="meta">
-            {empresas.length} {empresas.length === 1 ? 'empresa' : 'empresas'} con riesgos cargados ·{' '}
+            {empresas.length} {empresas.length === 1 ? 'empresa' : 'empresas'} con listas de riesgos.{' '}
             {catastroficos > 0 ? (
               <>
-                <IconoCatastrofico /> {catastroficos} con impacto 5
+                <IconoCatastrofico /> {catastroficos} {catastroficos === 1 ? 'riesgo' : 'riesgos'} con consecuencia catastrófica (impacto 5).
               </>
             ) : (
-              'ninguno con impacto 5'
+              'Ningún riesgo con impacto 5.'
             )}{' '}
-            · {brechas} {brechas === 1 ? 'brecha de cobertura comprobada' : 'brechas de cobertura comprobadas'}
+            {brechas === 0 ? 'Ninguna brecha de cobertura comprobada.' : `${String(brechas)} ${brechas === 1 ? 'brecha de cobertura comprobada' : 'brechas de cobertura comprobadas'}.`}
           </p>
-
-          <section className="cartera-riesgos">
-            <h2>
-              Empresas
-              {filtro === null ? null : (
-                <span className="meta">
-                  {' '}
-                  con riesgos en banda {NOMBRE_DE_BANDA[filtro].toLowerCase()} · <Link href="/riesgos" scroll={false}>Ver todas</Link>
-                </span>
-              )}
-            </h2>
-            <div className="desborde">
-              <table className="tabla-renovaciones tabla-cartera">
-                <thead>
-                  <tr>
-                    <th>Empresa</th>
-                    <th>Más grave</th>
-                    <th className="numero">Críticos</th>
-                    <th className="numero">Altos</th>
-                    <th className="numero">Riesgos</th>
-                    <th className="numero">Sin decisión</th>
-                    <th className="numero">Acciones abiertas</th>
-                    <th className="numero">Vencidas</th>
-                    <th className="numero">Brechas</th>
-                    <th className="numero">Para atender</th>
-                    <th>Último cambio</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lista.map((e) => (
-                    <tr key={e.partyId}>
-                      <td>
-                        <Link href={ficha(e.partyId)}>{e.nombre}</Link>
-                        {e.resumen.catastroficos > 0 ? (
-                          <>
-                            {' '}
-                            <IconoCatastrofico />
-                          </>
-                        ) : null}
-                      </td>
-                      <td>
-                        <MarcaDeBanda b={e.masGrave} />
-                      </td>
-                      <td className="numero">
-                        <Cuenta valor={e.resumen.porBanda.critico} alerta />
-                      </td>
-                      <td className="numero">
-                        <Cuenta valor={e.resumen.porBanda.alto} />
-                      </td>
-                      <td className="numero">{e.riesgos}</td>
-                      <td className="numero">
-                        <Cuenta valor={e.resumen.sinTratamiento} />
-                      </td>
-                      <td className="numero">
-                        <Cuenta valor={e.accionesAbiertas} />
-                      </td>
-                      <td className="numero">
-                        <Cuenta valor={e.resumen.acciones.vencidas} alerta />
-                      </td>
-                      <td className="numero">
-                        <Cuenta valor={e.brechas} alerta />
-                      </td>
-                      <td className="numero">
-                        {e.alertas === 0 ? <span className="meta">0</span> : <Link href={ficha(e.partyId)}>{e.alertas}</Link>}
-                      </td>
-                      <td>{fecha(e.actualizado)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
 
           <section className="cartera-riesgos">
             <h2>Acciones vencidas y de los próximos 30 días</h2>
@@ -197,6 +128,75 @@ export default async function RiesgosPage({
               </div>
             )}
           </section>
+          <section className="cartera-riesgos">
+            <h2>
+              Empresas
+              {filtro === null ? null : (
+                <span className="meta">
+                  {' '}
+                  con riesgos en banda {NOMBRE_DE_BANDA[filtro].toLowerCase()} · <Link href="/riesgos" scroll={false}>Ver todas</Link>
+                </span>
+              )}
+            </h2>
+            <div className="desborde">
+              <table className="tabla-renovaciones tabla-cartera">
+                <thead>
+                  <tr>
+                    <th>Empresa</th>
+                    <th>Más grave</th>
+                    <th className="numero">Críticos</th>
+                    <th className="numero">Altos</th>
+                    <th className="numero">Vencidas</th>
+                    <th className="numero">Brechas</th>
+                    <th className="numero">Para atender</th>
+                    <th>Último cambio</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {lista.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="meta">
+                        Ninguna empresa con riesgos en esa banda. <Link href="/riesgos" scroll={false}>Ver todas</Link>
+                      </td>
+                    </tr>
+                  ) : null}
+                  {lista.map((e) => (
+                    <tr key={e.partyId}>
+                      <td>
+                        <Link href={ficha(e.partyId)}>{e.nombre}</Link>
+                        {e.resumen.catastroficos > 0 ? (
+                          <>
+                            {' '}
+                            <IconoCatastrofico />
+                          </>
+                        ) : null}
+                      </td>
+                      <td>
+                        {e.masGrave === null ? <span className="meta">Sin riesgos</span> : <MarcaDeBanda b={e.masGrave} />}
+                      </td>
+                      <td className="numero">
+                        <Cuenta valor={e.resumen.porBanda.critico} alerta />
+                      </td>
+                      <td className="numero">
+                        <Cuenta valor={e.resumen.porBanda.alto} />
+                      </td>
+                      <td className="numero">
+                        <Cuenta valor={e.resumen.acciones.vencidas} alerta />
+                      </td>
+                      <td className="numero">
+                        <Cuenta valor={e.brechas} alerta />
+                      </td>
+                      <td className="numero">
+                        {e.alertas === 0 ? <span className="meta">0</span> : <Link href={ficha(e.partyId)}>{e.alertas}</Link>}
+                      </td>
+                      <td>{fecha(todayInMendoza(new Date(e.actualizado)))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
         </>
       )}
     </main>

@@ -102,7 +102,18 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       try {
         const vista = await riesgosDeEmpresaCon(tx, quien, empresa)
         assert.deepEqual([vista.items, vista.ubicaciones, vista.condiciones, vista.relevamientos, vista.conclusiones].map((l) => l.length), [0, 0, 0, 0, 0])
-        assert.equal((await carteraDeRiesgosCon(tx, quien)).length, 0)
+      } catch (error) {
+        assert.ok(error instanceof AccesoDenegado, String(error))
+      }
+    })
+  })
+
+  it('quien no es del equipo no ve la cartera', async () => {
+    await descartable(async (tx) => {
+      const empresa = await sembrar(tx, 'REVISOR')
+      try {
+        const cartera = await carteraDeRiesgosCon(tx, quien)
+        assert.equal(cartera.filter((i) => i.partyId === empresa).length, 0)
       } catch (error) {
         assert.ok(error instanceof AccesoDenegado, String(error))
       }

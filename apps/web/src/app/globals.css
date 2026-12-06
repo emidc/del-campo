@@ -3044,3 +3044,11 @@ a.mapa-calor__celda:hover {
 .tabla-cartera .icono-catastrofico {
   vertical-align: -2px;
 }
+
+.indicador--banda.indicador--vacio {
+  opacity: 0.6;
+}
+
+.indicador--vacio:hover {
+  border-color: var(--borde);
+}

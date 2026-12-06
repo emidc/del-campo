@@ -2,62 +2,56 @@
 // acciones con fecha de toda la cartera. Reusa las reglas de la ficha (bandas, alertas,
 // vencidas). Sin React ni base: se prueba solo.
 
-import type { Banda, ResumenDeRiesgos } from '../parte/[id]/riesgos.ts'
-import { BANDAS, alertas, banda, bandaMasGrave, esBanda, estaAbierta, estaVencida, resumirRiesgos } from '../parte/[id]/riesgos.ts'
+import type { PortfolioRiskItem } from '@del-campo/api'
 
-export interface ItemDeCartera {
-  readonly id: string
-  readonly partyId: string
-  readonly partyName: string | null
-  readonly list: string
-  readonly code: string
-  readonly fields: Readonly<Record<string, string>>
-  readonly score: number | null
-  readonly updatedAt: string
-}
+import type { Banda, ResumenDeRiesgos } from '../parte/[id]/riesgos.ts'
+import { BANDAS_CON_SIN_VALORAR, alertas, banda, bandaMasGrave, esBanda, estaAbierta, estaVencida, resumirRiesgos } from '../parte/[id]/riesgos.ts'
+
+export type ItemDeCartera = PortfolioRiskItem
 
 export interface EmpresaDeCartera {
   readonly partyId: string
   readonly nombre: string
-  readonly riesgos: number
   readonly resumen: ResumenDeRiesgos
-  readonly masGrave: Banda
+  /** La banda de su riesgo más grave; null si todavía no tiene riesgos cargados (sólo acciones o coberturas). */
+  readonly masGrave: Banda | null
   /** Cuántas alertas de la ficha tiene (vencidas, brechas, sin decisión, por verificar, sin valorar). */
   readonly alertas: number
   readonly brechas: number
-  readonly accionesAbiertas: number
   /** El último cambio en cualquiera de sus ítems. */
   readonly actualizado: string
 }
 
-const ORDEN_DE_BANDA: readonly Banda[] = [...BANDAS.map((b) => b.clave), 'sin_valorar']
+const nombreDe = (i: ItemDeCartera): string => {
+  const nombre = (i.partyName ?? '').trim()
+  return nombre === '' ? 'Sin nombre' : nombre
+}
 
-const nombreDe = (i: ItemDeCartera): string => (i.partyName ?? '').trim() === '' ? 'Sin nombre' : (i.partyName ?? '').trim()
+const gravedad = (b: Banda | null): number => (b === null ? BANDAS_CON_SIN_VALORAR.length : BANDAS_CON_SIN_VALORAR.indexOf(b))
 
 /** Una fila por empresa, de la más expuesta a la menos: banda más grave, críticos, alertas y nombre. */
 export const resumirCartera = (items: readonly ItemDeCartera[], hoy: string): EmpresaDeCartera[] => {
   const porEmpresa = new Map<string, ItemDeCartera[]>()
-  for (const i of items) porEmpresa.set(i.partyId, [...(porEmpresa.get(i.partyId) ?? []), i])
-  const filas = [...porEmpresa.values()].map((propios): EmpresaDeCartera => {
-    const [primero] = propios
-    const vigentes = propios.map((i) => ({ ...i, retired: false }))
-    const riesgos = vigentes.filter((i) => i.list === 'RIESGO')
-    const resumen = resumirRiesgos(vigentes, hoy)
+  for (const i of items) {
+    const propios = porEmpresa.get(i.partyId)
+    if (propios === undefined) porEmpresa.set(i.partyId, [i])
+    else propios.push(i)
+  }
+  const filas = [...porEmpresa.entries()].map(([partyId, propios]): EmpresaDeCartera => {
+    const riesgos = propios.filter((i) => i.list === 'RIESGO')
     return {
-      partyId: primero?.partyId ?? '',
-      nombre: primero === undefined ? 'Sin nombre' : nombreDe(primero),
-      riesgos: riesgos.length,
-      resumen,
-      masGrave: riesgos.length === 0 ? 'sin_valorar' : bandaMasGrave(riesgos.map((r) => banda(r.score))),
-      alertas: alertas(vigentes, hoy).length,
-      brechas: vigentes.filter((i) => i.list === 'TRANSFERENCIA' && i.fields.brecha === 'GAP comprobado').length,
-      accionesAbiertas: vigentes.filter((i) => i.list === 'ACCION' && estaAbierta(i.fields)).length,
+      partyId,
+      nombre: propios[0] === undefined ? 'Sin nombre' : nombreDe(propios[0]),
+      resumen: resumirRiesgos(propios, hoy),
+      masGrave: riesgos.length === 0 ? null : bandaMasGrave(riesgos.map((r) => banda(r.score))),
+      alertas: alertas(propios, hoy).length,
+      brechas: propios.filter((i) => i.list === 'TRANSFERENCIA' && i.fields.brecha === 'GAP comprobado').length,
       actualizado: propios.reduce((max, i) => (i.updatedAt > max ? i.updatedAt : max), ''),
     }
   })
   return filas.sort(
     (a, b) =>
-      ORDEN_DE_BANDA.indexOf(a.masGrave) - ORDEN_DE_BANDA.indexOf(b.masGrave) ||
+      gravedad(a.masGrave) - gravedad(b.masGrave) ||
       b.resumen.porBanda.critico - a.resumen.porBanda.critico ||
       b.alertas - a.alertas ||
       a.nombre.localeCompare(b.nombre, 'es'),
@@ -73,10 +67,14 @@ export const leerBanda = (valor: string | string[] | undefined): Banda | null =>
   return esBanda(v) ? v : null
 }
 
-/** Suma de los riesgos por banda de toda la cartera. */
-export const totalPorBanda = (filas: readonly EmpresaDeCartera[]): Record<Banda, number> => {
-  const total: Record<Banda, number> = { critico: 0, alto: 0, medio: 0, bajo: 0, sin_valorar: 0 }
-  for (const f of filas) for (const b of ORDEN_DE_BANDA) total[b] += f.resumen.porBanda[b]
+/** Por banda, cuántos riesgos tiene la cartera y en cuántas empresas están. */
+export const totalPorBanda = (filas: readonly EmpresaDeCartera[]): Record<Banda, { riesgos: number; empresas: number }> => {
+  const total = Object.fromEntries(BANDAS_CON_SIN_VALORAR.map((b) => [b, { riesgos: 0, empresas: 0 }])) as Record<Banda, { riesgos: number; empresas: number }>
+  for (const f of filas)
+    for (const b of BANDAS_CON_SIN_VALORAR) {
+      total[b].riesgos += f.resumen.porBanda[b]
+      if (f.resumen.porBanda[b] > 0) total[b].empresas += 1
+    }
   return total
 }
 
