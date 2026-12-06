@@ -230,6 +230,25 @@ export { MAX_PHOTO_BYTES, PHOTO_TYPES, editarPerfil, fotoDeIntegrante, miPerfil 
 export type { MemberPhoto, OwnProfile } from './acceso/perfiles.ts'
 export type { Equipo, UsuarioDelEquipo } from './acceso/usuarios.ts'
 
+// T-0064: portal de empresa.
+export {
+  COLUMNAS_DEL_PORTAL,
+  accesosDeEmpresa,
+  accesosDeEmpresaCon,
+  comentarEnPortal,
+  comentarEnPortalCon,
+  invitarAlPortal,
+  invitarAlPortalCon,
+  panelDeEmpresa,
+  panelDeEmpresaCon,
+  paraLaEmpresa,
+  quitarDelPortal,
+  quitarDelPortalCon,
+  rolDeCon,
+  rolPropio,
+} from './portal/portal.ts'
+export type { AccesosDeEmpresa, ClientCompany, PanelDeEmpresa, PortalUser } from './portal/portal.ts'
+
 // T-0066: Comunicación como sección. Las entradas sin sesión: el webhook de WhatsApp y
 // las tareas programadas.
 export { tareaDeReproceso, tareaDeRetencion, whatsappWebhook } from './comunicacion/entrada.ts'
@@ -369,12 +388,13 @@ export {
   comentarItemDeRiesgo,
   crearItemDeRiesgo,
   darDeBajaItemDeRiesgo,
-  editarItemDeRiesgo,
+  editarCampoDeRiesgo,
   esListaDeRiesgos,
+  historialDeRiesgos,
   listasDeRiesgos,
 } from './riesgos/seccion.ts'
-export type { PortfolioRiskItem, ResultadoDeItem, RiesgosDeEmpresa, RiskItem, RiskItemFields, RiskList } from './riesgos/seccion.ts'
-export { RISK_LISTS, RISK_LIST_COLUMNS, RISK_LIST_PREFIX } from '@del-campo/db'
+export type { PortfolioRiskItem, ResultadoDeItem, RiesgosDeEmpresa, RiskItem, RiskItemFields, RiskList, RiskVersion } from './riesgos/seccion.ts'
+export { MAX_FIELD_LENGTH, RISK_LISTS, RISK_LIST_COLUMNS, RISK_LIST_PREFIX } from '@del-campo/db'
 export type { Conclusion, CurrentFact, Finding, Location, RiskListColumn, Survey } from '@del-campo/db'
 
 // Cuotas de las pólizas en efectivo y pantalla Pagos.

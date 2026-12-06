@@ -23,7 +23,8 @@ import type {
 import { decidirLogin, normalizarEmail } from '@del-campo/identidad'
 import type postgres from 'postgres'
 
-export type Rol = 'ADMINISTRADOR' | 'OPERADOR' | 'REVISOR'
+/** CLIENTE: usuario de una empresa en el portal (T-0064). No está en `ROLES`: se invita sólo con su empresa. */
+export type Rol = 'ADMINISTRADOR' | 'OPERADOR' | 'REVISOR' | 'CLIENTE'
 
 /** Quién consulta, una vez admitido en la base. Sólo lo construye `conPrincipal`. */
 export interface PrincipalBroker {

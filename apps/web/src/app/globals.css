@@ -2647,6 +2647,51 @@ a.conjunto--activo:hover {
   }
 }
 
+/* El panel entra deslizándose desde la derecha. */
+@keyframes entrar-panel {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.panel-tarea {
+  animation: entrar-panel 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/*
+ * Riesgos (ficha y portal): con el panel abierto toda la página se corre a la izquierda y le
+ * deja lugar, en vez de achicar la tarjeta por dentro. El contenido usa el margen libre de la
+ * izquierda antes de angostarse; por debajo de 1280 px el panel va encima.
+ */
+.envoltorio {
+  transition:
+    padding-left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1),
+    padding-right 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (min-width: 1280px) {
+  .envoltorio:has(.panel-riesgo) {
+    padding-right: max(var(--margen), calc(30rem + 24px));
+    padding-left: max(24px, min(var(--margen), calc(2 * var(--margen) - 30rem - 24px)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-tarea {
+    animation: none;
+  }
+
+  .envoltorio {
+    transition: none;
+  }
+}
+
 /* ── Riesgos: bandas, ícono de impacto 5, mapa de calor y filtros ─────────────────────────── */
 
 .banda--critico { background: #fbe3e1; color: #b3261e; }
@@ -2844,10 +2889,10 @@ a.mapa-calor__celda:hover {
 
 .alertas {
   margin: 0 0 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--alerta-borde);
+  padding: 14px 18px;
+  border: 1px solid var(--borde);
   border-radius: var(--radio);
-  background: var(--alerta-fondo);
+  background: var(--panel);
 }
 
 .alertas h3 {
@@ -2866,14 +2911,27 @@ a.mapa-calor__celda:hover {
   display: inline-block;
   min-width: 15rem;
   margin-right: 8px;
-  color: var(--alerta);
+  color: var(--tinta-suave);
   font-size: 13px;
   font-weight: 600;
 }
 
+/* Lo vencido y las brechas, con un punto: sin rojo, más oscuro que el resto. */
 .alerta--vencida .alerta__tipo,
 .alerta--brecha .alerta__tipo {
-  color: #b3261e;
+  color: var(--marca-profunda);
+}
+
+.alerta--vencida .alerta__tipo::before,
+.alerta--brecha .alerta__tipo::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--marca-profunda);
+  vertical-align: 1px;
 }
 
 .aviso-ok {
@@ -3051,4 +3109,317 @@ a.mapa-calor__celda:hover {
 
 .indicador--vacio:hover {
   border-color: var(--borde);
+}
+
+/* ── Portal de empresa (T-0064) ────────────────────────────────────────────────────────── */
+
+.envoltorio--portal {
+  --margen: max(24px, calc((100vw - 1180px) / 2));
+  margin-left: 0;
+}
+
+.etiqueta-portal {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e6effa;
+  color: var(--marca-profunda);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.etiqueta-portal--empresa {
+  background: #fdebd8;
+  color: #a35407;
+}
+
+.acceso-portal {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--borde);
+}
+
+.acceso-portal .lista .fila {
+  justify-content: space-between;
+}
+
+/* ── Resumen de riesgos de la ficha: exposición, bandas y lo prioritario ─────────────────── */
+
+.resumen-riesgos {
+  --banda-critico: var(--marca-profunda);
+  --banda-alto: var(--marca);
+  --banda-medio: var(--acento);
+  --banda-bajo: var(--acento-claro);
+  --banda-sin_valorar: var(--borde);
+}
+
+.resumen-riesgos__cabecera {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(16rem, 1fr);
+  gap: 14px;
+  margin: 14px 0 16px;
+}
+
+@media (max-width: 1000px) {
+  .resumen-riesgos__cabecera {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.panel-resumen {
+  padding: 16px 18px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.panel-resumen .antetitulo {
+  margin: 0 0 6px;
+}
+
+.panel-resumen h3 {
+  margin: 0 0 8px;
+}
+
+.exposicion {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0 0 12px;
+}
+
+.exposicion__valor {
+  font-size: 34px;
+  font-weight: 650;
+  line-height: 1.1;
+  color: var(--marca-profunda);
+  font-variant-numeric: tabular-nums;
+}
+
+.exposicion__variacion {
+  color: var(--tinta-suave);
+  font-size: 14px;
+}
+
+/* El gráfico: un solo tono de la marca, línea fina, eje y guía discretos. */
+.grafico-exposicion {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  grid-template-rows: 150px auto;
+  column-gap: 8px;
+  margin-bottom: 8px;
+}
+
+.grafico-exposicion__vacio {
+  margin: 8px 0 12px;
+}
+
+.grafico-exposicion__eje {
+  position: relative;
+  font-size: 11.5px;
+  color: var(--tinta-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.grafico-exposicion__eje span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.grafico-exposicion__area {
+  position: relative;
+  cursor: crosshair;
+  outline: none;
+  border-radius: 4px;
+}
+
+.grafico-exposicion__area:focus-visible {
+  box-shadow: 0 0 0 2px var(--acento-claro);
+}
+
+.grafico-exposicion__area svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grafico-exposicion__guia {
+  stroke: var(--borde);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.grafico-exposicion__base {
+  stroke: var(--borde);
+  stroke-width: 1;
+}
+
+.grafico-exposicion__relleno {
+  fill: var(--marca);
+  opacity: 0.08;
+}
+
+.grafico-exposicion__linea {
+  fill: none;
+  stroke: var(--marca);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.grafico-exposicion__cruz {
+  stroke: var(--tinta-suave);
+  stroke-width: 1;
+}
+
+.grafico-exposicion__hoy,
+.grafico-exposicion__marca {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--marca);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.grafico-exposicion__hoy {
+  left: 100%;
+}
+
+.grafico-exposicion__globo {
+  position: absolute;
+  top: 6px;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  min-width: 11rem;
+  margin-left: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgb(19 41 77 / 0.1);
+  color: var(--tinta);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.grafico-exposicion__globo--izquierda {
+  transform: translateX(calc(-100% - 20px));
+}
+
+.grafico-exposicion__fechas {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 6px;
+  font-size: 11.5px;
+  color: var(--tinta-suave);
+}
+
+/* Las bandas: barras horizontales en una escala de un solo tono, de claro a oscuro. */
+.bandas-resumen {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.bandas-resumen__fila {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) 2rem;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--tinta);
+  text-decoration: none;
+}
+
+.bandas-resumen__fila:hover {
+  background: var(--panel-2);
+}
+
+.bandas-resumen__fila--vacia {
+  color: var(--tinta-suave);
+}
+
+.bandas-resumen__barra {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+
+.bandas-resumen__relleno {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.bandas-resumen__relleno--critico { background: var(--banda-critico); }
+.bandas-resumen__relleno--alto { background: var(--banda-alto); }
+.bandas-resumen__relleno--medio { background: var(--banda-medio); }
+.bandas-resumen__relleno--bajo { background: var(--banda-bajo); }
+.bandas-resumen__relleno--sin_valorar { background: var(--banda-sin_valorar); }
+
+.bandas-resumen__cuenta {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* En el Resumen las marcas de banda van en la misma escala, sin rojos. */
+.resumen-riesgos .banda--critico { background: var(--marca-profunda); color: #fff; }
+.resumen-riesgos .banda--alto { background: #dbe6ee; color: var(--marca-profunda); }
+.resumen-riesgos .banda--medio { background: #e4f0f3; color: var(--acento); }
+.resumen-riesgos .banda--bajo { background: var(--panel-2); color: var(--tinta-suave); }
+
+.resumen-riesgos .grid-2 > .panel-resumen {
+  margin: 0;
+}
+
+.resumen-riesgos .lista--riesgos li + li {
+  margin-top: 6px;
+}
+
+/* Cada columna del panel de un ítem se edita en el lugar, como en las tareas. */
+.kv--panel dd.editable {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.kv--panel .edicion-en-fila textarea {
+  flex: 1 1 100%;
+  min-width: 0;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  padding: 6px 9px;
+  font: inherit;
+  resize: vertical;
+}
+
+.kv--panel .edicion-en-fila select {
+  flex: 1 1 9rem;
+}
+
+.edicion-en-fila__casillas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.resumen-riesgos .icono-catastrofico {
+  color: var(--marca-profunda);
 }

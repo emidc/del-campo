@@ -85,3 +85,23 @@ describe('¿Estoy cubierto si…?', () => {
     assert.deepEqual(buscarCobertura(coberturas, 'si'), [])
   })
 })
+
+describe('alerta de comentario de la empresa', () => {
+  const item = (comments: { fromClient: boolean; forClient: boolean }[]) => ({
+    id: 'r1',
+    code: 'R1',
+    list: 'RIESGO',
+    retired: false,
+    fields: { riesgo: 'Incendio', probabilidad: '1', impacto: '1', vulnerabilidad: '1' },
+    score: 1,
+    comments,
+  })
+  const consultas = (comments: { fromClient: boolean; forClient: boolean }[]) => alertas([item(comments)], '2026-12-06').filter((a) => a.tipo === 'consulta').length
+
+  it('avisa hasta que el equipo le contesta a la empresa; una nota interna no cuenta', () => {
+    assert.equal(consultas([{ fromClient: true, forClient: true }]), 1)
+    assert.equal(consultas([{ fromClient: true, forClient: true }, { fromClient: false, forClient: false }]), 1)
+    assert.equal(consultas([{ fromClient: true, forClient: true }, { fromClient: false, forClient: true }]), 0)
+    assert.equal(consultas([]), 0)
+  })
+})

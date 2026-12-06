@@ -15,8 +15,10 @@ export interface EmpresaDeCartera {
   readonly resumen: ResumenDeRiesgos
   /** La banda de su riesgo más grave; null si todavía no tiene riesgos cargados (sólo acciones o coberturas). */
   readonly masGrave: Banda | null
-  /** Cuántas alertas de la ficha tiene (vencidas, brechas, sin decisión, por verificar, sin valorar). */
+  /** Cuántas alertas de la ficha tiene (comentarios de la empresa sin responder, vencidas, brechas, sin decisión, por verificar, sin valorar). */
   readonly alertas: number
+  /** Ítems con un comentario de la empresa sin responder. */
+  readonly consultas: number
   readonly brechas: number
   /** El último cambio en cualquiera de sus ítems. */
   readonly actualizado: string
@@ -44,7 +46,8 @@ export const resumirCartera = (items: readonly ItemDeCartera[], hoy: string): Em
       nombre: propios[0] === undefined ? 'Sin nombre' : nombreDe(propios[0]),
       resumen: resumirRiesgos(propios, hoy),
       masGrave: riesgos.length === 0 ? null : bandaMasGrave(riesgos.map((r) => banda(r.score))),
-      alertas: alertas(propios, hoy).length,
+      alertas: alertas(propios, hoy).length + propios.filter((i) => i.pendingClientComment).length,
+      consultas: propios.filter((i) => i.pendingClientComment).length,
       brechas: propios.filter((i) => i.list === 'TRANSFERENCIA' && i.fields.brecha === 'GAP comprobado').length,
       actualizado: propios.reduce((max, i) => (i.updatedAt > max ? i.updatedAt : max), ''),
     }

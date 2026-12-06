@@ -11,8 +11,10 @@ import {
   comentarItemDeRiesgo,
   crearItemDeRiesgo,
   darDeBajaItemDeRiesgo,
-  editarItemDeRiesgo,
+  editarCampoDeRiesgo,
   esListaDeRiesgos,
+  invitarAlPortal,
+  quitarDelPortal,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
@@ -61,12 +63,17 @@ export async function crearItem(_previo: Resultado, form: FormData): Promise<Res
   return responder(parte, crearItemDeRiesgo(principal, parte, lista, texto(form, 'codigo'), camposDe(form, lista)))
 }
 
-export async function editarItem(_previo: Resultado, form: FormData): Promise<Resultado> {
+/** Una sola columna, desde el panel del ítem. Las etiquetas llegan como varias casillas `valor`. */
+export async function editarCampoDeItem(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const parte = texto(form, 'parte')
   const lista = texto(form, 'lista')
   if (!esListaDeRiesgos(lista)) return SIN_LISTA
-  return responder(parte, editarItemDeRiesgo(principal, parte, texto(form, 'item'), lista, camposDe(form, lista)))
+  const valor = form
+    .getAll('valor')
+    .filter((v) => typeof v === 'string')
+    .join(', ')
+  return responder(parte, editarCampoDeRiesgo(principal, parte, texto(form, 'item'), lista, texto(form, 'campo'), valor))
 }
 
 export async function bajaDeItem(_previo: Resultado, form: FormData): Promise<Resultado> {
@@ -78,5 +85,34 @@ export async function bajaDeItem(_previo: Resultado, form: FormData): Promise<Re
 export async function comentarItem(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const parte = texto(form, 'parte')
-  return responder(parte, comentarItemDeRiesgo(principal, parte, texto(form, 'item'), texto(form, 'comentario')))
+  return responder(parte, comentarItemDeRiesgo(principal, parte, texto(form, 'item'), texto(form, 'comentario'), texto(form, 'para_empresa') === 'si'))
+}
+
+// T-0064 — Quién de la empresa entra al portal. Sólo un Administrador invita y da de baja:
+// la regla la aplica `admin.ts` contra la base.
+
+const RECHAZO_DEL_PORTAL: Readonly<Record<string, string>> = {
+  ACTOR_NO_AUTORIZADO: 'Sólo un administrador puede dar acceso al portal.',
+  EMAIL_INVALIDO: 'Ese correo no es válido.',
+  YA_EXISTE: 'Ese correo ya es de alguien del equipo o de otra empresa.',
+  CLIENTE_INEXISTENTE: 'El portal es sólo para empresas.',
+  USUARIO_INEXISTENTE: 'Esa persona no tiene acceso a esta empresa.',
+}
+
+export async function invitarAlPortalDeEmpresa(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = texto(form, 'parte')
+  const motivo = await consultar(invitarAlPortal(principal, parte, texto(form, 'email').trim()))
+  if (motivo !== null) return { ok: false, error: RECHAZO_DEL_PORTAL[motivo] ?? 'No se pudo completar.' }
+  revalidatePath(`/parte/${parte}`)
+  return { ok: true }
+}
+
+export async function quitarDelPortalDeEmpresa(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = texto(form, 'parte')
+  const motivo = await consultar(quitarDelPortal(principal, parte, texto(form, 'usuario')))
+  if (motivo !== null) return { ok: false, error: RECHAZO_DEL_PORTAL[motivo] ?? 'No se pudo completar.' }
+  revalidatePath(`/parte/${parte}`)
+  return { ok: true }
 }

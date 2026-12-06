@@ -3,16 +3,20 @@
 // relevamientos, conclusiones del agente). Todo de la base de Broker OS, por `conDatos`:
 // como `broker_app`, a nombre de quien mira, con RLS decidiendo. Sólo el equipo lo ve.
 
-import type { Conclusion, CurrentFact, Location, PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, Survey } from '@del-campo/db'
+import type { Conclusion, CurrentFact, Location, PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, RiskVersion, Survey } from '@del-campo/db'
 import {
   RISK_LISTS,
+  RISK_LIST_COLUMNS,
   cleanRiskItemCode,
+  esFecha,
   checkRiskItemFields,
   commentRiskItem,
   createRiskItem,
+  getRiskItemFieldsForUpdate,
   listConclusions,
   listCurrentFacts,
   listLocations,
+  listRiskHistory,
   listRiskItems,
   listRiskPortfolio,
   listSurveys,
@@ -26,7 +30,7 @@ import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { PortfolioRiskItem, RiskItem, RiskItemFields, RiskList }
+export type { PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, RiskVersion }
 
 export const esListaDeRiesgos = (valor: unknown): valor is RiskList =>
   typeof valor === 'string' && (RISK_LISTS as readonly string[]).includes(valor)
@@ -106,6 +110,54 @@ export const editarItemCon = async (
   return r.kind === 'ok' ? 'guardado' : 'inexistente'
 }
 
+/**
+ * Cambia una sola columna de un ítem: lee lo que dice ahora, en la misma transacción, y guarda
+ * una versión nueva con ese valor. Un valor vacío borra la columna; si no cambia nada, no guarda.
+ */
+export const editarCampoCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  lista: RiskList,
+  campo: string,
+  valor: string,
+): Promise<ResultadoDeItem> => {
+  if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
+  if (!RISK_LIST_COLUMNS[lista].some((c) => c.key === campo)) return 'valor_invalido'
+  return conDatos(conexion, principal, async (tx) => {
+    const actual = await getRiskItemFieldsForUpdate(tx, partyId, itemId, lista)
+    if (actual === null) return 'inexistente'
+    // Se revisa sólo la columna que cambia: un valor viejo de otra (un plazo en texto) no la frena.
+    const revisado = checkRiskItemFields(lista, { [campo]: valor })
+    if (!revisado.ok) return revisado.reason === 'too_long' ? 'demasiado_largo' : 'valor_invalido'
+    const nuevo = revisado.fields[campo]
+    // Una fecha vieja escrita en texto («30 días») no se borra con el calendario vacío.
+    const columna = RISK_LIST_COLUMNS[lista].find((c) => c.key === campo)
+    if (nuevo === undefined && columna?.kind === 'fecha' && !esFecha(actual[campo] ?? '')) return 'guardado'
+    if ((nuevo ?? '') === (actual[campo] ?? '')) return 'guardado'
+    const { [campo]: _anterior, ...resto } = actual
+    const r = await updateRiskItem(tx, partyId, itemId, nuevo === undefined ? resto : { ...resto, [campo]: nuevo })
+    return r.kind === 'ok' ? 'guardado' : 'inexistente'
+  })
+}
+
+export const editarCampoDeRiesgo = async (
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  lista: RiskList,
+  campo: string,
+  valor: string,
+): Promise<ResultadoDeItem> => editarCampoCon(sql(), principal, partyId, itemId, lista, campo, valor)
+
+/** Las versiones de los riesgos de una empresa, para el gráfico de evolución del Resumen. */
+export const historialDeRiesgosCon = async (conexion: Conexion, principal: Principal, partyId: string): Promise<readonly RiskVersion[]> =>
+  esUuid(partyId) ? conDatos(conexion, principal, (tx) => listRiskHistory(tx, partyId)) : []
+
+export const historialDeRiesgos = async (principal: Principal, partyId: string): Promise<readonly RiskVersion[]> =>
+  historialDeRiesgosCon(sql(), principal, partyId)
+
 export const darDeBajaItemCon = async (
   conexion: Conexion,
   principal: Principal,
@@ -124,12 +176,13 @@ export const comentarItemCon = async (
   partyId: string,
   itemId: string,
   texto: string,
+  paraEmpresa = false,
 ): Promise<ResultadoDeItem> => {
   if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
   const body = texto.trim()
   if (body === '') return 'vacio'
   if (body.length > 4000) return 'demasiado_largo'
-  const r = await conDatos(conexion, principal, (tx) => commentRiskItem(tx, partyId, itemId, body))
+  const r = await conDatos(conexion, principal, (tx) => commentRiskItem(tx, partyId, itemId, body, null, paraEmpresa))
   return r.kind === 'ok' ? 'guardado' : 'inexistente'
 }
 
@@ -141,16 +194,13 @@ export const crearItemDeRiesgo = async (
   crudo: Readonly<Record<string, unknown>>,
 ): Promise<ResultadoDeItem> => crearItemCon(sql(), principal, partyId, lista, codigo, crudo)
 
-export const editarItemDeRiesgo = async (
-  principal: Principal,
-  partyId: string,
-  itemId: string,
-  lista: RiskList,
-  crudo: Readonly<Record<string, unknown>>,
-): Promise<ResultadoDeItem> => editarItemCon(sql(), principal, partyId, itemId, lista, crudo)
-
 export const darDeBajaItemDeRiesgo = async (principal: Principal, partyId: string, itemId: string, baja: boolean): Promise<ResultadoDeItem> =>
   darDeBajaItemCon(sql(), principal, partyId, itemId, baja)
 
-export const comentarItemDeRiesgo = async (principal: Principal, partyId: string, itemId: string, texto: string): Promise<ResultadoDeItem> =>
-  comentarItemCon(sql(), principal, partyId, itemId, texto)
+export const comentarItemDeRiesgo = async (
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  texto: string,
+  paraEmpresa = false,
+): Promise<ResultadoDeItem> => comentarItemCon(sql(), principal, partyId, itemId, texto, paraEmpresa)

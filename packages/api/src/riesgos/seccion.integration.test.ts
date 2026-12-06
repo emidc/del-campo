@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { AccesoDenegado } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
-import { carteraDeRiesgosCon, comentarItemCon, crearItemCon, darDeBajaItemCon, editarItemCon, riesgosDeEmpresaCon } from './seccion.ts'
+import { carteraDeRiesgosCon, comentarItemCon, crearItemCon, darDeBajaItemCon, editarCampoCon, editarItemCon, historialDeRiesgosCon, riesgosDeEmpresaCon } from './seccion.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -76,6 +76,45 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       assert.deepEqual(editado.comments.map((c) => c.body), ['Confirmado en la visita'])
       assert.deepEqual(vista.items.map((i) => i.list), ['RIESGO', 'TRANSFERENCIA', 'RETENCION'])
       assert.equal(vista.items.find((i) => i.code === 'RT1')?.fields.motivo, 'Deducible')
+    })
+  })
+
+  it('cada columna se edita sola y el historial guarda cada versión de los riesgos', async () => {
+    await descartable(async (tx) => {
+      const empresa = await sembrar(tx)
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R1', { riesgo: 'Incendio', probabilidad: '3', impacto: '5', vulnerabilidad: '4' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'ACCION', 'A1', { accion: 'Hidrantes' }), 'guardado')
+      const items = (await riesgosDeEmpresaCon(tx, quien, empresa)).items
+      const r1 = items.find((i) => i.code === 'R1')
+      const a1 = items.find((i) => i.code === 'A1')
+      assert.ok(r1 && a1)
+      // Una acción vieja con un plazo en texto: editar otra columna no la frena.
+      await tx`
+        insert into risk_item_version (item_id, fields, created_by_user_id)
+        select ${a1.id}, ${tx.json({ accion: 'Hidrantes', fecha_objetivo: '30 días' })}, id from app_user where email = 'sub-riesgos@sintetico.test'`
+
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'vulnerabilidad', '2'), 'guardado')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'vulnerabilidad', '2'), 'guardado')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'impacto', 'Alto'), 'valor_invalido')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'inventada', 'x'), 'valor_invalido')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'ACCION', 'accion', 'x'), 'inexistente')
+      assert.equal(await editarCampoCon(tx, quien, empresa, a1.id, 'ACCION', 'estado', 'en curso'), 'guardado')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'riesgo', ''), 'guardado')
+
+      const vista = (await riesgosDeEmpresaCon(tx, quien, empresa)).items
+      assert.deepEqual(vista.find((i) => i.code === 'R1')?.fields, { probabilidad: '3', impacto: '5', vulnerabilidad: '2' })
+      assert.deepEqual(vista.find((i) => i.code === 'A1')?.fields, { accion: 'Hidrantes', fecha_objetivo: '30 días', estado: 'En curso' })
+
+      // El historial trae la última versión de cada riesgo en el día, sólo con los tres factores.
+      const historial = await historialDeRiesgosCon(tx, quien, empresa)
+      assert.deepEqual(
+        historial.map((v) => [v.itemId, v.fields, v.retired]),
+        [[r1.id, { probabilidad: '3', impacto: '5', vulnerabilidad: '2' }, false]],
+      )
+
+      // Un ítem dado de baja no se edita: hay que reactivarlo primero.
+      assert.equal(await darDeBajaItemCon(tx, quien, empresa, r1.id, true), 'guardado')
+      assert.equal(await editarCampoCon(tx, quien, empresa, r1.id, 'RIESGO', 'impacto', '1'), 'inexistente')
     })
   })
 

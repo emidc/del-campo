@@ -1,5 +1,5 @@
 import type { GuardConfig, OwnProfile, Principal } from '@del-campo/api'
-import { AccesoDenegado, SESSION_COOKIE, admissionConfig, admitCookie, miPerfil, sessionConfig } from '@del-campo/api'
+import { AccesoDenegado, SESSION_COOKIE, admissionConfig, admitCookie, miPerfil, rolPropio, sessionConfig } from '@del-campo/api'
 import { cookies } from 'next/headers'
 import { cache } from 'react'
 import { redirect } from 'next/navigation'
@@ -23,11 +23,31 @@ export const guardConfig = (): GuardConfig => ({
  * `evaluateAdmission`— y esa equivalencia está probada en
  * `packages/api/src/session/guard-paginas.test.ts`.
  */
-export const requireAdmitted = async (): Promise<Principal> => {
+const sesionAdmitida = cache(async (): Promise<Principal> => {
   const jar = await cookies()
   const outcome = await admitCookie(jar.get(SESSION_COOKIE)?.value, guardConfig())
   if (!outcome.admitted) redirect(`/login?motivo=${outcome.reason}`)
   return outcome.principal
+})
+
+/** El rol de quien está en sesión, una consulta por pedido. */
+const rolDeSesion = cache(async () => consultar(rolPropio(await sesionAdmitida())))
+
+/**
+ * Guard de las páginas y acciones del equipo. Un usuario cliente va a su portal (T-0064):
+ * la base igual no le mostraría nada de esto, pero así no ve pantallas vacías.
+ */
+export const requireAdmitted = async (): Promise<Principal> => {
+  const principal = await sesionAdmitida()
+  if ((await rolDeSesion()) === 'CLIENTE') redirect('/portal')
+  return principal
+}
+
+/** Guard del portal de empresa: sólo usuarios cliente; el equipo vuelve a Broker OS. */
+export const requireCliente = async (): Promise<Principal> => {
+  const principal = await sesionAdmitida()
+  if ((await rolDeSesion()) !== 'CLIENTE') redirect('/inicio')
+  return principal
 }
 
 /**

@@ -47,7 +47,8 @@ export interface TitularDeToken {
 }
 
 /**
- * A quién pertenece un token vigente. Devuelve la misma identidad que deja el login con
+ * A quién pertenece un token vigente. Sólo del equipo: un usuario cliente del portal no
+ * usa el servidor MCP (T-0064). Devuelve la misma identidad que deja el login con
  * Google, así las consultas pasan por `conDatos` igual que en la app: una baja corta el
  * acceso del agente en el pedido siguiente.
  */
@@ -59,6 +60,7 @@ export const resolverTokenMcp = async (conexion: Conexion, token: string): Promi
     join app_user u on u.id = t.user_id
     join user_credential c on c.user_id = u.id and c.provider = 'google'
     where t.token_hash = ${hashDeToken(token)} and t.revoked_at is null and u.status = 'ACTIVE'
+      and u.role in ('ADMINISTRADOR', 'OPERADOR')
   `
   if (fila === undefined) return null
   await conexion`update mcp_token set last_used_at = now() where id = ${fila.id}`
@@ -72,7 +74,7 @@ export const resolverUsuarioMcp = async (conexion: Conexion, usuarioId: string):
     select u.id as "usuarioId", c.subject as sub, u.email
     from app_user u
     join user_credential c on c.user_id = u.id and c.provider = 'google'
-    where u.id = ${usuarioId} and u.status = 'ACTIVE'
+    where u.id = ${usuarioId} and u.status = 'ACTIVE' and u.role in ('ADMINISTRADOR', 'OPERADOR')
   `
   if (fila === undefined) return null
   return { usuarioId: fila.usuarioId, principal: { sub: fila.sub, email: fila.email, displayName: null } }

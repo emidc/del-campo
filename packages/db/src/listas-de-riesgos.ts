@@ -245,6 +245,10 @@ export interface RiskItemComment {
   readonly authorName: string | null
   readonly agent: string | null
   readonly createdAt: string
+  /** Se ve en el portal de la empresa (T-0064). */
+  readonly forClient: boolean
+  /** Lo escribió un usuario de la empresa desde el portal. */
+  readonly fromClient: boolean
 }
 
 export interface RiskItem {
@@ -293,7 +297,9 @@ export const listRiskItems = async (
            coalesce((
              select json_agg(json_build_object(
                       'id', m.id, 'body', m.body, 'authorName', authz.nombre_integrante(m.created_by_user_id),
-                      'agent', m.agent, 'createdAt', m.created_at) order by m.created_at, m.id)
+                      'agent', m.agent, 'createdAt', m.created_at, 'forClient', m.for_client,
+                      'fromClient', m.from_client)
+                    order by m.created_at, m.id)
              from risk_item_comment m where m.item_id = c.id
            ), '[]'::json) as comments
     from risk_item_current c
@@ -323,6 +329,8 @@ export interface PortfolioRiskItem {
   /** Siempre false: la cartera trae sólo los vigentes. Está para reusar las reglas de la ficha. */
   readonly retired: boolean
   readonly updatedAt: string
+  /** El último comentario de la conversación con la empresa es de la empresa: espera respuesta. */
+  readonly pendingClientComment: boolean
 }
 
 /**
@@ -332,12 +340,60 @@ export interface PortfolioRiskItem {
 export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly PortfolioRiskItem[]> => {
   const filas = await sql<Omit<PortfolioRiskItem, 'score'>[]>`
     select c.id, c.party_id as "partyId", p.display_name_cache as "partyName", c.list, c.code, c.fields, c.retired,
-           to_json(c.updated_at) #>> '{}' as "updatedAt"
+           to_json(c.updated_at) #>> '{}' as "updatedAt",
+           coalesce((
+             select m.from_client from risk_item_comment m
+             where m.item_id = c.id and m.for_client order by m.created_at desc, m.id desc limit 1
+           ), false) as "pendingClientComment"
     from risk_item_current c
     join party p on p.id = c.party_id
     where not c.retired and c.list in ('RIESGO', 'ACCION', 'TRANSFERENCIA')
+      -- La cartera es del equipo: una empresa del portal ve sólo su panel.
+      and authz.es_admin()
   `
   return filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
+}
+
+/** Una versión de un riesgo: lo que decía desde ese momento. Para la evolución de la exposición. */
+export interface RiskVersion {
+  readonly itemId: string
+  readonly fields: RiskItemFields
+  readonly retired: boolean
+  readonly createdAt: string
+}
+
+/**
+ * Las versiones de los riesgos (lista Riesgos) de una empresa, de la más vieja a la más nueva:
+ * la última de cada riesgo en cada día de Argentina, y de los campos sólo los tres factores.
+ */
+export const listRiskHistory = async (sql: QueryExecutor, partyId: string): Promise<readonly RiskVersion[]> =>
+  sql<RiskVersion[]>`
+    select "itemId", fields, retired, "createdAt" from (
+      select distinct on (v.item_id, (v.created_at at time zone 'America/Argentina/Buenos_Aires')::date)
+             v.item_id as "itemId",
+             jsonb_strip_nulls(jsonb_build_object(
+               'probabilidad', v.fields->'probabilidad', 'impacto', v.fields->'impacto', 'vulnerabilidad', v.fields->'vulnerabilidad'
+             )) as fields,
+             v.retired, v.created_at, to_json(v.created_at) #>> '{}' as "createdAt", v.id
+      from risk_item_version v
+      join risk_item i on i.id = v.item_id
+      where i.party_id = ${partyId} and i.list = 'RIESGO'
+      order by v.item_id, (v.created_at at time zone 'America/Argentina/Buenos_Aires')::date, v.created_at desc, v.id desc
+    ) ultimas
+    order by created_at, id
+  `
+
+/**
+ * Lo que dice ahora un ítem vigente de la lista, o null si no existe o está dado de baja. Toma
+ * un candado del ítem hasta el fin de la transacción: dos ediciones seguidas no se pisan.
+ */
+export const getRiskItemFieldsForUpdate = async (sql: QueryExecutor, partyId: string, itemId: string, list: RiskList): Promise<RiskItemFields | null> => {
+  await sql`select pg_advisory_xact_lock(hashtext(${itemId}))`
+  const [fila] = await sql<{ fields: RiskItemFields }[]>`
+    select c.fields from risk_item_current c
+    where c.id = ${itemId} and c.party_id = ${partyId} and c.list = ${list} and not c.retired
+  `
+  return fila?.fields ?? null
 }
 
 export interface NewRiskItem {
@@ -410,11 +466,14 @@ export const commentRiskItem = async (
   itemId: string,
   body: string,
   agent: string | null = null,
+  forClient = false,
+  /** Lo escribe un usuario de la empresa desde el portal: va siempre para la empresa. */
+  fromClient = false,
 ): Promise<RiskItemWrite> => {
   if (!(await existe(sql, partyId, itemId))) return { kind: 'not_found' }
   const [fila] = await sql<{ id: string }[]>`
-    insert into risk_item_comment (item_id, body, created_by_user_id, agent)
-    values (${itemId}, ${body}, authz.usuario(), ${agent})
+    insert into risk_item_comment (item_id, body, created_by_user_id, agent, for_client, from_client)
+    values (${itemId}, ${body}, authz.usuario(), ${agent}, ${forClient || fromClient}, ${fromClient})
     returning id
   `
   if (fila === undefined) throw new Error('la inserción no devolvió fila')

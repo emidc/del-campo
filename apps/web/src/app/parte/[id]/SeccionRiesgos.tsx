@@ -1,18 +1,24 @@
-import type { Principal, RiskItem, RiskList, RiskListColumn, RiesgosDeEmpresa } from '@del-campo/api'
-import { RISK_LIST_COLUMNS, RISK_LIST_PREFIX, listasDeRiesgos } from '@del-campo/api'
+import type { Principal, RiskItem, RiskList, RiskListColumn, RiskVersion, RiesgosDeEmpresa } from '@del-campo/api'
+import { MAX_FIELD_LENGTH, RISK_LIST_COLUMNS, RISK_LIST_PREFIX, accesosDeEmpresa, historialDeRiesgos, listasDeRiesgos } from '@del-campo/api'
 import Link from 'next/link'
 
+import type { Opcion } from '@/app/_componentes/Edicion'
+import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCruz } from '@/app/_componentes/Iconos'
 import { CerrarConEscape } from '@/app/tareas/CerrarConEscape'
 
 import { fecha, instante } from '@/lib/formato'
 import { consultar } from '@/lib/sesion'
 
+import { InvitarAlPortal, QuitarDelPortal } from './AccesoAlPortal'
 import { CalculadoraDePerdida } from './CalculadoraDePerdida'
-import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
+import { evolucionDeExposicion } from './evolucion'
+import { GraficoDeExposicion } from './GraficoDeExposicion'
+import { editarCampoDeItem } from './acciones-riesgos'
+import { BajaDeItem, ComentarItem, NuevoItem } from './ItemDeRiesgo'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
 import type { Alerta, FiltrosDeRiesgos, Pestana, Subseccion, TipoDeAlerta } from './riesgos'
-import { BANDAS_CON_SIN_VALORAR, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
+import { BANDAS_CON_SIN_VALORAR, LISTAS_DEL_PORTAL, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -32,6 +38,26 @@ const hoyEnArgentina = (): string => new Date().toLocaleDateString('sv-SE', { ti
 
 const valorDe = (columna: RiskListColumn, valor: string | undefined): string =>
   columna.kind === 'fecha' ? fecha(valor) : (valor ?? '—')
+
+/** Cómo se edita cada tipo de columna en el panel; las de texto, en una línea o en varias. */
+const TIPO_DE_EDICION: Readonly<Record<NonNullable<RiskListColumn['kind']>, 'date' | 'select' | 'casillas'>> = {
+  fecha: 'date',
+  nivel: 'select',
+  opcion: 'select',
+  etiquetas: 'casillas',
+}
+
+/** Las opciones de una columna con opciones; un valor viejo que no es opción se ofrece igual, marcado. */
+const opcionesDe = (columna: RiskListColumn, actual: string): readonly Opcion[] => {
+  if (columna.kind === 'etiquetas') return (columna.options ?? []).map((o) => ({ valor: o, etiqueta: o }))
+  if (columna.kind !== 'nivel' && columna.kind !== 'opcion') return []
+  const opciones = columna.kind === 'nivel' ? ['1', '2', '3', '4', '5'] : (columna.options ?? [])
+  return [
+    { valor: '', etiqueta: '—' },
+    ...(actual !== '' && !opciones.includes(actual) ? [{ valor: actual, etiqueta: `${actual} (valor anterior)` }] : []),
+    ...opciones.map((o) => ({ valor: o, etiqueta: o })),
+  ]
+}
 
 /**
  * La sección Riesgos de una empresa (T-0061): las listas de la planilla de inspección y lo que
@@ -56,7 +82,11 @@ export async function SeccionRiesgos({
   /** Lo que se busca en «¿Estoy cubierto si…?». */
   readonly pregunta: string
 }) {
-  const datos = await consultar(listasDeRiesgos(principal, partyId))
+  const pestana = pestanaDe(sub)
+  const [datos, historial] = await Promise.all([
+    consultar(listasDeRiesgos(principal, partyId)),
+    pestana === 'resumen' ? consultar(historialDeRiesgos(principal, partyId)) : [],
+  ])
   const activos = (lista: RiskList) => datos.items.filter((i) => i.list === lista && !i.retired).length
   const titulos: Readonly<Record<Pestana, string>> = {
     resumen: 'Resumen',
@@ -67,7 +97,6 @@ export async function SeccionRiesgos({
   }
   const enlace = (s: Subseccion, item?: string) =>
     `/parte/${partyId}?seccion=riesgos&lista=${s}${item === undefined ? '' : `&item=${item}`}`
-  const pestana = pestanaDe(sub)
   const lista = (s: Subseccion, l: RiskList, titulo?: string) => (
     <section key={s} className="lista-de-riesgos">
       {titulo === undefined ? null : <h3>{titulo}</h3>}
@@ -91,7 +120,12 @@ export async function SeccionRiesgos({
           </Link>
         ))}
       </nav>
-      {pestana === 'resumen' ? <Resumen partyId={partyId} items={datos.items} enlace={enlace} /> : null}
+      {pestana === 'resumen' ? (
+        <>
+          <Resumen partyId={partyId} items={datos.items} historial={historial} enlace={enlace} />
+          <AccesoDeLaEmpresa principal={principal} partyId={partyId} />
+        </>
+      ) : null}
       {pestana === 'riesgos' ? lista('riesgos', 'RIESGO') : null}
       {pestana === 'plan' ? (
         <>
@@ -153,7 +187,7 @@ function TableroDeAcciones({
   const hoy = hoyEnArgentina()
   const elegido = items.find((i) => i.id === itemId) ?? null
   return (
-    <div className={elegido === null ? undefined : 'con-panel'}>
+    <div>
       {elegido === null ? null : <Detalle partyId={partyId} item={elegido} cerrar={enlace()} />}
       <div className="tablero tablero--acciones">
         {ESTADOS_DE_ACCION.map((e) => {
@@ -238,7 +272,7 @@ function Lista({
     ))
 
   return (
-    <div className={elegido === null ? undefined : 'con-panel'}>
+    <div>
       {elegido === null ? null : <Detalle partyId={partyId} item={elegido} cerrar={enlace()} />}
       <div className="encabezado-tarjeta">
         <p className="meta">Tocá el código para ver el ítem completo, editarlo o comentarlo.</p>
@@ -319,10 +353,6 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
         </Link>
       </header>
       <div className="panel-tarea__cuerpo">
-        <div className="fila panel-riesgo__acciones">
-          <EditarItem parte={partyId} lista={item.list} item={item.id} columnas={columnas} valores={item.fields} />
-          <BajaDeItem parte={partyId} item={item.id} dadoDeBaja={item.retired} />
-        </div>
         <dl className="kv kv--panel">
           {item.list === 'RIESGO' ? (
             <>
@@ -330,10 +360,9 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
               <dd>{item.score === null ? 'Falta algún factor' : <strong>{item.score}</strong>}</dd>
             </>
           ) : null}
-          {columnas.map((c) => (
-            <div key={c.key} style={{ display: 'contents' }}>
-              <dt>{c.label}</dt>
-              <dd className="texto-largo">
+          {columnas.map((c) => {
+            const muestra = (
+              <span className="texto-largo">
                 {c.key === 'enlace' && item.fields[c.key]?.startsWith('https://') === true ? (
                   <a href={item.fields[c.key]} target="_blank" rel="noreferrer">
                     Abrir
@@ -342,10 +371,36 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
                   valorDe(c, item.fields[c.key])
                 )}
                 {c.key === 'estado' && item.statusSince !== null ? <span className="meta"> · desde el {fecha(item.statusSince)}</span> : null}
-              </dd>
-            </div>
-          ))}
+              </span>
+            )
+            if (item.retired)
+              return (
+                <div key={c.key} style={{ display: 'contents' }}>
+                  <dt>{c.label}</dt>
+                  <dd>{muestra}</dd>
+                </div>
+              )
+            const actual = item.fields[c.key] ?? ''
+            return (
+              <CampoEditable
+                // Con la clave del ítem, una edición abierta no pasa al ítem siguiente.
+                key={`${item.id}:${c.key}`}
+                etiqueta={c.label}
+                valor={c.kind === 'fecha' && !/^\d{4}-\d{2}-\d{2}$/.test(actual) ? '' : actual}
+                tipo={c.kind === undefined ? (c.long === true ? 'texto-largo' : 'text') : TIPO_DE_EDICION[c.kind]}
+                opciones={opcionesDe(c, actual)}
+                largo={MAX_FIELD_LENGTH}
+                accion={editarCampoDeItem}
+                ocultos={{ parte: partyId, item: item.id, lista: item.list, campo: c.key }}
+              >
+                {muestra}
+              </CampoEditable>
+            )
+          })}
         </dl>
+        <div className="fila panel-riesgo__acciones">
+          <BajaDeItem parte={partyId} item={item.id} dadoDeBaja={item.retired} />
+        </div>
         <p className="meta">
           Cargado por {item.createdByName ?? 'alguien del equipo'} el {cuando(item.createdAt)}
           {item.versions > 1 ? ` · Último cambio de ${item.updatedByName ?? 'alguien del equipo'} el ${cuando(item.updatedAt)}` : ''}
@@ -360,6 +415,8 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
               <li key={m.id}>
                 <p className="texto-largo">{m.body}</p>
                 <p className="meta">
+                  {m.fromClient ? <span className="etiqueta-portal etiqueta-portal--empresa">De la empresa</span> : null}
+                  {!m.fromClient && m.forClient ? <span className="etiqueta-portal">Para la empresa</span> : null}{' '}
                   {m.authorName ?? 'Alguien del equipo'}
                   {m.agent === null ? '' : ` (agente ${m.agent})`} · {cuando(m.createdAt)}
                 </p>
@@ -367,7 +424,7 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
             ))}
           </ul>
         )}
-        <ComentarItem parte={partyId} item={item.id} />
+        <ComentarItem parte={partyId} item={item.id} conPortal={!item.retired && LISTAS_DEL_PORTAL.has(item.list) && !(item.list === 'ACCION' && item.fields.vista_cliente === 'No')} />
       </div>
     </aside>
   )
@@ -505,10 +562,12 @@ function Conclusiones({ datos }: { readonly datos: RiesgosDeEmpresa }) {
 function Resumen({
   partyId,
   items,
+  historial,
   enlace,
 }: {
   readonly partyId: string
   readonly items: readonly RiskItem[]
+  readonly historial: readonly RiskVersion[]
   readonly enlace: (s: Subseccion, item?: string) => string
 }) {
   const hoy = hoyEnArgentina()
@@ -518,34 +577,65 @@ function Resumen({
   const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
   // Las vencidas ya están en «Para atender»: acá van las que están en curso y en fecha.
   const enCurso = acciones.filter((a) => a.fields.estado === 'En curso' && !estaVencida(a.fields, hoy)).slice(0, 5)
-  const aMirar = enCurso
   const avisos = alertas(items, hoy)
+  const evolucion = evolucionDeExposicion(historial, hoy)
+  const exposicion = riesgos.reduce((suma, i) => suma + (i.score ?? 0), 0)
+  const masNumerosa = Math.max(1, ...BANDAS_CON_SIN_VALORAR.map((b) => r.porBanda[b]))
   return (
-    <>
-      <Alertas avisos={avisos} enlace={enlace} />
+    <div className="resumen-riesgos">
       {riesgos.length === 0 ? (
         <p className="meta">
           Todavía no hay riesgos cargados para esta empresa. <Link href={enlace('riesgos')}>Cargar el primero</Link>
         </p>
       ) : null}
-      <div className="indicadores indicadores--bandas">
-        {BANDAS_CON_SIN_VALORAR.map((b) => (
-          <Link key={b} className={`indicador indicador--banda indicador--${b}`} href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })}>
-            <span className="indicador__valor">{r.porBanda[b]}</span>
-            <span className="indicador__titulo">{NOMBRE_DE_BANDA[b]}</span>
-          </Link>
-        ))}
+      <div className="resumen-riesgos__cabecera">
+        <section className="panel-resumen" aria-labelledby="titulo-exposicion">
+          <p className="antetitulo" id="titulo-exposicion">
+            Exposición a riesgos
+          </p>
+          <p className="exposicion">
+            <span className="exposicion__valor">{exposicion}</span>
+            <span className="exposicion__variacion">
+              {evolucion.puntos.length < 2 || evolucion.maximo === null
+                ? null
+                : evolucion.reduccion > 0
+                  ? `${String(evolucion.reduccion)} % menos que el máximo del ${fecha(evolucion.maximo.dia)}`
+                  : 'Todavía sin reducción desde la carga'}
+            </span>
+          </p>
+          <GraficoDeExposicion puntos={evolucion.puntos} />
+          <p className="meta">Suma de P × I × V de los riesgos vigentes. Baja cada vez que un riesgo se mitiga, se transfiere o se da de baja.</p>
+        </section>
+        <section className="panel-resumen" aria-labelledby="titulo-bandas">
+          <p className="antetitulo" id="titulo-bandas">
+            Riesgos por banda
+          </p>
+          <ul className="bandas-resumen">
+            {BANDAS_CON_SIN_VALORAR.map((b) => (
+              <li key={b}>
+                <Link href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })} className={r.porBanda[b] === 0 ? 'bandas-resumen__fila bandas-resumen__fila--vacia' : 'bandas-resumen__fila'}>
+                  <span className="bandas-resumen__nombre">{NOMBRE_DE_BANDA[b]}</span>
+                  <span className="bandas-resumen__barra" aria-hidden="true">
+                    <span className={`bandas-resumen__relleno bandas-resumen__relleno--${b}`} style={{ width: `${String((r.porBanda[b] / masNumerosa) * 100)}%` }} />
+                  </span>
+                  <span className="bandas-resumen__cuenta">{r.porBanda[b]}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="meta">
+            {r.catastroficos === 0 ? 'Ningún riesgo con impacto 5.' : (
+              <>
+                <IconoCatastrofico /> {cantidad(r.catastroficos, 'riesgo', 'riesgos')} con consecuencia catastrófica (impacto 5).
+              </>
+            )}{' '}
+            {r.sinTratamiento} sin decisión de tratamiento.
+          </p>
+        </section>
       </div>
-      <p className="meta">
-        {r.catastroficos === 0 ? 'Ningún riesgo con impacto 5.' : (
-          <>
-            <IconoCatastrofico /> {r.catastroficos} {r.catastroficos === 1 ? 'riesgo' : 'riesgos'} con consecuencia catastrófica (impacto 5).
-          </>
-        )}{' '}
-        {r.sinTratamiento} sin decisión de tratamiento.
-      </p>
+      <Alertas avisos={avisos} enlace={enlace} />
       <div className="grid-2 grid-2--par">
-        <section>
+        <section className="panel-resumen">
           <h3>Riesgos a atender primero</h3>
           {prioritarios.length === 0 ? (
             <p className="meta">No hay riesgos críticos ni altos.</p>
@@ -563,19 +653,22 @@ function Resumen({
             </ul>
           )}
         </section>
-        <section>
+        <section className="panel-resumen">
           <h3>Acciones</h3>
           <p>
-            <span className={r.acciones.vencidas > 0 ? 'pendiente' : undefined}>{cantidad(r.acciones.vencidas, 'vencida', 'vencidas')}</span> · {r.acciones.enCurso} en curso ·{' '}
-            {cantidad(r.acciones.pendientes, 'pendiente', 'pendientes')} · {r.acciones.porVerificar} por verificar · {cantidad(r.acciones.cerradas, 'cerrada', 'cerradas')}
+            {cantidad(r.acciones.vencidas, 'vencida', 'vencidas')} · {r.acciones.enCurso} en curso · {cantidad(r.acciones.pendientes, 'pendiente', 'pendientes')} ·{' '}
+            {r.acciones.porVerificar} por verificar · {cantidad(r.acciones.cerradas, 'cerrada', 'cerradas')}
           </p>
-          {aMirar.length === 0 ? null : (
+          {enCurso.length === 0 ? null : (
             <ul className="lista lista--riesgos">
-              {aMirar.map((a) => (
+              {enCurso.map((a) => (
                 <li key={a.id}>
-                  <Link href={enlace('acciones', a.id)} scroll={false}>{a.code}</Link> {corto(a.fields.accion, 120)}
+                  <Link href={enlace('acciones', a.id)} scroll={false}>
+                    {a.code}
+                  </Link>{' '}
+                  {corto(a.fields.accion, 120)}
                   <p className="meta">
-                    {estaVencida(a.fields, hoy) ? <span className="pendiente">Vencida el {fecha(a.fields.fecha_objetivo)}</span> : (a.fields.estado ?? 'Pendiente')}
+                    {a.fields.estado ?? 'Pendiente'}
                     {a.fields.a_cargo_de === undefined ? '' : ` · a cargo de ${a.fields.a_cargo_de}`}
                   </p>
                 </li>
@@ -584,11 +677,44 @@ function Resumen({
           )}
         </section>
       </div>
-    </>
+    </div>
+  )
+}
+
+const ESTADO_EN_EL_PORTAL = { INVITED: 'Invitada, todavía no entró', ACTIVE: 'Con acceso', INACTIVE: 'Sin acceso' } as const
+
+/** T-0064: quién de la empresa entra a su portal de riesgos. */
+async function AccesoDeLaEmpresa({ principal, partyId }: { readonly principal: Principal; readonly partyId: string }) {
+  const { administro, usuarios } = await consultar(accesosDeEmpresa(principal, partyId))
+  const vigentes = usuarios.filter((u) => u.status !== 'INACTIVE')
+  return (
+    <section className="acceso-portal" aria-labelledby="titulo-portal">
+      <h3 id="titulo-portal">Portal de la empresa</h3>
+      <p className="meta">
+        Quien tenga acceso ve, con su cuenta de Google, los riesgos, el plan y los seguros de esta empresa (no las listas
+        internas), y comenta cada ítem. Los comentarios del equipo le llegan sólo si se marcan «Para la empresa».
+      </p>
+      {vigentes.length === 0 ? (
+        <p className="meta">Nadie de la empresa tiene acceso todavía.</p>
+      ) : (
+        <ul className="lista">
+          {vigentes.map((u) => (
+            <li key={u.id} className="fila">
+              <span>
+                {u.name ?? u.email} {u.name === null ? null : <span className="meta">{u.email}</span>} · <span className="meta">{ESTADO_EN_EL_PORTAL[u.status]}</span>
+              </span>
+              {administro ? <QuitarDelPortal parte={partyId} usuario={u.id} email={u.email} /> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {administro ? <InvitarAlPortal parte={partyId} /> : <p className="meta">Para dar acceso a alguien de la empresa, pedíselo a un administrador.</p>}
+    </section>
   )
 }
 
 const NOMBRE_DE_ALERTA: Readonly<Record<TipoDeAlerta, string>> = {
+  consulta: 'Comentario de la empresa sin responder',
   vencida: 'Acción vencida',
   brecha: 'Brecha de cobertura comprobada',
   sin_decision: 'Riesgo crítico o alto sin decisión',
