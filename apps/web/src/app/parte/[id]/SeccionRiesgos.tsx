@@ -5,18 +5,30 @@ import Link from 'next/link'
 import { IconoCruz } from '@/app/_componentes/Iconos'
 import { CerrarConEscape } from '@/app/tareas/CerrarConEscape'
 
-import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, instante } from '@/lib/formato'
 import { consultar } from '@/lib/sesion'
 
 import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
 import type { FiltrosDeRiesgos, Pestana, Subseccion } from './riesgos'
-import { BANDAS, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, ESTADOS_DE_ACCION, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
+import { BANDAS, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
 /** Lo que muestra una celda: las fechas como 31/12/2026; un plazo viejo en texto, tal cual. */
+const cantidad = (n: number, uno: string, varios: string): string => `${String(n)} ${n === 1 ? uno : varios}`
+
+const corto = (texto: string | undefined, largo: number): string => {
+  const t = (texto ?? '').trim()
+  return t.length > largo ? `${t.slice(0, largo - 1)}…` : t
+}
+
+/** Los estados de una acción, en el orden de la columna: son las columnas del tablero del Plan. */
+const ESTADOS_DE_ACCION = RISK_LIST_COLUMNS.ACCION.find((c) => c.key === 'estado')?.options ?? []
+
+/** Hoy en Argentina (AAAA-MM-DD): después de las 21 h la fecha UTC ya es mañana. */
+const hoyEnArgentina = (): string => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' })
+
 const valorDe = (columna: RiskListColumn, valor: string | undefined): string =>
   columna.kind === 'fecha' ? fecha(valor) : (valor ?? '—')
 
@@ -124,7 +136,7 @@ function TableroDeAcciones({
   readonly itemId: string | null
   readonly enlace: (id?: string) => string
 }) {
-  const hoy = fechaDeHoy()
+  const hoy = hoyEnArgentina()
   const elegido = items.find((i) => i.id === itemId) ?? null
   return (
     <div className={elegido === null ? undefined : 'con-panel'}>
@@ -142,7 +154,7 @@ function TableroDeAcciones({
                   <Link className="tarjeta-tarea__titulo" href={a.id === itemId ? enlace() : enlace(a.id)} scroll={false}>
                     {a.code}
                   </Link>
-                  <p className="tarjeta-accion__texto">{(a.fields.accion ?? '').slice(0, 140)}</p>
+                  <p className="tarjeta-accion__texto">{corto(a.fields.accion, 140)}</p>
                   <p className="meta">
                     {estaVencida(a.fields, hoy) ? <span className="pendiente">Vencida · </span> : null}
                     {[a.fields.prioridad, a.fields.a_cargo_de, a.fields.fecha_objetivo === undefined ? undefined : fecha(a.fields.fecha_objetivo)]
@@ -187,9 +199,9 @@ function Lista({
     lista.map((i) => (
       <tr key={i.id} className={i.id === itemId ? 'fila--elegida' : undefined}>
         <td className="nombre">
-          {/* El detalle se abre arriba de la tabla: el ancla lo trae a la vista (si no, en una lista
+          {/* El detalle se abre en el panel lateral, sin mover la lista.
               larga parecía que el ítem no abría). */}
-          <Link href={i.id === itemId ? enlace() : `${enlace(i.id)}#item`} scroll={i.id !== itemId}>
+          <Link href={i.id === itemId ? enlace() : enlace(i.id)} scroll={false}>
             {i.code}
           </Link>
         </td>
@@ -199,8 +211,12 @@ function Lista({
         {conPuntaje ? <td>{i.score === null ? '—' : <strong>{i.score}</strong>}</td> : null}
         {conPuntaje ? (
           <td className="celda-banda">
-            <MarcaDeBanda b={banda(i.score)} />
-            {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null}
+            {i.retired ? null : (
+              <>
+                <MarcaDeBanda b={banda(i.score)} />
+                {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null}
+              </>
+            )}
           </td>
         ) : null}
         <td>{i.comments.length === 0 ? '' : String(i.comments.length)}</td>
@@ -481,17 +497,21 @@ function Resumen({
   readonly items: readonly RiskItem[]
   readonly enlace: (s: Subseccion, item?: string) => string
 }) {
-  const hoy = fechaDeHoy()
+  const hoy = hoyEnArgentina()
   const r = resumirRiesgos(items, hoy)
   const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
-  if (riesgos.length === 0) return <p className="meta">Todavía no hay riesgos cargados para esta empresa.</p>
   const prioritarios = riesgos.filter((i) => ['critico', 'alto'].includes(banda(i.score))).slice(0, 6)
   const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
   const vencidas = acciones.filter((a) => estaVencida(a.fields, hoy)).slice(0, 5)
-  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso').slice(0, 5 - vencidas.length)
+  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso' && !estaVencida(a.fields, hoy)).slice(0, 5 - vencidas.length)
   const aMirar = [...vencidas, ...enCurso]
   return (
     <>
+      {riesgos.length === 0 ? (
+        <p className="meta">
+          Todavía no hay riesgos cargados para esta empresa. <Link href={enlace('riesgos')}>Cargar el primero</Link>
+        </p>
+      ) : null}
       <div className="indicadores indicadores--bandas">
         {[...BANDAS.map((b) => b.clave), 'sin_valorar' as const].map((b) => (
           <Link key={b} className={`indicador indicador--banda indicador--${b}`} href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })}>
@@ -517,7 +537,7 @@ function Resumen({
             <ul className="lista lista--riesgos">
               {prioritarios.map((i) => (
                 <li key={i.id}>
-                  <Link href={`${direccionDeRiesgos(partyId, SIN_FILTROS, i.id)}#item`}>{i.code}</Link> {i.fields.riesgo ?? ''}
+                  <Link href={direccionDeRiesgos(partyId, SIN_FILTROS, i.id)}>{i.code}</Link> {i.fields.riesgo ?? ''}
                   <p className="meta">
                     <MarcaDeBanda b={banda(i.score)} />
                     {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null} · puntaje {i.score} · {i.fields.tratamiento ?? 'Sin decidir'}
@@ -530,14 +550,14 @@ function Resumen({
         <section>
           <h3>Acciones</h3>
           <p>
-            <span className={r.acciones.vencidas > 0 ? 'pendiente' : undefined}>{r.acciones.vencidas} vencidas</span> · {r.acciones.enCurso} en curso ·{' '}
-            {r.acciones.pendientes} pendientes · {r.acciones.porVerificar} por verificar · {r.acciones.cerradas} cerradas
+            <span className={r.acciones.vencidas > 0 ? 'pendiente' : undefined}>{cantidad(r.acciones.vencidas, 'vencida', 'vencidas')}</span> · {r.acciones.enCurso} en curso ·{' '}
+            {cantidad(r.acciones.pendientes, 'pendiente', 'pendientes')} · {r.acciones.porVerificar} por verificar · {cantidad(r.acciones.cerradas, 'cerrada', 'cerradas')}
           </p>
           {aMirar.length === 0 ? null : (
             <ul className="lista lista--riesgos">
               {aMirar.map((a) => (
                 <li key={a.id}>
-                  <Link href={`${enlace('acciones', a.id)}#item`}>{a.code}</Link> {(a.fields.accion ?? '').slice(0, 120)}
+                  <Link href={enlace('acciones', a.id)} scroll={false}>{a.code}</Link> {corto(a.fields.accion, 120)}
                   <p className="meta">
                     {estaVencida(a.fields, hoy) ? <span className="pendiente">Vencida el {fecha(a.fields.fecha_objetivo)}</span> : (a.fields.estado ?? 'Pendiente')}
                     {a.fields.a_cargo_de === undefined ? '' : ` · a cargo de ${a.fields.a_cargo_de}`}

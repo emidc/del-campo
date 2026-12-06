@@ -2839,3 +2839,10 @@ a.mapa-calor__celda:hover {
   font-size: 13.5px;
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 600px) {
+  .mapa-calor__celda {
+    min-height: 40px;
+    aspect-ratio: auto;
+  }
+}

@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Filtro } from '@/app/renovaciones/Filtro'
 
 import type { Banda, FiltrosDeRiesgos } from './riesgos'
-import { BANDAS, NOMBRE_DE_BANDA, SIN_TRATAMIENTO, TRAMOS_PV, banda, bandaDeCelda, celdaDe } from './riesgos'
+import { BANDAS, NOMBRE_DE_BANDA, SIN_TRATAMIENTO, TRAMOS_PV, banda, bandaDeCelda, bandaMasGrave, celdaDe } from './riesgos'
 
 /** La dirección de la lista Riesgos con estos filtros (y, si se pide, un ítem abierto). */
 export const direccionDeRiesgos = (partyId: string, f: FiltrosDeRiesgos, item?: string): string => {
@@ -37,34 +37,35 @@ export function MarcaDeBanda({ b }: { readonly b: Banda }) {
 }
 
 export function MapaDeCalor({ riesgos, f, partyId }: { readonly riesgos: readonly RiskItem[]; readonly f: FiltrosDeRiesgos; readonly partyId: string }) {
-  const cuenta = new Map<string, number>()
+  const porCelda = new Map<string, Banda[]>()
   for (const r of riesgos) {
     const c = celdaDe(r.fields)
-    if (c !== null) cuenta.set(c, (cuenta.get(c) ?? 0) + 1)
+    if (c !== null) porCelda.set(c, [...(porCelda.get(c) ?? []), banda(r.score)])
   }
   const impactos = [5, 4, 3, 2, 1]
   return (
     <div className="mapa-calor">
-      <div className="mapa-calor__eje-y">Impacto →</div>
-      <div className="mapa-calor__grilla" role="grid" aria-label="Mapa de calor de riesgos">
+      <div className="mapa-calor__eje-y">Impacto (5 = peor)</div>
+      <div className="mapa-calor__grilla" aria-label="Mapa de calor de riesgos">
         {impactos.map((i) => (
-          <div key={i} role="row" style={{ display: 'contents' }}>
+          <div key={i} style={{ display: 'contents' }}>
             <div className="mapa-calor__fila">
               {i === 5 ? <IconoCatastrofico /> : null}
               {i}
             </div>
             {TRAMOS_PV.map(([desde, hasta], t) => {
               const clave = `${String(i)}-${String(t)}`
-              const n = cuenta.get(clave) ?? 0
+              const bandas = porCelda.get(clave) ?? []
+              const n = bandas.length
+              const color = n === 0 ? bandaDeCelda(i, t) : bandaMasGrave(bandas)
               const elegida = f.celda === clave
-              const clase = `mapa-calor__celda banda--${bandaDeCelda(i, t)}${n === 0 ? ' mapa-calor__celda--vacia' : ''}${elegida ? ' mapa-calor__celda--elegida' : ''}`
-              const etiqueta = `Impacto ${String(i)}, probabilidad × vulnerabilidad de ${String(desde)} a ${String(hasta)}: ${String(n)} riesgos`
+              const clase = `mapa-calor__celda banda--${color}${n === 0 ? ' mapa-calor__celda--vacia' : ''}${elegida ? ' mapa-calor__celda--elegida' : ''}`
+              const etiqueta = `Impacto ${String(i)}, probabilidad × vulnerabilidad de ${String(desde)} a ${String(hasta)}: ${n === 0 ? 'sin riesgos' : `${String(n)} ${n === 1 ? 'riesgo' : 'riesgos'}, el más grave ${NOMBRE_DE_BANDA[color].toLowerCase()}`}`
               return n === 0 ? (
-                <span key={t} role="gridcell" className={clase} aria-label={etiqueta} />
+                <span key={t} className={clase} aria-label={etiqueta} />
               ) : (
                 <Link
                   key={t}
-                  role="gridcell"
                   className={clase}
                   aria-label={etiqueta}
                   aria-current={elegida ? 'true' : undefined}
@@ -112,11 +113,14 @@ export function FiltrosDeLaLista({
   readonly mostrados: number
 }) {
   const bandas: Banda[] = [...BANDAS.map((b) => b.clave), 'sin_valorar']
-  const opcionesTratamiento = [...tratamientos, SIN_TRATAMIENTO]
+  // Las opciones de la columna más los valores viejos que haya en los datos; «Sin cargar» sólo si
+  // hay riesgos sin tratamiento, así las cantidades suman el total.
+  const enDatos = riesgos.map((r) => r.fields.tratamiento ?? SIN_TRATAMIENTO)
+  const opcionesTratamiento = [...new Set([...tratamientos, ...enDatos.filter((t) => t !== SIN_TRATAMIENTO)]), ...(enDatos.includes(SIN_TRATAMIENTO) ? [SIN_TRATAMIENTO] : [])]
   const hayFiltros = f.banda !== null || f.tratamiento !== null || f.celda !== null || f.buscar !== ''
   return (
-    <div className="filtros filtros--riesgos">
-      <form method="get" action={`/parte/${partyId}`} className="filtros__buscar" role="search">
+    <div className="filtros filtros--riesgos" id="lista-riesgos">
+      <form method="get" action={`/parte/${partyId}#lista-riesgos`} className="filtros__buscar" role="search">
         <input type="hidden" name="seccion" value="riesgos" />
         <input type="hidden" name="lista" value="riesgos" />
         {f.banda === null ? null : <input type="hidden" name="banda" value={f.banda} />}
@@ -147,8 +151,8 @@ export function FiltrosDeLaLista({
         }))}
       />
       {f.celda === null ? null : (
-        <Link className="chip chip--activo" href={direccionDeRiesgos(partyId, { ...f, celda: null })} scroll={false}>
-          Celda del mapa ✕
+        <Link className="chip chip--activo" href={direccionDeRiesgos(partyId, { ...f, celda: null })} scroll={false} aria-label="Quitar el filtro de la celda del mapa">
+          Impacto {f.celda.split('-')[0]} · P×V {TRAMOS_PV[Number(f.celda.split('-')[1])]?.join('–')} ✕
         </Link>
       )}
       {hayFiltros ? (
@@ -157,7 +161,7 @@ export function FiltrosDeLaLista({
         </Link>
       ) : null}
       <span className="meta filtros__cuenta">
-        {mostrados} de {riesgos.length}
+        {mostrados} de {riesgos.length} riesgos
       </span>
     </div>
   )
