@@ -313,10 +313,11 @@ export {
   commentRiskItem,
   createRiskItem,
   listRiskItems,
+  listRiskPortfolio,
   retireRiskItem,
   updateRiskItem,
 } from './listas-de-riesgos.ts'
-export type { NewRiskItem, RiskFieldsCheck, RiskItem, RiskItemComment, RiskItemFields, RiskItemWrite, RiskList, RiskListColumn } from './listas-de-riesgos.ts'
+export type { NewRiskItem, PortfolioRiskItem, RiskFieldsCheck, RiskItem, RiskItemComment, RiskItemFields, RiskItemWrite, RiskList, RiskListColumn } from './listas-de-riesgos.ts'
 
 // Automotores de un cliente y de sus pólizas (0035).
 export {

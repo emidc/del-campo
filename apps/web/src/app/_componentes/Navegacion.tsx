@@ -44,6 +44,7 @@ const ICONOS: Record<string, ReactNode> = {
       <path d="M6.5 9.5v5M17.5 9.5v5" />
     </>
   ),
+  riesgos: <path d="M12 3.5l7 2.8v5c0 4.3-2.9 7.6-7 9.2-4.1-1.6-7-4.9-7-9.2v-5z" />,
   comunicacion: <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4.5 3.5v-3.5a2 2 0 0 1-2-2z" />,
   equipo: (
     <>
@@ -67,6 +68,7 @@ const SECCIONES = [
   { id: 'tareas', texto: 'Tareas', href: '/tareas', rutas: ['/tareas'] },
   { id: 'renovaciones', texto: 'Renovaciones', href: '/renovaciones', rutas: ['/renovaciones'] },
   { id: 'pagos', texto: 'Pagos', href: '/pagos', rutas: ['/pagos'] },
+  { id: 'riesgos', texto: 'Riesgos', href: '/riesgos', rutas: ['/riesgos'] },
   { id: 'comunicacion', texto: 'Comunicación', href: '/comunicacion', rutas: ['/comunicacion'] },
   { id: 'equipo', texto: 'Equipo', href: '/usuarios', rutas: ['/usuarios'], separador: true },
   { id: 'conectar', texto: 'Conectar MCP', href: '/conectar', rutas: ['/conectar'] },

@@ -113,6 +113,9 @@ export const BANDAS = [
 ] as const
 export type Banda = (typeof BANDAS)[number]['clave'] | 'sin_valorar'
 
+/** Las bandas de la más grave a la menos, con «sin valorar» al final: el orden en que se muestran. */
+export const BANDAS_CON_SIN_VALORAR: readonly Banda[] = [...BANDAS.map((b) => b.clave), 'sin_valorar']
+
 export const NOMBRE_DE_BANDA: Readonly<Record<Banda, string>> = {
   critico: 'Crítico',
   alto: 'Alto',
@@ -214,6 +217,9 @@ export interface ResumenDeRiesgos {
     readonly cerradas: number
   }
 }
+
+/** Una acción que todavía pide trabajo: ni verificada ni descartada. */
+export const estaAbierta = (campos: Readonly<Record<string, string>>): boolean => !CERRADAS.has(campos.estado ?? '')
 
 /** Una acción abierta con fecha objetivo anterior a hoy (AAAA-MM-DD). */
 export const estaVencida = (campos: Readonly<Record<string, string>>, hoy: string): boolean => {

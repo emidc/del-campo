@@ -311,6 +311,35 @@ export const listRiskItems = async (
   )
 }
 
+/** Un ítem vigente de la cartera, con la empresa a la que pertenece (vista Riesgos del menú). */
+export interface PortfolioRiskItem {
+  readonly id: string
+  readonly partyId: string
+  readonly partyName: string | null
+  readonly list: RiskList
+  readonly code: string
+  readonly fields: RiskItemFields
+  readonly score: number | null
+  /** Siempre false: la cartera trae sólo los vigentes. Está para reusar las reglas de la ficha. */
+  readonly retired: boolean
+  readonly updatedAt: string
+}
+
+/**
+ * Los ítems vigentes de Riesgos, Acciones y Transferencia de todas las empresas que se pueden ver.
+ * Sin versiones ni comentarios: alcanza para contar y alertar; el detalle está en la ficha.
+ */
+export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly PortfolioRiskItem[]> => {
+  const filas = await sql<Omit<PortfolioRiskItem, 'score'>[]>`
+    select c.id, c.party_id as "partyId", p.display_name_cache as "partyName", c.list, c.code, c.fields, c.retired,
+           to_json(c.updated_at) #>> '{}' as "updatedAt"
+    from risk_item_current c
+    join party p on p.id = c.party_id
+    where not c.retired and c.list in ('RIESGO', 'ACCION', 'TRANSFERENCIA')
+  `
+  return filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
+}
+
 export interface NewRiskItem {
   readonly partyId: string
   readonly list: RiskList
