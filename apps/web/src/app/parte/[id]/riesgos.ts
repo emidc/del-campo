@@ -85,3 +85,85 @@ export const atributo = (clave: string): string => {
   const texto = clave.replaceAll('_', ' ')
   return texto.charAt(0).toUpperCase() + texto.slice(1)
 }
+
+// ── Bandas, mapa de calor y filtros de la lista Riesgos ─────────────────────────────────────
+
+/** Bandas del puntaje P × V × I (de 1 a 125), aprobadas por Emiliano y Manuel el 06/12/2026. */
+export const BANDAS = [
+  { clave: 'critico', nombre: 'Crítico', desde: 45, rango: '45 o más' },
+  { clave: 'alto', nombre: 'Alto', desde: 30, rango: '30 a 44' },
+  { clave: 'medio', nombre: 'Medio', desde: 15, rango: '15 a 29' },
+  { clave: 'bajo', nombre: 'Bajo', desde: 1, rango: 'menos de 15' },
+] as const
+export type Banda = (typeof BANDAS)[number]['clave'] | 'sin_valorar'
+
+export const NOMBRE_DE_BANDA: Readonly<Record<Banda, string>> = {
+  critico: 'Crítico',
+  alto: 'Alto',
+  medio: 'Medio',
+  bajo: 'Bajo',
+  sin_valorar: 'Sin valorar',
+}
+
+export const esBanda = (valor: string | undefined): valor is Banda => valor !== undefined && valor in NOMBRE_DE_BANDA
+
+export const banda = (puntaje: number | null): Banda =>
+  puntaje === null ? 'sin_valorar' : (BANDAS.find((b) => puntaje >= b.desde)?.clave ?? 'bajo')
+
+/** Columnas del mapa de calor: tramos de probabilidad × vulnerabilidad (de 1 a 25). */
+export const TRAMOS_PV = [
+  [1, 4],
+  [5, 8],
+  [9, 12],
+  [13, 16],
+  [17, 25],
+] as const
+
+const nivel = (valor: string | undefined): number | null => (valor !== undefined && /^[1-5]$/.test(valor) ? Number(valor) : null)
+
+/** La celda del mapa de un riesgo, como «impacto-tramo» (p. ej. «5-2»); `null` si le falta algún factor. */
+export const celdaDe = (campos: Readonly<Record<string, string>>): string | null => {
+  const p = nivel(campos.probabilidad)
+  const v = nivel(campos.vulnerabilidad)
+  const i = nivel(campos.impacto)
+  if (p === null || v === null || i === null) return null
+  const tramo = TRAMOS_PV.findIndex(([, hasta]) => p * v <= hasta)
+  return `${String(i)}-${String(tramo)}`
+}
+
+/** El color de una celda: la banda del puntaje en el medio del tramo. */
+export const bandaDeCelda = (impacto: number, tramo: number): Banda => {
+  const [desde, hasta] = TRAMOS_PV[tramo] ?? [1, 1]
+  return banda(Math.round(((desde + hasta) / 2) * impacto))
+}
+
+/** Impacto 5: consecuencia catastrófica, se marca aparte de la banda. */
+export const esCatastrofico = (campos: Readonly<Record<string, string>>): boolean => campos.impacto === '5'
+
+export const SIN_TRATAMIENTO = 'Sin cargar'
+
+export interface FiltrosDeRiesgos {
+  readonly banda: Banda | null
+  readonly tratamiento: string | null
+  readonly celda: string | null
+  readonly buscar: string
+}
+
+export const SIN_FILTROS: FiltrosDeRiesgos = { banda: null, tratamiento: null, celda: null, buscar: '' }
+
+const plano = (texto: string): string => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+
+/** Los riesgos que pasan los filtros. La búsqueda mira sólo el nombre del riesgo. */
+export const filtrarRiesgos = <T extends { readonly fields: Readonly<Record<string, string>>; readonly score: number | null }>(
+  riesgos: readonly T[],
+  f: FiltrosDeRiesgos,
+): T[] => {
+  const buscado = plano(f.buscar.trim())
+  return riesgos.filter(
+    (r) =>
+      (f.banda === null || banda(r.score) === f.banda) &&
+      (f.tratamiento === null || (r.fields.tratamiento ?? SIN_TRATAMIENTO) === f.tratamiento) &&
+      (f.celda === null || celdaDe(r.fields) === f.celda) &&
+      (buscado === '' || plano(r.fields.riesgo ?? '').includes(buscado)),
+  )
+}
