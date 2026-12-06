@@ -3,16 +3,19 @@
 // relevamientos, conclusiones del agente). Todo de la base de Broker OS, por `conDatos`:
 // como `broker_app`, a nombre de quien mira, con RLS decidiendo. Sólo el equipo lo ve.
 
-import type { Conclusion, CurrentFact, Location, PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, Survey } from '@del-campo/db'
+import type { Conclusion, CurrentFact, Location, PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, RiskVersion, Survey } from '@del-campo/db'
 import {
   RISK_LISTS,
+  RISK_LIST_COLUMNS,
   cleanRiskItemCode,
   checkRiskItemFields,
   commentRiskItem,
   createRiskItem,
+  getRiskItemFields,
   listConclusions,
   listCurrentFacts,
   listLocations,
+  listRiskHistory,
   listRiskItems,
   listRiskPortfolio,
   listSurveys,
@@ -26,7 +29,7 @@ import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { PortfolioRiskItem, RiskItem, RiskItemFields, RiskList }
+export type { PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, RiskVersion }
 
 export const esListaDeRiesgos = (valor: unknown): valor is RiskList =>
   typeof valor === 'string' && (RISK_LISTS as readonly string[]).includes(valor)
@@ -105,6 +108,51 @@ export const editarItemCon = async (
   const r = await conDatos(conexion, principal, (tx) => updateRiskItem(tx, partyId, itemId, fields))
   return r.kind === 'ok' ? 'guardado' : 'inexistente'
 }
+
+/**
+ * Cambia una sola columna de un ítem: lee lo que dice ahora, en la misma transacción, y guarda
+ * una versión nueva con ese valor. Un valor vacío borra la columna; si no cambia nada, no guarda.
+ */
+export const editarCampoCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  lista: RiskList,
+  campo: string,
+  valor: string,
+): Promise<ResultadoDeItem> => {
+  if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
+  if (!RISK_LIST_COLUMNS[lista].some((c) => c.key === campo)) return 'valor_invalido'
+  return conDatos(conexion, principal, async (tx) => {
+    const actual = await getRiskItemFields(tx, partyId, itemId, lista)
+    if (actual === null) return 'inexistente'
+    // Se revisa sólo la columna que cambia: un valor viejo de otra (un plazo en texto) no la frena.
+    const revisado = checkRiskItemFields(lista, { [campo]: valor })
+    if (!revisado.ok) return revisado.reason === 'too_long' ? 'demasiado_largo' : 'valor_invalido'
+    const nuevo = revisado.fields[campo]
+    if ((nuevo ?? '') === (actual[campo] ?? '')) return 'guardado'
+    const { [campo]: _anterior, ...resto } = actual
+    const r = await updateRiskItem(tx, partyId, itemId, nuevo === undefined ? resto : { ...resto, [campo]: nuevo })
+    return r.kind === 'ok' ? 'guardado' : 'inexistente'
+  })
+}
+
+export const editarCampoDeRiesgo = async (
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  lista: RiskList,
+  campo: string,
+  valor: string,
+): Promise<ResultadoDeItem> => editarCampoCon(sql(), principal, partyId, itemId, lista, campo, valor)
+
+/** Las versiones de los riesgos de una empresa, para el gráfico de evolución del Resumen. */
+export const historialDeRiesgosCon = async (conexion: Conexion, principal: Principal, partyId: string): Promise<readonly RiskVersion[]> =>
+  esUuid(partyId) ? conDatos(conexion, principal, (tx) => listRiskHistory(tx, partyId)) : []
+
+export const historialDeRiesgos = async (principal: Principal, partyId: string): Promise<readonly RiskVersion[]> =>
+  historialDeRiesgosCon(sql(), principal, partyId)
 
 export const darDeBajaItemCon = async (
   conexion: Conexion,

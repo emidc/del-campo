@@ -76,9 +76,10 @@ export function CampoEditable({
 }: {
   readonly etiqueta: string
   readonly valor: string
-  readonly tipo?: 'text' | 'date' | 'importe' | 'select' | 'url'
+  /** `texto-largo`: varias líneas (Ctrl+Enter guarda). `casillas`: varias opciones, cada una como `valor`. */
+  readonly tipo?: 'text' | 'date' | 'importe' | 'select' | 'url' | 'texto-largo' | 'casillas'
   readonly opciones?: readonly Opcion[]
-  /** Largo máximo del texto; por omisión 160 (500 en una URL). */
+  /** Largo máximo del texto; por omisión 160 (500 en una URL, 4000 en un texto largo). */
   readonly largo?: number
   readonly accion: Accion
   readonly ocultos: Ocultos
@@ -96,7 +97,35 @@ export function CampoEditable({
         {editando ? (
           <form action={enviar} className="edicion-en-fila">
             <CamposOcultos ocultos={ocultos} />
-            {tipo === 'select' ? (
+            {tipo === 'casillas' ? (
+              <fieldset className="edicion-en-fila__casillas" aria-label={etiqueta}>
+                {(opciones ?? []).map((o, n) => (
+                  <label key={o.valor}>
+                    <input
+                      type="checkbox"
+                      name="valor"
+                      value={o.valor}
+                      defaultChecked={valor.split(',').map((v) => v.trim()).includes(o.valor)}
+                      autoFocus={n === 0}
+                    />{' '}
+                    {o.etiqueta}
+                  </label>
+                ))}
+              </fieldset>
+            ) : tipo === 'texto-largo' ? (
+              <textarea
+                name="valor"
+                defaultValue={valor}
+                aria-label={etiqueta}
+                maxLength={largo ?? 4000}
+                rows={4}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') cerrar()
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit()
+                }}
+              />
+            ) : tipo === 'select' ? (
               <select name="valor" defaultValue={valor} aria-label={etiqueta} autoFocus>
                 {(opciones ?? []).map((o) => (
                   <option key={o.valor} value={o.valor}>

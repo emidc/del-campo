@@ -352,6 +352,32 @@ export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly Po
   return filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
 }
 
+/** Una versión de un riesgo: lo que decía desde ese momento. Para la evolución de la exposición. */
+export interface RiskVersion {
+  readonly itemId: string
+  readonly fields: RiskItemFields
+  readonly retired: boolean
+  readonly createdAt: string
+}
+
+/** Todas las versiones de los riesgos (lista Riesgos) de una empresa, de la más vieja a la más nueva. */
+export const listRiskHistory = async (sql: QueryExecutor, partyId: string): Promise<readonly RiskVersion[]> =>
+  sql<RiskVersion[]>`
+    select v.item_id as "itemId", v.fields, v.retired, to_json(v.created_at) #>> '{}' as "createdAt"
+    from risk_item_version v
+    join risk_item i on i.id = v.item_id
+    where i.party_id = ${partyId} and i.list = 'RIESGO'
+    order by v.created_at, v.id
+  `
+
+/** Lo que dice ahora un ítem vigente o dado de baja de la lista, o null si no existe. */
+export const getRiskItemFields = async (sql: QueryExecutor, partyId: string, itemId: string, list: RiskList): Promise<RiskItemFields | null> => {
+  const [fila] = await sql<{ fields: RiskItemFields }[]>`
+    select c.fields from risk_item_current c where c.id = ${itemId} and c.party_id = ${partyId} and c.list = ${list}
+  `
+  return fila?.fields ?? null
+}
+
 export interface NewRiskItem {
   readonly partyId: string
   readonly list: RiskList

@@ -11,7 +11,7 @@ import {
   comentarItemDeRiesgo,
   crearItemDeRiesgo,
   darDeBajaItemDeRiesgo,
-  editarItemDeRiesgo,
+  editarCampoDeRiesgo,
   esListaDeRiesgos,
   invitarAlPortal,
   quitarDelPortal,
@@ -63,12 +63,17 @@ export async function crearItem(_previo: Resultado, form: FormData): Promise<Res
   return responder(parte, crearItemDeRiesgo(principal, parte, lista, texto(form, 'codigo'), camposDe(form, lista)))
 }
 
-export async function editarItem(_previo: Resultado, form: FormData): Promise<Resultado> {
+/** Una sola columna, desde el panel del ítem. Las etiquetas llegan como varias casillas `valor`. */
+export async function editarCampoDeItem(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const parte = texto(form, 'parte')
   const lista = texto(form, 'lista')
   if (!esListaDeRiesgos(lista)) return SIN_LISTA
-  return responder(parte, editarItemDeRiesgo(principal, parte, texto(form, 'item'), lista, camposDe(form, lista)))
+  const valor = form
+    .getAll('valor')
+    .filter((v) => typeof v === 'string')
+    .join(', ')
+  return responder(parte, editarCampoDeRiesgo(principal, parte, texto(form, 'item'), lista, texto(form, 'campo'), valor))
 }
 
 export async function bajaDeItem(_previo: Resultado, form: FormData): Promise<Resultado> {
