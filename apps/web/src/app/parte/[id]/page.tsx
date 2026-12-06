@@ -487,7 +487,7 @@ export default async function PartePage({
         <section className="tarjeta">
           <h2>Riesgos</h2>
           <Suspense fallback={<p className="meta">Cargando riesgos…</p>}>
-            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} filtros={filtrosRiesgos} tablero={unico('vista') === 'tablero'} />
+            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} filtros={filtrosRiesgos} tablero={unico('vista') === 'tablero'} pregunta={(unico('cubierto') ?? '').slice(0, 200)} />
           </Suspense>
         </section>
       ) : null}
