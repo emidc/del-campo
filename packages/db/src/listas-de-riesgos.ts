@@ -348,6 +348,8 @@ export const listRiskPortfolio = async (sql: QueryExecutor): Promise<readonly Po
     from risk_item_current c
     join party p on p.id = c.party_id
     where not c.retired and c.list in ('RIESGO', 'ACCION', 'TRANSFERENCIA')
+      -- La cartera es del equipo: una empresa del portal ve sólo su panel.
+      and authz.es_admin()
   `
   return filas.map((f) => ({ ...f, score: f.list === 'RIESGO' ? riskScore(f.fields) : null }))
 }
