@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { AccesoDenegado } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
-import { comentarItemCon, crearItemCon, darDeBajaItemCon, editarItemCon, riesgosDeEmpresaCon } from './seccion.ts'
+import { carteraDeRiesgosCon, comentarItemCon, crearItemCon, darDeBajaItemCon, editarItemCon, riesgosDeEmpresaCon } from './seccion.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -79,12 +79,30 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
     })
   })
 
+  it('la cartera junta los riesgos, acciones y coberturas vigentes de cada empresa', async () => {
+    await descartable(async (tx) => {
+      const empresa = await sembrar(tx)
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R1', { riesgo: 'Incendio', probabilidad: '3', impacto: '5', vulnerabilidad: '4' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'ACCION', 'A1', { accion: 'Hidrantes', fecha_objetivo: '2026-01-10' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RETENCION', 'RT1', { motivo: 'deducible' }), 'guardado')
+      assert.equal(await crearItemCon(tx, quien, empresa, 'RIESGO', 'R2', { riesgo: 'Robo' }), 'guardado')
+      const r2 = (await riesgosDeEmpresaCon(tx, quien, empresa)).items.find((i) => i.code === 'R2')
+      assert.ok(r2)
+      assert.equal(await darDeBajaItemCon(tx, quien, empresa, r2.id, true), 'guardado')
+
+      const deLaEmpresa = (await carteraDeRiesgosCon(tx, quien)).filter((i) => i.partyId === empresa)
+      assert.deepEqual(deLaEmpresa.map((i) => [i.list, i.code, i.score]), [['ACCION', 'A1', null], ['RIESGO', 'R1', 60]])
+      assert.equal(deLaEmpresa[0]?.partyName, 'Bodega Sintética')
+    })
+  })
+
   it('quien no es del equipo no llega a las listas', async () => {
     await descartable(async (tx) => {
       const empresa = await sembrar(tx, 'REVISOR')
       try {
         const vista = await riesgosDeEmpresaCon(tx, quien, empresa)
         assert.deepEqual([vista.items, vista.ubicaciones, vista.condiciones, vista.relevamientos, vista.conclusiones].map((l) => l.length), [0, 0, 0, 0, 0])
+        assert.equal((await carteraDeRiesgosCon(tx, quien)).length, 0)
       } catch (error) {
         assert.ok(error instanceof AccesoDenegado, String(error))
       }

@@ -215,6 +215,9 @@ export interface ResumenDeRiesgos {
   }
 }
 
+/** Una acción que todavía pide trabajo: ni verificada ni descartada. */
+export const estaAbierta = (campos: Readonly<Record<string, string>>): boolean => !CERRADAS.has(campos.estado ?? '')
+
 /** Una acción abierta con fecha objetivo anterior a hoy (AAAA-MM-DD). */
 export const estaVencida = (campos: Readonly<Record<string, string>>, hoy: string): boolean => {
   const fecha = campos.fecha_objetivo ?? ''

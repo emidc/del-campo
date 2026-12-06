@@ -3024,3 +3024,23 @@ a.mapa-calor__celda:hover {
     min-width: 0;
   }
 }
+
+/* ── Riesgos de la cartera (menú) ──────────────────────────────────────────────────────── */
+
+.indicador--banda.indicador--activo {
+  border-color: var(--acento);
+  box-shadow: 0 0 0 1px var(--acento);
+}
+
+.cartera-riesgos {
+  margin-top: 28px;
+}
+
+.tabla-cartera .numero {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabla-cartera .icono-catastrofico {
+  vertical-align: -2px;
+}

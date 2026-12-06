@@ -3,7 +3,7 @@
 // relevamientos, conclusiones del agente). Todo de la base de Broker OS, por `conDatos`:
 // como `broker_app`, a nombre de quien mira, con RLS decidiendo. Sólo el equipo lo ve.
 
-import type { Conclusion, CurrentFact, Location, RiskItem, RiskItemFields, RiskList, Survey } from '@del-campo/db'
+import type { Conclusion, CurrentFact, Location, PortfolioRiskItem, RiskItem, RiskItemFields, RiskList, Survey } from '@del-campo/db'
 import {
   RISK_LISTS,
   cleanRiskItemCode,
@@ -14,6 +14,7 @@ import {
   listCurrentFacts,
   listLocations,
   listRiskItems,
+  listRiskPortfolio,
   listSurveys,
   retireRiskItem,
   updateRiskItem,
@@ -25,7 +26,7 @@ import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { RiskItem, RiskItemFields, RiskList }
+export type { PortfolioRiskItem, RiskItem, RiskItemFields, RiskList }
 
 export const esListaDeRiesgos = (valor: unknown): valor is RiskList =>
   typeof valor === 'string' && (RISK_LISTS as readonly string[]).includes(valor)
@@ -51,6 +52,13 @@ export const riesgosDeEmpresaCon = async (conexion: Conexion, principal: Princip
 
 export const listasDeRiesgos = async (principal: Principal, partyId: string): Promise<RiesgosDeEmpresa> =>
   riesgosDeEmpresaCon(sql(), principal, partyId)
+
+/** Riesgos, acciones y coberturas vigentes de toda la cartera, para la vista Riesgos del menú. */
+export const carteraDeRiesgosCon = async (conexion: Conexion, principal: Principal): Promise<readonly PortfolioRiskItem[]> =>
+  conDatos(conexion, principal, (tx) => listRiskPortfolio(tx))
+
+export const carteraDeRiesgos = async (principal: Principal): Promise<readonly PortfolioRiskItem[]> =>
+  carteraDeRiesgosCon(sql(), principal)
 
 export type ResultadoDeItem = 'guardado' | 'repetido' | 'codigo_invalido' | 'demasiado_largo' | 'valor_invalido' | 'inexistente' | 'vacio'
 
