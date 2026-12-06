@@ -388,12 +388,13 @@ export {
   comentarItemDeRiesgo,
   crearItemDeRiesgo,
   darDeBajaItemDeRiesgo,
-  editarItemDeRiesgo,
+  editarCampoDeRiesgo,
   esListaDeRiesgos,
+  historialDeRiesgos,
   listasDeRiesgos,
 } from './riesgos/seccion.ts'
-export type { PortfolioRiskItem, ResultadoDeItem, RiesgosDeEmpresa, RiskItem, RiskItemFields, RiskList } from './riesgos/seccion.ts'
-export { RISK_LISTS, RISK_LIST_COLUMNS, RISK_LIST_PREFIX } from '@del-campo/db'
+export type { PortfolioRiskItem, ResultadoDeItem, RiesgosDeEmpresa, RiskItem, RiskItemFields, RiskList, RiskVersion } from './riesgos/seccion.ts'
+export { MAX_FIELD_LENGTH, RISK_LISTS, RISK_LIST_COLUMNS, RISK_LIST_PREFIX } from '@del-campo/db'
 export type { Conclusion, CurrentFact, Finding, Location, RiskListColumn, Survey } from '@del-campo/db'
 
 // Cuotas de las pólizas en efectivo y pantalla Pagos.

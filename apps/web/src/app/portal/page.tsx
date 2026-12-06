@@ -109,7 +109,7 @@ function Panel({
   const abierto = items.find((i) => i.id === itemId)
   const actual = VISTAS.find((v) => v.vista === vista)
   return (
-    <div className={abierto === undefined ? undefined : 'con-panel'}>
+    <div>
       <p className="antetitulo">Panel de riesgos</p>
       <h1>{empresa}</h1>
       <p className="meta">
