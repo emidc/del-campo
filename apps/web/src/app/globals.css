@@ -2840,9 +2840,187 @@ a.mapa-calor__celda:hover {
   overflow-wrap: anywhere;
 }
 
+/* ── Riesgos: herramientas (alertas, calculadora, ¿Estoy cubierto si…?) ───────────────────── */
+
+.alertas {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--alerta-borde);
+  border-radius: var(--radio);
+  background: var(--alerta-fondo);
+}
+
+.alertas h3 {
+  margin: 0 0 6px;
+}
+
+.alertas__lista {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alerta__tipo {
+  display: inline-block;
+  min-width: 15rem;
+  margin-right: 8px;
+  color: var(--alerta);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alerta--vencida .alerta__tipo,
+.alerta--brecha .alerta__tipo {
+  color: #b3261e;
+}
+
+.aviso-ok {
+  margin: 0 0 16px;
+  color: var(--tinta-suave);
+}
+
+.herramientas-polizas {
+  margin: 0 0 22px;
+}
+
+.tarjeta-herramienta {
+  padding: 14px 16px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--panel-2);
+}
+
+.tarjeta-herramienta h3 {
+  margin-top: 0;
+}
+
+.cubierto__form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cubierto__form input[type='search'] {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--panel);
+  font: inherit;
+  font-size: 14px;
+}
+
+.calculadora__campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 8px;
+  font-size: 13px;
+  color: var(--tinta-suave);
+}
+
+.calculadora__campos label {
+  display: grid;
+  gap: 3px;
+}
+
+.calculadora__campos input[type='number'] {
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  background: var(--panel);
+  color: var(--tinta);
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.calculadora__campos .calculadora__casilla {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+
+.calculadora__barra {
+  display: flex;
+  height: 30px;
+  margin: 14px 0 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--borde);
+}
+
+.calculadora__tramo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.calculadora__resultado {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.calculadora__resultado dt {
+  font-size: 12.5px;
+  color: var(--tinta-suave);
+}
+
+.calculadora__resultado dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--marca-profunda);
+  font-variant-numeric: tabular-nums;
+}
+
+.calculadora__retenido dd {
+  color: #b3261e;
+
 @media (max-width: 600px) {
   .mapa-calor__celda {
     min-height: 40px;
     aspect-ratio: auto;
+  }
+}
+
+.calculadora__monto {
+  font-size: 12px;
+  color: var(--tinta-suave);
+  font-variant-numeric: tabular-nums;
+}
+
+.alertas__mas summary {
+  margin-top: 6px;
+  color: var(--acento);
+  cursor: pointer;
+}
+
+.estado-cobertura {
+  font-weight: 600;
+}
+
+.estado-cobertura--si { color: #276b45; }
+.estado-cobertura--parcial { color: #a35407; }
+.estado-cobertura--no { color: #b3261e; }
+
+.herramientas-polizas {
+  margin-top: 22px;
+}
+
+@media (max-width: 700px) {
+  .alerta__tipo {
+    display: block;
+    min-width: 0;
   }
 }

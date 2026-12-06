@@ -173,7 +173,7 @@ export interface FiltrosDeRiesgos {
 
 export const SIN_FILTROS: FiltrosDeRiesgos = { banda: null, tratamiento: null, celda: null, buscar: '' }
 
-const plano = (texto: string): string => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const plano = (texto: string): string => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** Los riesgos que pasan los filtros. La búsqueda mira sólo el nombre del riesgo. */
 export const filtrarRiesgos = <T extends { readonly fields: Readonly<Record<string, string>>; readonly score: number | null }>(
@@ -239,4 +239,145 @@ export const resumirRiesgos = (items: readonly ItemResumible[], hoy: string): Re
       cerradas: acciones.filter((a) => CERRADAS.has(a.fields.estado ?? '')).length,
     },
   }
+}
+
+// Herramientas de la sección: calculadora de pérdida retenida, alertas del resumen y la
+// búsqueda «¿Estoy cubierto si…?» sobre las coberturas cargadas.
+
+// ── Calculadora de pérdida retenida ──────────────────────────────────────────────────────────
+
+export interface Escenario {
+  /** Pérdida estimada del siniestro, en la moneda de la póliza. */
+  readonly perdida: number
+  /** Valor real de los bienes (para la prorrata). */
+  readonly valor: number
+  readonly sumaAsegurada: number
+  /** Límite o sublímite que aplica; 0 = el de la suma asegurada. */
+  readonly sublimite: number
+  /** Deducible en % del siniestro, con su mínimo. */
+  readonly deduciblePct: number
+  readonly deducibleMinimo: number
+  /** Si la cobertura es a prorrata (si no, a primer riesgo absoluto). */
+  readonly prorrata: boolean
+}
+
+export interface Reparto {
+  readonly indemnizacion: number
+  readonly deducible: number
+  readonly sobreLimite: number
+  readonly infraseguro: number
+  readonly retenido: number
+}
+
+const positivo = (n: number): number => (Number.isFinite(n) && n > 0 ? n : 0)
+
+/**
+ * Cómo se reparte una pérdida entre la aseguradora y la empresa. Orden: prorrata por
+ * infraseguro, deducible sobre esa pérdida y recién después el tope del límite (salvo que la
+ * póliza diga otra cosa: es una estimación).
+ */
+export const repartir = (e: Escenario): Reparto => {
+  const perdida = positivo(e.perdida)
+  const valor = positivo(e.valor)
+  const sa = positivo(e.sumaAsegurada)
+  const factor = e.prorrata && valor > 0 ? Math.min(1, sa / valor) : 1
+  const ajustada = perdida * factor
+  const deducible = Math.min(ajustada, Math.max((positivo(e.deduciblePct) / 100) * ajustada, positivo(e.deducibleMinimo)))
+  // Sin sublímite el tope es la suma asegurada; sin suma asegurada, la aseguradora no paga.
+  const tope = positivo(e.sublimite) > 0 ? positivo(e.sublimite) : sa
+  const indemnizacion = Math.min(tope, ajustada - deducible)
+  return {
+    indemnizacion,
+    deducible,
+    sobreLimite: ajustada - deducible - indemnizacion,
+    infraseguro: perdida - ajustada,
+    retenido: perdida - indemnizacion,
+  }
+}
+
+// ── Alertas del resumen ──────────────────────────────────────────────────────────────────────
+
+interface Item {
+  readonly id: string
+  readonly code: string
+  readonly list: string
+  readonly retired: boolean
+  readonly fields: Readonly<Record<string, string>>
+  readonly score: number | null
+}
+
+export type TipoDeAlerta = 'vencida' | 'por_verificar' | 'sin_decision' | 'brecha' | 'sin_valorar'
+
+export interface Alerta {
+  readonly tipo: TipoDeAlerta
+  readonly itemId: string
+  readonly codigo: string
+  /** La subsección donde se abre el ítem. */
+  readonly lista: 'riesgos' | 'acciones' | 'transferencia'
+  readonly texto: string
+}
+
+const ORDEN: readonly TipoDeAlerta[] = ['vencida', 'brecha', 'sin_decision', 'por_verificar', 'sin_valorar']
+
+const corto = (texto: string | undefined): string => {
+  const t = (texto ?? '').trim()
+  return t.length > 90 ? `${t.slice(0, 89)}…` : t
+}
+
+/** Lo que pide atención hoy, de lo más urgente a lo menos. */
+export const alertas = (items: readonly Item[], hoy: string): Alerta[] => {
+  const vigentes = items.filter((i) => !i.retired)
+  const lista: Alerta[] = []
+  for (const i of vigentes) {
+    if (i.list === 'ACCION') {
+      if (estaVencida(i.fields, hoy)) lista.push({ tipo: 'vencida', itemId: i.id, codigo: i.code, lista: 'acciones', texto: corto(i.fields.accion) })
+      else if (i.fields.estado === 'Ejecutada por verificar')
+        lista.push({ tipo: 'por_verificar', itemId: i.id, codigo: i.code, lista: 'acciones', texto: corto(i.fields.accion) })
+    }
+    if (i.list === 'RIESGO') {
+      const b = banda(i.score)
+      if (b === 'sin_valorar') lista.push({ tipo: 'sin_valorar', itemId: i.id, codigo: i.code, lista: 'riesgos', texto: corto(i.fields.riesgo) })
+      else if ((b === 'critico' || b === 'alto') && (i.fields.tratamiento ?? 'Sin decidir') === 'Sin decidir')
+        lista.push({ tipo: 'sin_decision', itemId: i.id, codigo: i.code, lista: 'riesgos', texto: corto(i.fields.riesgo) })
+    }
+    if (i.list === 'TRANSFERENCIA' && i.fields.brecha === 'GAP comprobado')
+      lista.push({ tipo: 'brecha', itemId: i.id, codigo: i.code, lista: 'transferencia', texto: corto(i.fields.cobertura ?? i.fields.poliza) })
+  }
+  return lista.sort((a, b) => ORDEN.indexOf(a.tipo) - ORDEN.indexOf(b.tipo))
+}
+
+// ── ¿Estoy cubierto si…? ─────────────────────────────────────────────────────────────────────
+
+const VACIAS = new Set(['que', 'los', 'las', 'del', 'por', 'una', 'con', 'sin', 'mis', 'hay', 'nos', 'les', 'fue', 'son', 'muy', 'mas', 'pero', 'para', 'como', 'cuando', 'donde', 'esta', 'estoy', 'tengo', 'pasa', 'hace', 'algo', 'sobre', 'desde', 'hasta', 'entre', 'cubierto', 'cubre'])
+
+/** Las palabras de la pregunta que sirven para buscar: tres letras o más (así entran «gas» o «ART»), sin las vacías. */
+export const palabrasDe = (pregunta: string): string[] =>
+  [...new Set(plano(pregunta).split(/[^a-zñ0-9]+/).filter((p) => p.length >= 3 && !VACIAS.has(p)))]
+
+export interface Coincidencia<T> {
+  readonly item: T
+  /** Palabras de la pregunta que aparecen en lo que cubre. */
+  readonly enCobertura: number
+  /** Palabras que aparecen en exclusiones, límites o cargas. */
+  readonly enExclusiones: number
+}
+
+/**
+ * Las coberturas cargadas que mencionan algo de la pregunta, primero las que más coinciden.
+ * Compara la raíz (seis letras) para que «inunda» encuentre «inundación».
+ */
+export const buscarCobertura = <T extends Item>(items: readonly T[], pregunta: string, maximo = 4): Coincidencia<T>[] => {
+  const raices = palabrasDe(pregunta).map((p) => p.slice(0, 6))
+  if (raices.length === 0) return []
+  const cuenta = (texto: string) => raices.filter((r) => texto.includes(r)).length
+  return items
+    .filter((i) => i.list === 'TRANSFERENCIA' && !i.retired)
+    .map((item) => ({
+      item,
+      enCobertura: cuenta(plano(`${item.fields.cobertura ?? ''} ${item.fields.que_cubre ?? ''} ${item.fields.poliza ?? ''}`)),
+      enExclusiones: cuenta(plano(`${item.fields.que_excluye ?? ''} ${item.fields.que_limita ?? ''} ${item.fields.cargas ?? ''}`)),
+    }))
+    .filter((c) => c.enCobertura + c.enExclusiones > 0)
+    .sort((a, b) => b.enCobertura + b.enExclusiones - (a.enCobertura + a.enExclusiones))
+    .slice(0, maximo)
 }
