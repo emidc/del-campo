@@ -83,7 +83,7 @@ export default async function PartePage({
     return Array.isArray(valor) ? valor[0] : valor
   }
   const listaPedida = unico('lista')
-  const subRiesgos = esSubseccion(listaPedida) ? listaPedida : 'riesgos'
+  const subRiesgos = esSubseccion(listaPedida) ? listaPedida : 'resumen'
   const itemRiesgo = unico('item') ?? null
   const bandaPedida = unico('banda')
   const filtrosRiesgos: FiltrosDeRiesgos = {
@@ -487,7 +487,7 @@ export default async function PartePage({
         <section className="tarjeta">
           <h2>Riesgos</h2>
           <Suspense fallback={<p className="meta">Cargando riesgos…</p>}>
-            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} filtros={filtrosRiesgos} />
+            <SeccionRiesgos principal={principal} partyId={id} sub={subRiesgos} itemId={itemRiesgo} filtros={filtrosRiesgos} tablero={unico('vista') === 'tablero'} />
           </Suspense>
         </section>
       ) : null}

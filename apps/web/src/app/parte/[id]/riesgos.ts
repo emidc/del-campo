@@ -4,7 +4,11 @@
 import type { RiskList } from '@del-campo/api'
 
 export const SUBSECCIONES = [
+  'resumen',
   'riesgos',
+  'plan',
+  'polizas',
+  'evidencia',
   'acciones',
   'transferencia',
   'retenciones',
@@ -18,13 +22,25 @@ export type Subseccion = (typeof SUBSECCIONES)[number]
 export const esSubseccion = (valor: string | undefined): valor is Subseccion =>
   valor !== undefined && (SUBSECCIONES as readonly string[]).includes(valor)
 
-export const LISTA_DE: Readonly<Partial<Record<Subseccion, RiskList>>> = {
-  riesgos: 'RIESGO',
-  acciones: 'ACCION',
-  transferencia: 'TRANSFERENCIA',
-  retenciones: 'RETENCION',
-  faltantes: 'FALTANTE',
-  fuentes: 'FUENTE',
+/** Las cinco pantallas de riesgos; cada lista vive en una de ellas. */
+export const PESTANAS = ['resumen', 'riesgos', 'plan', 'polizas', 'evidencia'] as const
+export type Pestana = (typeof PESTANAS)[number]
+
+export const pestanaDe = (s: Subseccion): Pestana => {
+  switch (s) {
+    case 'acciones':
+      return 'plan'
+    case 'transferencia':
+    case 'retenciones':
+      return 'polizas'
+    case 'faltantes':
+    case 'fuentes':
+    case 'relevamientos':
+    case 'conclusiones':
+      return 'evidencia'
+    default:
+      return s
+  }
 }
 
 export const NOMBRE_DE_LISTA: Readonly<Record<RiskList, string>> = {
@@ -105,7 +121,7 @@ export const NOMBRE_DE_BANDA: Readonly<Record<Banda, string>> = {
   sin_valorar: 'Sin valorar',
 }
 
-export const esBanda = (valor: string | undefined): valor is Banda => valor !== undefined && valor in NOMBRE_DE_BANDA
+export const esBanda = (valor: string | undefined): valor is Banda => valor !== undefined && Object.hasOwn(NOMBRE_DE_BANDA, valor)
 
 export const banda = (puntaje: number | null): Banda =>
   puntaje === null ? 'sin_valorar' : (BANDAS.find((b) => puntaje >= b.desde)?.clave ?? 'bajo')
@@ -131,7 +147,13 @@ export const celdaDe = (campos: Readonly<Record<string, string>>): string | null
   return `${String(i)}-${String(tramo)}`
 }
 
-/** El color de una celda: la banda del puntaje en el medio del tramo. */
+const ORDEN_DE_BANDA: readonly Banda[] = ['sin_valorar', 'bajo', 'medio', 'alto', 'critico']
+
+/** La banda más grave de una lista (la de una celda del mapa con varios riesgos). */
+export const bandaMasGrave = (bandas: readonly Banda[]): Banda =>
+  bandas.reduce<Banda>((max, b) => (ORDEN_DE_BANDA.indexOf(b) > ORDEN_DE_BANDA.indexOf(max) ? b : max), 'sin_valorar')
+
+/** Una celda vacía se pinta con la banda del puntaje en el medio del tramo; una con riesgos, con la más grave de ellos. */
 export const bandaDeCelda = (impacto: number, tramo: number): Banda => {
   const [desde, hasta] = TRAMOS_PV[tramo] ?? [1, 1]
   return banda(Math.round(((desde + hasta) / 2) * impacto))
@@ -166,4 +188,55 @@ export const filtrarRiesgos = <T extends { readonly fields: Readonly<Record<stri
       (f.celda === null || celdaDe(r.fields) === f.celda) &&
       (buscado === '' || plano(r.fields.riesgo ?? '').includes(buscado)),
   )
+}
+
+// ── Resumen de riesgos de la empresa ────────────────────────────────────────────────────────
+
+/** Estados de una acción que ya no piden trabajo. */
+const CERRADAS = new Set(['Verificada', 'Descartada'])
+
+interface ItemResumible {
+  readonly list: string
+  readonly retired: boolean
+  readonly fields: Readonly<Record<string, string>>
+  readonly score: number | null
+}
+
+export interface ResumenDeRiesgos {
+  readonly porBanda: Readonly<Record<Banda, number>>
+  readonly catastroficos: number
+  readonly sinTratamiento: number
+  readonly acciones: {
+    readonly pendientes: number
+    readonly enCurso: number
+    readonly porVerificar: number
+    readonly vencidas: number
+    readonly cerradas: number
+  }
+}
+
+/** Una acción abierta con fecha objetivo anterior a hoy (AAAA-MM-DD). */
+export const estaVencida = (campos: Readonly<Record<string, string>>, hoy: string): boolean => {
+  const fecha = campos.fecha_objetivo ?? ''
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < hoy && !CERRADAS.has(campos.estado ?? '')
+}
+
+export const resumirRiesgos = (items: readonly ItemResumible[], hoy: string): ResumenDeRiesgos => {
+  const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
+  const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
+  const porBanda: Record<Banda, number> = { critico: 0, alto: 0, medio: 0, bajo: 0, sin_valorar: 0 }
+  for (const r of riesgos) porBanda[banda(r.score)] += 1
+  const conEstado = (e: string) => acciones.filter((a) => (a.fields.estado ?? 'Pendiente') === e).length
+  return {
+    porBanda,
+    catastroficos: riesgos.filter((r) => esCatastrofico(r.fields)).length,
+    sinTratamiento: riesgos.filter((r) => (r.fields.tratamiento ?? 'Sin decidir') === 'Sin decidir').length,
+    acciones: {
+      pendientes: conEstado('Pendiente'),
+      enCurso: conEstado('En curso'),
+      porVerificar: conEstado('Ejecutada por verificar'),
+      vencidas: acciones.filter((a) => estaVencida(a.fields, hoy)).length,
+      cerradas: acciones.filter((a) => CERRADAS.has(a.fields.estado ?? '')).length,
+    },
+  }
 }
