@@ -2,6 +2,8 @@
 // se reproducen las versiones de cada riesgo día por día y se suma el puntaje (P × I × V) de
 // los que estaban vigentes al cierre de cada día.
 
+import { banda } from './riesgos'
+
 export interface VersionDeRiesgo {
   readonly itemId: string
   readonly fields: Readonly<Record<string, string>>
@@ -14,7 +16,7 @@ export interface PuntoDeExposicion {
   readonly dia: string
   /** Suma de P × I × V de los riesgos vigentes. */
   readonly exposicion: number
-  /** Riesgos vigentes con puntaje de 30 o más (altos y críticos). */
+  /** Riesgos vigentes en banda alta o crítica. */
   readonly graves: number
 }
 
@@ -47,7 +49,7 @@ export const evolucionDeExposicion = (versiones: readonly VersionDeRiesgo[], hoy
     const punto = {
       dia,
       exposicion: puntajes.reduce<number>((suma, p) => suma + (p ?? 0), 0),
-      graves: puntajes.filter((p) => p !== null && p >= 30).length,
+      graves: puntajes.filter((p) => ['critico', 'alto'].includes(banda(p))).length,
     }
     if (puntos.at(-1)?.dia === dia) puntos[puntos.length - 1] = punto
     else puntos.push(punto)

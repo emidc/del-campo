@@ -2667,7 +2667,7 @@ a.conjunto--activo:hover {
 /*
  * Riesgos (ficha y portal): con el panel abierto toda la página se corre a la izquierda y le
  * deja lugar, en vez de achicar la tarjeta por dentro. El contenido usa el margen libre de la
- * izquierda antes de angostarse; por debajo de 1400 px el panel va encima.
+ * izquierda antes de angostarse; por debajo de 1280 px el panel va encima.
  */
 .envoltorio {
   transition:
@@ -2675,7 +2675,7 @@ a.conjunto--activo:hover {
     padding-right 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-@media (min-width: 1400px) {
+@media (min-width: 1280px) {
   .envoltorio:has(.panel-riesgo) {
     padding-right: max(var(--margen), calc(30rem + 24px));
     padding-left: max(24px, min(var(--margen), calc(2 * var(--margen) - 30rem - 24px)));

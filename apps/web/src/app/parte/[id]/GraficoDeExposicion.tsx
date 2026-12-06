@@ -48,7 +48,7 @@ export function GraficoDeExposicion({ puntos }: { readonly puntos: readonly Punt
       </div>
       <div
         className="grafico-exposicion__area"
-        role="img"
+        role="group"
         tabIndex={0}
         aria-label={`Exposición del ${fecha(primero.dia)} al ${fecha(ultimo.dia)}: de ${String(primero.exposicion)} a ${String(ultimo.exposicion)}. Con las flechas se recorre cada cambio.`}
         onPointerMove={(e) => {

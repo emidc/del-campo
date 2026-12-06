@@ -389,7 +389,6 @@ export {
   crearItemDeRiesgo,
   darDeBajaItemDeRiesgo,
   editarCampoDeRiesgo,
-  editarItemDeRiesgo,
   esListaDeRiesgos,
   historialDeRiesgos,
   listasDeRiesgos,

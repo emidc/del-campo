@@ -8,10 +8,11 @@ import {
   RISK_LISTS,
   RISK_LIST_COLUMNS,
   cleanRiskItemCode,
+  esFecha,
   checkRiskItemFields,
   commentRiskItem,
   createRiskItem,
-  getRiskItemFields,
+  getRiskItemFieldsForUpdate,
   listConclusions,
   listCurrentFacts,
   listLocations,
@@ -125,12 +126,15 @@ export const editarCampoCon = async (
   if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
   if (!RISK_LIST_COLUMNS[lista].some((c) => c.key === campo)) return 'valor_invalido'
   return conDatos(conexion, principal, async (tx) => {
-    const actual = await getRiskItemFields(tx, partyId, itemId, lista)
+    const actual = await getRiskItemFieldsForUpdate(tx, partyId, itemId, lista)
     if (actual === null) return 'inexistente'
     // Se revisa sólo la columna que cambia: un valor viejo de otra (un plazo en texto) no la frena.
     const revisado = checkRiskItemFields(lista, { [campo]: valor })
     if (!revisado.ok) return revisado.reason === 'too_long' ? 'demasiado_largo' : 'valor_invalido'
     const nuevo = revisado.fields[campo]
+    // Una fecha vieja escrita en texto («30 días») no se borra con el calendario vacío.
+    const columna = RISK_LIST_COLUMNS[lista].find((c) => c.key === campo)
+    if (nuevo === undefined && columna?.kind === 'fecha' && !esFecha(actual[campo] ?? '')) return 'guardado'
     if ((nuevo ?? '') === (actual[campo] ?? '')) return 'guardado'
     const { [campo]: _anterior, ...resto } = actual
     const r = await updateRiskItem(tx, partyId, itemId, nuevo === undefined ? resto : { ...resto, [campo]: nuevo })
@@ -189,14 +193,6 @@ export const crearItemDeRiesgo = async (
   codigo: string,
   crudo: Readonly<Record<string, unknown>>,
 ): Promise<ResultadoDeItem> => crearItemCon(sql(), principal, partyId, lista, codigo, crudo)
-
-export const editarItemDeRiesgo = async (
-  principal: Principal,
-  partyId: string,
-  itemId: string,
-  lista: RiskList,
-  crudo: Readonly<Record<string, unknown>>,
-): Promise<ResultadoDeItem> => editarItemCon(sql(), principal, partyId, itemId, lista, crudo)
 
 export const darDeBajaItemDeRiesgo = async (principal: Principal, partyId: string, itemId: string, baja: boolean): Promise<ResultadoDeItem> =>
   darDeBajaItemCon(sql(), principal, partyId, itemId, baja)

@@ -312,7 +312,7 @@ export {
   riskScore,
   commentRiskItem,
   createRiskItem,
-  getRiskItemFields,
+  getRiskItemFieldsForUpdate,
   listRiskHistory,
   listRiskItems,
   listRiskPortfolio,

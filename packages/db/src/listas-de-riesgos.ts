@@ -360,20 +360,36 @@ export interface RiskVersion {
   readonly createdAt: string
 }
 
-/** Todas las versiones de los riesgos (lista Riesgos) de una empresa, de la más vieja a la más nueva. */
+/**
+ * Las versiones de los riesgos (lista Riesgos) de una empresa, de la más vieja a la más nueva:
+ * la última de cada riesgo en cada día de Argentina, y de los campos sólo los tres factores.
+ */
 export const listRiskHistory = async (sql: QueryExecutor, partyId: string): Promise<readonly RiskVersion[]> =>
   sql<RiskVersion[]>`
-    select v.item_id as "itemId", v.fields, v.retired, to_json(v.created_at) #>> '{}' as "createdAt"
-    from risk_item_version v
-    join risk_item i on i.id = v.item_id
-    where i.party_id = ${partyId} and i.list = 'RIESGO'
-    order by v.created_at, v.id
+    select "itemId", fields, retired, "createdAt" from (
+      select distinct on (v.item_id, (v.created_at at time zone 'America/Argentina/Buenos_Aires')::date)
+             v.item_id as "itemId",
+             jsonb_strip_nulls(jsonb_build_object(
+               'probabilidad', v.fields->'probabilidad', 'impacto', v.fields->'impacto', 'vulnerabilidad', v.fields->'vulnerabilidad'
+             )) as fields,
+             v.retired, v.created_at, to_json(v.created_at) #>> '{}' as "createdAt", v.id
+      from risk_item_version v
+      join risk_item i on i.id = v.item_id
+      where i.party_id = ${partyId} and i.list = 'RIESGO'
+      order by v.item_id, (v.created_at at time zone 'America/Argentina/Buenos_Aires')::date, v.created_at desc, v.id desc
+    ) ultimas
+    order by created_at, id
   `
 
-/** Lo que dice ahora un ítem vigente o dado de baja de la lista, o null si no existe. */
-export const getRiskItemFields = async (sql: QueryExecutor, partyId: string, itemId: string, list: RiskList): Promise<RiskItemFields | null> => {
+/**
+ * Lo que dice ahora un ítem vigente de la lista, o null si no existe o está dado de baja. Toma
+ * un candado del ítem hasta el fin de la transacción: dos ediciones seguidas no se pisan.
+ */
+export const getRiskItemFieldsForUpdate = async (sql: QueryExecutor, partyId: string, itemId: string, list: RiskList): Promise<RiskItemFields | null> => {
+  await sql`select pg_advisory_xact_lock(hashtext(${itemId}))`
   const [fila] = await sql<{ fields: RiskItemFields }[]>`
-    select c.fields from risk_item_current c where c.id = ${itemId} and c.party_id = ${partyId} and c.list = ${list}
+    select c.fields from risk_item_current c
+    where c.id = ${itemId} and c.party_id = ${partyId} and c.list = ${list} and not c.retired
   `
   return fila?.fields ?? null
 }
