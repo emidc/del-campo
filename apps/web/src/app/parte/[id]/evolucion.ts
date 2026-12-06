@@ -2,7 +2,8 @@
 // se reproducen las versiones de cada riesgo día por día y se suma el puntaje (P × I × V) de
 // los que estaban vigentes al cierre de cada día.
 
-import { banda } from './riesgos'
+/** Desde acá un riesgo es alto o crítico: el mismo corte que `BANDAS` en riesgos.ts (lo cuida el test). */
+export const PUNTAJE_GRAVE = 30
 
 export interface VersionDeRiesgo {
   readonly itemId: string
@@ -49,7 +50,7 @@ export const evolucionDeExposicion = (versiones: readonly VersionDeRiesgo[], hoy
     const punto = {
       dia,
       exposicion: puntajes.reduce<number>((suma, p) => suma + (p ?? 0), 0),
-      graves: puntajes.filter((p) => ['critico', 'alto'].includes(banda(p))).length,
+      graves: puntajes.filter((p) => p !== null && p >= PUNTAJE_GRAVE).length,
     }
     if (puntos.at(-1)?.dia === dia) puntos[puntos.length - 1] = punto
     else puntos.push(punto)
