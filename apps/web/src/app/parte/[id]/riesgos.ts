@@ -6,6 +6,9 @@ import type { RiskList } from '@del-campo/api'
 export const SUBSECCIONES = [
   'resumen',
   'riesgos',
+  'plan',
+  'polizas',
+  'evidencia',
   'acciones',
   'transferencia',
   'retenciones',
@@ -19,14 +22,29 @@ export type Subseccion = (typeof SUBSECCIONES)[number]
 export const esSubseccion = (valor: string | undefined): valor is Subseccion =>
   valor !== undefined && (SUBSECCIONES as readonly string[]).includes(valor)
 
-export const LISTA_DE: Readonly<Partial<Record<Subseccion, RiskList>>> = {
-  riesgos: 'RIESGO',
-  acciones: 'ACCION',
-  transferencia: 'TRANSFERENCIA',
-  retenciones: 'RETENCION',
-  faltantes: 'FALTANTE',
-  fuentes: 'FUENTE',
+/** Las cinco pantallas de riesgos; cada lista vive en una de ellas. */
+export const PESTANAS = ['resumen', 'riesgos', 'plan', 'polizas', 'evidencia'] as const
+export type Pestana = (typeof PESTANAS)[number]
+
+export const pestanaDe = (s: Subseccion): Pestana => {
+  switch (s) {
+    case 'acciones':
+      return 'plan'
+    case 'transferencia':
+    case 'retenciones':
+      return 'polizas'
+    case 'faltantes':
+    case 'fuentes':
+    case 'relevamientos':
+    case 'conclusiones':
+      return 'evidencia'
+    default:
+      return s
+  }
 }
+
+/** Columnas del tablero del Plan: los estados de una acción. */
+export const ESTADOS_DE_ACCION = ['Pendiente', 'En curso', 'Ejecutada por verificar', 'Verificada', 'Descartada'] as const
 
 export const NOMBRE_DE_LISTA: Readonly<Record<RiskList, string>> = {
   RIESGO: 'Riesgos',

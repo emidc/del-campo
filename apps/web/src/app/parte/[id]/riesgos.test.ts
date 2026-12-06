@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { SIN_FILTROS, estaVencida, resumirRiesgos, atributo, banda, bandaDeCelda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
+import { SIN_FILTROS, pestanaDe, estaVencida, resumirRiesgos, atributo, banda, bandaDeCelda, celdaDe, codigoSiguiente, esSubseccion, filtrarRiesgos } from './riesgos.ts'
 
 describe('sección Riesgos de la ficha (T-0061)', () => {
   it('sugiere el código siguiente con el formato de la lista', () => {
@@ -13,7 +13,11 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
 
   it('reconoce sus pestañas y nombra los atributos', () => {
     assert.equal(esSubseccion('acciones'), true)
-    assert.equal(esSubseccion('polizas'), false)
+    assert.equal(esSubseccion('polizas'), true)
+    assert.equal(esSubseccion('cotizaciones'), false)
+    assert.equal(pestanaDe('acciones'), 'plan')
+    assert.equal(pestanaDe('fuentes'), 'evidencia')
+    assert.equal(pestanaDe('riesgos'), 'riesgos')
     assert.equal(atributo('zona_inundable'), 'Zona inundable')
   })
 })

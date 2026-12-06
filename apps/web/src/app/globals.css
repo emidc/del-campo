@@ -2816,3 +2816,26 @@ a.mapa-calor__celda:hover {
 .lista--riesgos .banda {
   margin-right: 2px;
 }
+
+/* El detalle de un ítem de riesgo se abre en el mismo panel lateral que las tareas. */
+.panel-riesgo__acciones {
+  margin: 12px 0;
+}
+
+.vistas--plan {
+  margin: 0 0 12px;
+}
+
+.lista-de-riesgos + .lista-de-riesgos {
+  margin-top: 22px;
+}
+
+.tarjeta-accion {
+  cursor: default;
+}
+
+.tarjeta-accion__texto {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
