@@ -303,6 +303,9 @@ export const repartir = (e: Escenario): Reparto => {
 
 // ── Alertas del resumen ──────────────────────────────────────────────────────────────────────
 
+/** Las listas que la empresa ve en su portal (T-0064, migración 0041). */
+export const LISTAS_DEL_PORTAL: ReadonlySet<string> = new Set(['RIESGO', 'ACCION', 'TRANSFERENCIA'])
+
 interface Item {
   readonly id: string
   readonly code: string
@@ -310,9 +313,10 @@ interface Item {
   readonly retired: boolean
   readonly fields: Readonly<Record<string, string>>
   readonly score: number | null
+  readonly comments?: readonly { readonly fromClient: boolean }[]
 }
 
-export type TipoDeAlerta = 'vencida' | 'por_verificar' | 'sin_decision' | 'brecha' | 'sin_valorar'
+export type TipoDeAlerta = 'consulta' | 'vencida' | 'por_verificar' | 'sin_decision' | 'brecha' | 'sin_valorar'
 
 export interface Alerta {
   readonly tipo: TipoDeAlerta
@@ -323,7 +327,7 @@ export interface Alerta {
   readonly texto: string
 }
 
-const ORDEN: readonly TipoDeAlerta[] = ['vencida', 'brecha', 'sin_decision', 'por_verificar', 'sin_valorar']
+const ORDEN: readonly TipoDeAlerta[] = ['consulta', 'vencida', 'brecha', 'sin_decision', 'por_verificar', 'sin_valorar']
 
 const corto = (texto: string | undefined): string => {
   const t = (texto ?? '').trim()
@@ -335,6 +339,9 @@ export const alertas = (items: readonly Item[], hoy: string): Alerta[] => {
   const vigentes = items.filter((i) => !i.retired)
   const lista: Alerta[] = []
   for (const i of vigentes) {
+    // La empresa comentó desde el portal y nadie del equipo contestó después.
+    if (i.comments?.at(-1)?.fromClient === true && LISTAS_DEL_PORTAL.has(i.list))
+      lista.push({ tipo: 'consulta', itemId: i.id, codigo: i.code, lista: i.list === 'ACCION' ? 'acciones' : i.list === 'TRANSFERENCIA' ? 'transferencia' : 'riesgos', texto: corto(i.fields.riesgo ?? i.fields.accion ?? i.fields.cobertura) })
     if (i.list === 'ACCION') {
       if (estaVencida(i.fields, hoy)) lista.push({ tipo: 'vencida', itemId: i.id, codigo: i.code, lista: 'acciones', texto: corto(i.fields.accion) })
       else if (i.fields.estado === 'Ejecutada por verificar')

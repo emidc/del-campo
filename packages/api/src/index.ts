@@ -230,6 +230,25 @@ export { MAX_PHOTO_BYTES, PHOTO_TYPES, editarPerfil, fotoDeIntegrante, miPerfil 
 export type { MemberPhoto, OwnProfile } from './acceso/perfiles.ts'
 export type { Equipo, UsuarioDelEquipo } from './acceso/usuarios.ts'
 
+// T-0064: portal de empresa.
+export {
+  COLUMNAS_DEL_PORTAL,
+  accesosDeEmpresa,
+  accesosDeEmpresaCon,
+  comentarEnPortal,
+  comentarEnPortalCon,
+  invitarAlPortal,
+  invitarAlPortalCon,
+  panelDeEmpresa,
+  panelDeEmpresaCon,
+  paraLaEmpresa,
+  quitarDelPortal,
+  quitarDelPortalCon,
+  rolDeCon,
+  rolPropio,
+} from './portal/portal.ts'
+export type { AccesosDeEmpresa, ClientCompany, PanelDeEmpresa, PortalUser } from './portal/portal.ts'
+
 // T-0066: Comunicación como sección. Las entradas sin sesión: el webhook de WhatsApp y
 // las tareas programadas.
 export { tareaDeReproceso, tareaDeRetencion, whatsappWebhook } from './comunicacion/entrada.ts'

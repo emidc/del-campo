@@ -317,6 +317,9 @@ export {
   retireRiskItem,
   updateRiskItem,
 } from './listas-de-riesgos.ts'
+// T-0064: portal de empresa.
+export { getClientCompany, listPortalUsers } from './portal.ts'
+export type { ClientCompany, PortalUser } from './portal.ts'
 export type { NewRiskItem, PortfolioRiskItem, RiskFieldsCheck, RiskItem, RiskItemComment, RiskItemFields, RiskItemWrite, RiskList, RiskListColumn } from './listas-de-riesgos.ts'
 
 // Automotores de un cliente y de sus pólizas (0035).

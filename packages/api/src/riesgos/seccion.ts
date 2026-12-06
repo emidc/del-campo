@@ -124,12 +124,13 @@ export const comentarItemCon = async (
   partyId: string,
   itemId: string,
   texto: string,
+  paraEmpresa = false,
 ): Promise<ResultadoDeItem> => {
   if (!esUuid(partyId) || !esUuid(itemId)) return 'inexistente'
   const body = texto.trim()
   if (body === '') return 'vacio'
   if (body.length > 4000) return 'demasiado_largo'
-  const r = await conDatos(conexion, principal, (tx) => commentRiskItem(tx, partyId, itemId, body))
+  const r = await conDatos(conexion, principal, (tx) => commentRiskItem(tx, partyId, itemId, body, null, paraEmpresa))
   return r.kind === 'ok' ? 'guardado' : 'inexistente'
 }
 
@@ -152,5 +153,10 @@ export const editarItemDeRiesgo = async (
 export const darDeBajaItemDeRiesgo = async (principal: Principal, partyId: string, itemId: string, baja: boolean): Promise<ResultadoDeItem> =>
   darDeBajaItemCon(sql(), principal, partyId, itemId, baja)
 
-export const comentarItemDeRiesgo = async (principal: Principal, partyId: string, itemId: string, texto: string): Promise<ResultadoDeItem> =>
-  comentarItemCon(sql(), principal, partyId, itemId, texto)
+export const comentarItemDeRiesgo = async (
+  principal: Principal,
+  partyId: string,
+  itemId: string,
+  texto: string,
+  paraEmpresa = false,
+): Promise<ResultadoDeItem> => comentarItemCon(sql(), principal, partyId, itemId, texto, paraEmpresa)

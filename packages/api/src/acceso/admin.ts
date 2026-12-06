@@ -315,3 +315,48 @@ export const cerrarAsignacion = (
       return { ok: true, valor: null, idObjeto: pedido.asignacionId }
     },
   })
+
+/**
+ * T-0064: invita a una persona de una empresa al portal. Crea el usuario CLIENTE INVITED, su
+ * invitación y la asignación a la empresa, en una sola transacción. Avisarle es tarea de
+ * un humano, como en el equipo.
+ */
+export const invitarCliente = (
+  conexion: Conexion,
+  pedido: { readonly actor: string; readonly email: string; readonly empresaPartyId: string; readonly dias?: number },
+): Promise<ResultadoAdmin<Invitacion>> => {
+  const email = normalizarEmail(pedido.email)
+  const dias = pedido.dias ?? DIAS_INVITACION
+  return operar(conexion, pedido.actor, {
+    accion: 'cliente.invitar',
+    tipoObjeto: 'app_user',
+    hacer: async (tx) => {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return rechazo('EMAIL_INVALIDO')
+      if (!Number.isInteger(dias) || dias < 1 || dias > 30) return rechazo('DIAS_INVALIDOS')
+      const empresas = await tx`select 1 from party where id = ${pedido.empresaPartyId} and kind = 'ORGANIZATION'`
+      if (empresas.length === 0) return rechazo('CLIENTE_INEXISTENTE')
+      const ocupado = await tx`
+        select 1 from app_user where email = ${email}
+        union all
+        select 1 from user_invitation where email = ${email} and consumed_at is null
+      `
+      if (ocupado.length > 0) return rechazo('YA_EXISTE')
+      const venceEn = new Date(Date.now() + dias * DIA_MS)
+      const [usuario] = await tx<{ id: string }[]>`
+        insert into app_user (email, status, auth_provider, role)
+        values (${email}, 'INVITED', 'google', 'CLIENTE') returning id
+      `
+      if (usuario === undefined) throw new Error('insert sin fila')
+      const [invitacion] = await tx<{ id: string }[]>`
+        insert into user_invitation (user_id, email, expires_at, created_by)
+        values (${usuario.id}, ${email}, ${venceEn}, ${pedido.actor}) returning id
+      `
+      if (invitacion === undefined) throw new Error('insert sin fila')
+      await tx`
+        insert into client_assignment (user_id, client_party_id, assigned_by)
+        values (${usuario.id}, ${pedido.empresaPartyId}, ${pedido.actor})
+      `
+      return { ok: true, valor: { usuarioId: usuario.id, invitacionId: invitacion.id, venceEn }, idObjeto: usuario.id }
+    },
+  })
+}

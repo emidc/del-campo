@@ -3052,3 +3052,36 @@ a.mapa-calor__celda:hover {
 .indicador--vacio:hover {
   border-color: var(--borde);
 }
+
+/* ── Portal de empresa (T-0064) ────────────────────────────────────────────────────────── */
+
+.envoltorio--portal {
+  --margen: max(24px, calc((100vw - 1180px) / 2));
+  margin-left: 0;
+}
+
+.etiqueta-portal {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e6effa;
+  color: var(--marca-profunda);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.etiqueta-portal--empresa {
+  background: #fdebd8;
+  color: #a35407;
+}
+
+.acceso-portal {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--borde);
+}
+
+.acceso-portal .lista .fila {
+  justify-content: space-between;
+}

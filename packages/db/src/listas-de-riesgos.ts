@@ -245,6 +245,10 @@ export interface RiskItemComment {
   readonly authorName: string | null
   readonly agent: string | null
   readonly createdAt: string
+  /** Se ve en el portal de la empresa (T-0064). */
+  readonly forClient: boolean
+  /** Lo escribió un usuario de la empresa desde el portal. */
+  readonly fromClient: boolean
 }
 
 export interface RiskItem {
@@ -293,7 +297,9 @@ export const listRiskItems = async (
            coalesce((
              select json_agg(json_build_object(
                       'id', m.id, 'body', m.body, 'authorName', authz.nombre_integrante(m.created_by_user_id),
-                      'agent', m.agent, 'createdAt', m.created_at) order by m.created_at, m.id)
+                      'agent', m.agent, 'createdAt', m.created_at, 'forClient', m.for_client,
+                      'fromClient', exists (select 1 from app_user u where u.id = m.created_by_user_id and u.role = 'CLIENTE'))
+                    order by m.created_at, m.id)
              from risk_item_comment m where m.item_id = c.id
            ), '[]'::json) as comments
     from risk_item_current c
@@ -410,11 +416,12 @@ export const commentRiskItem = async (
   itemId: string,
   body: string,
   agent: string | null = null,
+  forClient = false,
 ): Promise<RiskItemWrite> => {
   if (!(await existe(sql, partyId, itemId))) return { kind: 'not_found' }
   const [fila] = await sql<{ id: string }[]>`
-    insert into risk_item_comment (item_id, body, created_by_user_id, agent)
-    values (${itemId}, ${body}, authz.usuario(), ${agent})
+    insert into risk_item_comment (item_id, body, created_by_user_id, agent, for_client)
+    values (${itemId}, ${body}, authz.usuario(), ${agent}, ${forClient})
     returning id
   `
   if (fila === undefined) throw new Error('la inserción no devolvió fila')

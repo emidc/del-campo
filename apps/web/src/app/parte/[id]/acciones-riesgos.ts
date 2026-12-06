@@ -13,6 +13,8 @@ import {
   darDeBajaItemDeRiesgo,
   editarItemDeRiesgo,
   esListaDeRiesgos,
+  invitarAlPortal,
+  quitarDelPortal,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
@@ -78,5 +80,34 @@ export async function bajaDeItem(_previo: Resultado, form: FormData): Promise<Re
 export async function comentarItem(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const parte = texto(form, 'parte')
-  return responder(parte, comentarItemDeRiesgo(principal, parte, texto(form, 'item'), texto(form, 'comentario')))
+  return responder(parte, comentarItemDeRiesgo(principal, parte, texto(form, 'item'), texto(form, 'comentario'), texto(form, 'para_empresa') === 'si'))
+}
+
+// T-0064 — Quién de la empresa entra al portal. Sólo un Administrador invita y da de baja:
+// la regla la aplica `admin.ts` contra la base.
+
+const RECHAZO_DEL_PORTAL: Readonly<Record<string, string>> = {
+  ACTOR_NO_AUTORIZADO: 'Sólo un administrador puede dar acceso al portal.',
+  EMAIL_INVALIDO: 'Ese correo no es válido.',
+  YA_EXISTE: 'Ya hay un usuario con ese correo.',
+  CLIENTE_INEXISTENTE: 'El portal es sólo para empresas.',
+  USUARIO_INEXISTENTE: 'Esa persona no tiene acceso a esta empresa.',
+}
+
+export async function invitarAlPortalDeEmpresa(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = texto(form, 'parte')
+  const motivo = await consultar(invitarAlPortal(principal, parte, texto(form, 'email').trim()))
+  if (motivo !== null) return { ok: false, error: RECHAZO_DEL_PORTAL[motivo] ?? 'No se pudo completar.' }
+  revalidatePath(`/parte/${parte}`)
+  return { ok: true }
+}
+
+export async function quitarDelPortalDeEmpresa(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = texto(form, 'parte')
+  const motivo = await consultar(quitarDelPortal(principal, parte, texto(form, 'usuario')))
+  if (motivo !== null) return { ok: false, error: RECHAZO_DEL_PORTAL[motivo] ?? 'No se pudo completar.' }
+  revalidatePath(`/parte/${parte}`)
+  return { ok: true }
 }

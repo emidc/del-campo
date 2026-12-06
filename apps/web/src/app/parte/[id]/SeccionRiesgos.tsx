@@ -1,5 +1,5 @@
 import type { Principal, RiskItem, RiskList, RiskListColumn, RiesgosDeEmpresa } from '@del-campo/api'
-import { RISK_LIST_COLUMNS, RISK_LIST_PREFIX, listasDeRiesgos } from '@del-campo/api'
+import { RISK_LIST_COLUMNS, RISK_LIST_PREFIX, accesosDeEmpresa, listasDeRiesgos } from '@del-campo/api'
 import Link from 'next/link'
 
 import { IconoCruz } from '@/app/_componentes/Iconos'
@@ -8,11 +8,12 @@ import { CerrarConEscape } from '@/app/tareas/CerrarConEscape'
 import { fecha, instante } from '@/lib/formato'
 import { consultar } from '@/lib/sesion'
 
+import { InvitarAlPortal, QuitarDelPortal } from './AccesoAlPortal'
 import { CalculadoraDePerdida } from './CalculadoraDePerdida'
 import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
 import type { Alerta, FiltrosDeRiesgos, Pestana, Subseccion, TipoDeAlerta } from './riesgos'
-import { BANDAS_CON_SIN_VALORAR, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
+import { BANDAS_CON_SIN_VALORAR, LISTAS_DEL_PORTAL, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, alertas, buscarCobertura, palabrasDe, PESTANAS, pestanaDe, ASPECTO, ESTADO_DE_CONDICION, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -91,7 +92,12 @@ export async function SeccionRiesgos({
           </Link>
         ))}
       </nav>
-      {pestana === 'resumen' ? <Resumen partyId={partyId} items={datos.items} enlace={enlace} /> : null}
+      {pestana === 'resumen' ? (
+        <>
+          <Resumen partyId={partyId} items={datos.items} enlace={enlace} />
+          <AccesoDeLaEmpresa principal={principal} partyId={partyId} />
+        </>
+      ) : null}
       {pestana === 'riesgos' ? lista('riesgos', 'RIESGO') : null}
       {pestana === 'plan' ? (
         <>
@@ -360,6 +366,8 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
               <li key={m.id}>
                 <p className="texto-largo">{m.body}</p>
                 <p className="meta">
+                  {m.fromClient ? <span className="etiqueta-portal etiqueta-portal--empresa">De la empresa</span> : null}
+                  {!m.fromClient && m.forClient ? <span className="etiqueta-portal">Para la empresa</span> : null}{' '}
                   {m.authorName ?? 'Alguien del equipo'}
                   {m.agent === null ? '' : ` (agente ${m.agent})`} · {cuando(m.createdAt)}
                 </p>
@@ -367,7 +375,7 @@ function Detalle({ partyId, item, cerrar }: { readonly partyId: string; readonly
             ))}
           </ul>
         )}
-        <ComentarItem parte={partyId} item={item.id} />
+        <ComentarItem parte={partyId} item={item.id} conPortal={LISTAS_DEL_PORTAL.has(item.list)} />
       </div>
     </aside>
   )
@@ -588,7 +596,40 @@ function Resumen({
   )
 }
 
+const ESTADO_EN_EL_PORTAL = { INVITED: 'Invitada, todavía no entró', ACTIVE: 'Con acceso', INACTIVE: 'Sin acceso' } as const
+
+/** T-0064: quién de la empresa entra a su portal de riesgos. */
+async function AccesoDeLaEmpresa({ principal, partyId }: { readonly principal: Principal; readonly partyId: string }) {
+  const { administro, usuarios } = await consultar(accesosDeEmpresa(principal, partyId))
+  const vigentes = usuarios.filter((u) => u.status !== 'INACTIVE')
+  return (
+    <section className="acceso-portal" aria-labelledby="titulo-portal">
+      <h3 id="titulo-portal">Portal de la empresa</h3>
+      <p className="meta">
+        Quien tenga acceso ve, con su cuenta de Google, los riesgos, el plan y los seguros de esta empresa (no las listas
+        internas), y comenta cada ítem. Los comentarios del equipo le llegan sólo si se marcan «Para la empresa».
+      </p>
+      {vigentes.length === 0 ? (
+        <p className="meta">Nadie de la empresa tiene acceso todavía.</p>
+      ) : (
+        <ul className="lista">
+          {vigentes.map((u) => (
+            <li key={u.id} className="fila">
+              <span>
+                {u.name ?? u.email} {u.name === null ? null : <span className="meta">{u.email}</span>} · <span className="meta">{ESTADO_EN_EL_PORTAL[u.status]}</span>
+              </span>
+              {administro ? <QuitarDelPortal parte={partyId} usuario={u.id} email={u.email} /> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {administro ? <InvitarAlPortal parte={partyId} /> : <p className="meta">Para dar acceso a alguien de la empresa, pedíselo a un administrador.</p>}
+    </section>
+  )
+}
+
 const NOMBRE_DE_ALERTA: Readonly<Record<TipoDeAlerta, string>> = {
+  consulta: 'Comentario de la empresa sin responder',
   vencida: 'Acción vencida',
   brecha: 'Brecha de cobertura comprobada',
   sin_decision: 'Riesgo crítico o alto sin decisión',

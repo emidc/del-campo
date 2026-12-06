@@ -182,7 +182,8 @@ export function NuevoItem({
   )
 }
 
-export function ComentarItem({ parte, item }: { readonly parte: string; readonly item: string }) {
+/** `conPortal`: el ítem se ve en el portal de la empresa, y el comentario puede ir para ella. */
+export function ComentarItem({ parte, item, conPortal = false }: { readonly parte: string; readonly item: string; readonly conPortal?: boolean }) {
   const [estado, guardar] = useActionState(comentarItem, null)
   const formulario = useRef<HTMLFormElement>(null)
   useAlGuardar(estado, () => { formulario.current?.reset() })
@@ -195,6 +196,11 @@ export function ComentarItem({ parte, item }: { readonly parte: string; readonly
         <textarea id={`comentario-${item}`} name="comentario" rows={2} maxLength={4000} required />
       </div>
       <div className="fila">
+        {conPortal ? (
+          <label className="casilla-con-texto">
+            <input type="checkbox" name="para_empresa" value="si" /> Para la empresa (se ve en su portal)
+          </label>
+        ) : null}
         <BotonEnviar className="boton boton--secundario boton--chico">Comentar</BotonEnviar>
       </div>
       <MensajeDeError estado={estado} />
