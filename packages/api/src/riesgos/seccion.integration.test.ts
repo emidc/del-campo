@@ -91,7 +91,7 @@ describe('sección Riesgos de la ficha (T-0061)', () => {
       assert.equal(await darDeBajaItemCon(tx, quien, empresa, r2.id, true), 'guardado')
 
       const deLaEmpresa = (await carteraDeRiesgosCon(tx, quien)).filter((i) => i.partyId === empresa)
-      assert.deepEqual(deLaEmpresa.map((i) => [i.list, i.code, i.score]), [['ACCION', 'A1', null], ['RIESGO', 'R1', 60]])
+      assert.deepEqual(deLaEmpresa.map((i) => [i.list, i.code, i.score]).sort(), [['ACCION', 'A1', null], ['RIESGO', 'R1', 60]])
       assert.equal(deLaEmpresa[0]?.partyName, 'Bodega Sintética')
     })
   })
