@@ -4,6 +4,7 @@
 import type { RiskList } from '@del-campo/api'
 
 export const SUBSECCIONES = [
+  'resumen',
   'riesgos',
   'acciones',
   'transferencia',
@@ -166,4 +167,55 @@ export const filtrarRiesgos = <T extends { readonly fields: Readonly<Record<stri
       (f.celda === null || celdaDe(r.fields) === f.celda) &&
       (buscado === '' || plano(r.fields.riesgo ?? '').includes(buscado)),
   )
+}
+
+// ── Resumen de riesgos de la empresa ────────────────────────────────────────────────────────
+
+/** Estados de una acción que ya no piden trabajo. */
+const CERRADAS = new Set(['Verificada', 'Descartada'])
+
+interface ItemResumible {
+  readonly list: string
+  readonly retired: boolean
+  readonly fields: Readonly<Record<string, string>>
+  readonly score: number | null
+}
+
+export interface ResumenDeRiesgos {
+  readonly porBanda: Readonly<Record<Banda, number>>
+  readonly catastroficos: number
+  readonly sinTratamiento: number
+  readonly acciones: {
+    readonly pendientes: number
+    readonly enCurso: number
+    readonly porVerificar: number
+    readonly vencidas: number
+    readonly cerradas: number
+  }
+}
+
+/** Una acción abierta con fecha objetivo anterior a hoy (AAAA-MM-DD). */
+export const estaVencida = (campos: Readonly<Record<string, string>>, hoy: string): boolean => {
+  const fecha = campos.fecha_objetivo ?? ''
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha < hoy && !CERRADAS.has(campos.estado ?? '')
+}
+
+export const resumirRiesgos = (items: readonly ItemResumible[], hoy: string): ResumenDeRiesgos => {
+  const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
+  const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
+  const porBanda: Record<Banda, number> = { critico: 0, alto: 0, medio: 0, bajo: 0, sin_valorar: 0 }
+  for (const r of riesgos) porBanda[banda(r.score)] += 1
+  const conEstado = (e: string) => acciones.filter((a) => (a.fields.estado ?? 'Pendiente') === e).length
+  return {
+    porBanda,
+    catastroficos: riesgos.filter((r) => esCatastrofico(r.fields)).length,
+    sinTratamiento: riesgos.filter((r) => (r.fields.tratamiento ?? 'Sin decidir') === 'Sin decidir').length,
+    acciones: {
+      pendientes: conEstado('Pendiente'),
+      enCurso: conEstado('En curso'),
+      porVerificar: conEstado('Ejecutada por verificar'),
+      vencidas: acciones.filter((a) => estaVencida(a.fields, hoy)).length,
+      cerradas: acciones.filter((a) => CERRADAS.has(a.fields.estado ?? '')).length,
+    },
+  }
 }

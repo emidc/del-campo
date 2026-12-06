@@ -2797,3 +2797,22 @@ a.mapa-calor__celda:hover {
 .filtros__cuenta {
   margin-left: auto;
 }
+
+.indicadores--bandas {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.indicador--banda {
+  border-left-width: 5px;
+  text-decoration: none;
+}
+
+.indicador--banda.indicador--critico { border-left-color: #b3261e; }
+.indicador--banda.indicador--alto { border-left-color: #c46a0c; }
+.indicador--banda.indicador--medio { border-left-color: #c9a400; }
+.indicador--banda.indicador--bajo { border-left-color: #2f8a57; }
+.indicador--banda.indicador--sin_valorar { border-left-color: var(--borde-control); }
+
+.lista--riesgos .banda {
+  margin-right: 2px;
+}

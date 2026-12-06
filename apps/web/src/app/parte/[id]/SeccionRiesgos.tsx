@@ -2,13 +2,14 @@ import type { Principal, RiskItem, RiskList, RiskListColumn, RiesgosDeEmpresa } 
 import { RISK_LIST_COLUMNS, RISK_LIST_PREFIX, listasDeRiesgos } from '@del-campo/api'
 import Link from 'next/link'
 
+import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, instante } from '@/lib/formato'
 import { consultar } from '@/lib/sesion'
 
 import { BajaDeItem, ComentarItem, EditarItem, NuevoItem } from './ItemDeRiesgo'
 import { FiltrosDeLaLista, IconoCatastrofico, MapaDeCalor, MarcaDeBanda, direccionDeRiesgos } from './MapaDeRiesgos'
 import type { FiltrosDeRiesgos, Subseccion } from './riesgos'
-import { banda, esCatastrofico, filtrarRiesgos, ASPECTO, ESTADO_DE_CONDICION, LISTA_DE, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, SUBSECCIONES, atributo, codigoSiguiente } from './riesgos'
+import { BANDAS, NOMBRE_DE_BANDA, SIN_FILTROS, banda, esCatastrofico, estaVencida, filtrarRiesgos, resumirRiesgos, ASPECTO, ESTADO_DE_CONDICION, LISTA_DE, NIVEL, NOMBRE_DE_LISTA, PRIORIDAD, RESULTADO, SUBSECCIONES, atributo, codigoSiguiente } from './riesgos'
 
 const cuando = (iso: string): string => instante(new Date(iso))
 
@@ -36,6 +37,7 @@ export async function SeccionRiesgos({
   const datos = await consultar(listasDeRiesgos(principal, partyId))
   const activos = (lista: RiskList) => datos.items.filter((i) => i.list === lista && !i.retired).length
   const titulos: Readonly<Record<Subseccion, string>> = {
+    resumen: 'Resumen',
     riesgos: `Riesgos (${String(activos('RIESGO'))})`,
     acciones: `Acciones (${String(activos('ACCION'))})`,
     transferencia: `Transferencia (${String(activos('TRANSFERENCIA'))})`,
@@ -68,6 +70,7 @@ export async function SeccionRiesgos({
           filtros={lista === 'RIESGO' ? filtros : null}
         />
       )}
+      {sub === 'resumen' ? <Resumen partyId={partyId} items={datos.items} enlace={enlace} /> : null}
       {sub === 'relevamientos' ? <Relevamientos datos={datos} /> : null}
       {sub === 'conclusiones' ? <Conclusiones datos={datos} /> : null}
     </>
@@ -371,3 +374,83 @@ function Conclusiones({ datos }: { readonly datos: RiesgosDeEmpresa }) {
   )
 }
 
+
+function Resumen({
+  partyId,
+  items,
+  enlace,
+}: {
+  readonly partyId: string
+  readonly items: readonly RiskItem[]
+  readonly enlace: (s: Subseccion, item?: string) => string
+}) {
+  const hoy = fechaDeHoy()
+  const r = resumirRiesgos(items, hoy)
+  const riesgos = items.filter((i) => i.list === 'RIESGO' && !i.retired)
+  if (riesgos.length === 0) return <p className="meta">Todavía no hay riesgos cargados para esta empresa.</p>
+  const prioritarios = riesgos.filter((i) => ['critico', 'alto'].includes(banda(i.score))).slice(0, 6)
+  const acciones = items.filter((i) => i.list === 'ACCION' && !i.retired)
+  const vencidas = acciones.filter((a) => estaVencida(a.fields, hoy)).slice(0, 5)
+  const enCurso = acciones.filter((a) => a.fields.estado === 'En curso').slice(0, 5 - vencidas.length)
+  const aMirar = [...vencidas, ...enCurso]
+  return (
+    <>
+      <div className="indicadores indicadores--bandas">
+        {[...BANDAS.map((b) => b.clave), 'sin_valorar' as const].map((b) => (
+          <Link key={b} className={`indicador indicador--banda indicador--${b}`} href={direccionDeRiesgos(partyId, { ...SIN_FILTROS, banda: b })}>
+            <span className="indicador__valor">{r.porBanda[b]}</span>
+            <span className="indicador__titulo">{NOMBRE_DE_BANDA[b]}</span>
+          </Link>
+        ))}
+      </div>
+      <p className="meta">
+        {r.catastroficos === 0 ? 'Ningún riesgo con impacto 5.' : (
+          <>
+            <IconoCatastrofico /> {r.catastroficos} {r.catastroficos === 1 ? 'riesgo' : 'riesgos'} con consecuencia catastrófica (impacto 5).
+          </>
+        )}{' '}
+        {r.sinTratamiento} sin decisión de tratamiento.
+      </p>
+      <div className="grid-2 grid-2--par">
+        <section>
+          <h3>Riesgos a atender primero</h3>
+          {prioritarios.length === 0 ? (
+            <p className="meta">No hay riesgos críticos ni altos.</p>
+          ) : (
+            <ul className="lista lista--riesgos">
+              {prioritarios.map((i) => (
+                <li key={i.id}>
+                  <Link href={`${direccionDeRiesgos(partyId, SIN_FILTROS, i.id)}#item`}>{i.code}</Link> {i.fields.riesgo ?? ''}
+                  <p className="meta">
+                    <MarcaDeBanda b={banda(i.score)} />
+                    {esCatastrofico(i.fields) ? <IconoCatastrofico /> : null} · puntaje {i.score} · {i.fields.tratamiento ?? 'Sin decidir'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section>
+          <h3>Acciones</h3>
+          <p>
+            <span className={r.acciones.vencidas > 0 ? 'pendiente' : undefined}>{r.acciones.vencidas} vencidas</span> · {r.acciones.enCurso} en curso ·{' '}
+            {r.acciones.pendientes} pendientes · {r.acciones.porVerificar} por verificar · {r.acciones.cerradas} cerradas
+          </p>
+          {aMirar.length === 0 ? null : (
+            <ul className="lista lista--riesgos">
+              {aMirar.map((a) => (
+                <li key={a.id}>
+                  <Link href={`${enlace('acciones', a.id)}#item`}>{a.code}</Link> {(a.fields.accion ?? '').slice(0, 120)}
+                  <p className="meta">
+                    {estaVencida(a.fields, hoy) ? <span className="pendiente">Vencida el {fecha(a.fields.fecha_objetivo)}</span> : (a.fields.estado ?? 'Pendiente')}
+                    {a.fields.a_cargo_de === undefined ? '' : ` · a cargo de ${a.fields.a_cargo_de}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </>
+  )
+}

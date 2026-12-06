@@ -83,7 +83,7 @@ export default async function PartePage({
     return Array.isArray(valor) ? valor[0] : valor
   }
   const listaPedida = unico('lista')
-  const subRiesgos = esSubseccion(listaPedida) ? listaPedida : 'riesgos'
+  const subRiesgos = esSubseccion(listaPedida) ? listaPedida : 'resumen'
   const itemRiesgo = unico('item') ?? null
   const bandaPedida = unico('banda')
   const filtrosRiesgos: FiltrosDeRiesgos = {
