@@ -1,0 +1,294 @@
+// Las altas de póliza que un agente puede hacer desde el PDF que emitió la compañía: dar de
+// alta al tomador si no existe, crear una póliza nueva, renovar una póliza, registrar una refacturación y sumarle los automotores. Son las mismas altas de
+// la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
+// `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
+
+import { convertProspect, createProspect, listActiveInsurers, listPolicyVehicles, listVehicles, normalizePlate, policyHolder } from '@del-campo/db'
+
+import type { Conexion } from '../acceso/base.ts'
+import { conDatos } from '../acceso/datos.ts'
+import type { DatosDeAutomotor } from '../clientes/automotores.ts'
+import { MENSAJE_DE_AUTOMOTOR, nuevoAutomotorEnPolizaCon, sumarAutomotorAPolizaCon } from '../clientes/automotores.ts'
+import { sql } from '../db.ts'
+import type { PolicyTerms } from '../polizas/edicion.ts'
+import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
+import type { Principal } from '../session/admission.ts'
+import type { Herramienta } from './servidor.ts'
+import { ErrorDeHerramienta } from './servidor.ts'
+
+export interface ContextoPolizas {
+  readonly principal: Principal
+  /** Sólo para tests: la conexión por la que corre `conDatos`. */
+  readonly conexion?: Conexion
+}
+
+type Args = Readonly<Record<string, unknown>>
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const conexion = (c: ContextoPolizas): Conexion => c.conexion ?? sql()
+
+const texto = (a: Args, campo: string): string => {
+  const valor = a[campo]
+  if (valor === undefined || valor === null) return ''
+  if (typeof valor === 'number') return String(valor)
+  if (typeof valor !== 'string') throw new ErrorDeHerramienta(`"${campo}" tiene que ser texto.`)
+  return valor.trim()
+}
+
+const id = (a: Args, campo: string): string => {
+  const valor = texto(a, campo)
+  if (!UUID.test(valor)) throw new ErrorDeHerramienta(`Falta "${campo}" o no es un id válido.`)
+  return valor
+}
+
+const terminos = (a: Args): PolicyTerms => ({
+  termStartDate: texto(a, 'inicio_vigencia'),
+  termEndDate: texto(a, 'fin_vigencia'),
+  premium: texto(a, 'prima'),
+  totalPremium: texto(a, 'premio'),
+  sumInsured: texto(a, 'suma_asegurada'),
+  currency: texto(a, 'moneda'),
+  producer: texto(a, 'productor'),
+  riskType: texto(a, 'tipo_riesgo'),
+  paymentMethod: texto(a, 'forma_pago'),
+  renewalMode: texto(a, 'renovacion').toUpperCase() === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
+  driveUrl: texto(a, 'drive_url'),
+})
+
+const PROPIEDADES_DEL_ALTA = {
+  inicio_vigencia: { type: 'string', description: 'AAAA-MM-DD' },
+  fin_vigencia: { type: 'string', description: 'AAAA-MM-DD, posterior al inicio' },
+  prima: { type: 'string', description: 'Importe de la prima, por ejemplo 243731.03' },
+  premio: { type: 'string', description: 'Importe del premio total, con impuestos' },
+  suma_asegurada: { type: 'string', description: 'Suma asegurada total. Vacío si la póliza no la informa' },
+  moneda: { type: 'string', description: 'ARS o USD' },
+  productor: { type: 'string', description: 'Quién del equipo lleva la póliza, como figura en Broker OS' },
+  tipo_riesgo: { type: 'string', description: 'Ramo como lo usa Broker OS: Automotor, Flota automotor, Combinado familiar...' },
+  forma_pago: { type: 'string', description: 'Debito, Tarjeta de Credito, CBU Bancario, Efectivo...' },
+  renovacion: { type: 'string', enum: ['MANUAL', 'AUTOMATIC'] },
+  drive_url: { type: 'string', description: 'URL del PDF en Drive: https://drive.google.com/file/d/…' },
+} as const
+
+const CAMPOS_DEL_ALTA = ['inicio_vigencia', 'fin_vigencia', 'prima', 'premio', 'moneda', 'tipo_riesgo', 'drive_url'] as const
+
+const listarCompanias: Herramienta<ContextoPolizas> = {
+  name: 'listar_companias',
+  description: 'Lista las compañías activas con su id, para crear_poliza y renovar_poliza.',
+  soloLectura: true,
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  ejecutar: async (c) => ({ companias: await conDatos(conexion(c), c.principal, (tx) => listActiveInsurers(tx)) }),
+}
+
+const renovarPoliza: Herramienta<ContextoPolizas> = {
+  name: 'renovar_poliza',
+  description:
+    'Carga la póliza nueva que renueva a otra, como Renovar en la app: queda Vigente, con el mismo tomador, ' +
+    'vinculada a la anterior, y la anterior pasa a Renovada. compania_id es la de la nueva póliza (la de la anterior ' +
+    'si no cambió; si no, de listar_companias). No se deshace desde acá: llamarla sólo con los datos que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      poliza_anterior_id: { type: 'string', description: 'Id de la póliza que se renueva' },
+      numero: { type: 'string', description: 'Número de la póliza nueva, tal como figura en el PDF' },
+      compania_id: { type: 'string' },
+      ...PROPIEDADES_DEL_ALTA,
+    },
+    required: ['poliza_anterior_id', 'numero', 'compania_id', ...CAMPOS_DEL_ALTA],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const r = await renovarPolizaCon(conexion(c), c.principal, {
+      ...terminos(a),
+      previousPolicyId: id(a, 'poliza_anterior_id'),
+      policyNumber: texto(a, 'numero'),
+      insurerId: id(a, 'compania_id'),
+    })
+    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
+    return { poliza_id: r.policyId }
+  },
+}
+
+/** El cliente se crea como en la app: alta de prospecto y conversión, que exige CUIT o DNI sin repetir. */
+class Rechazo extends Error {}
+
+const crearCliente: Herramienta<ContextoPolizas> = {
+  name: 'crear_cliente',
+  description:
+    'Da de alta al tomador de una póliza nueva cuando no está en Broker OS (buscarlo antes por CUIT o DNI con ' +
+    'buscar_clientes). Empresa con razón social y CUIT; persona con nombre, apellido y DNI. Si ya hay un cliente con ' +
+    'ese CUIT o DNI no crea nada y devuelve su id. Llamarla sólo con los datos que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      tipo: { type: 'string', enum: ['empresa', 'persona'] },
+      razon_social: { type: 'string', description: 'Empresa' },
+      nombre: { type: 'string', description: 'Persona' },
+      apellido: { type: 'string', description: 'Persona' },
+      cuit: { type: 'string', description: 'Empresa' },
+      dni: { type: 'string', description: 'Persona' },
+      email: { type: 'string' },
+      telefono: { type: 'string', description: 'Con característica, por ejemplo 261 555 0101' },
+    },
+    required: ['tipo'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const tipo = texto(a, 'tipo').toLowerCase()
+    if (tipo !== 'empresa' && tipo !== 'persona') throw new ErrorDeHerramienta('"tipo" es empresa o persona.')
+    const empresa = tipo === 'empresa'
+    const identificador = texto(a, empresa ? 'cuit' : 'dni')
+    if (identificador === '') throw new ErrorDeHerramienta(empresa ? 'Falta "cuit".' : 'Falta "dni".')
+    try {
+      return await conDatos(conexion(c), c.principal, async (tx) => {
+        const alta = await createProspect(tx, {
+          kind: empresa ? 'ORGANIZATION' : 'PERSON',
+          origin: 'MANUAL',
+          name: texto(a, empresa ? 'razon_social' : 'nombre'),
+          lastName: empresa ? '' : texto(a, 'apellido'),
+          identifier: identificador,
+          phone: texto(a, 'telefono'),
+          email: texto(a, 'email'),
+          driveFolderUrl: '',
+        })
+        if (alta.kind === 'invalid') throw new Rechazo(alta.message)
+        const r = await convertProspect(tx, alta.partyId)
+        if (r.kind === 'duplicate')
+          throw new Rechazo(`Ya existe ${r.displayName} con ${r.field} ${r.value} (cliente_id ${r.partyId}). Usar ese cliente.`)
+        if (r.kind !== 'ok') throw new Rechazo('No se pudo dar de alta al cliente.')
+        return { cliente_id: alta.partyId }
+      })
+    } catch (error) {
+      if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
+      throw error
+    }
+  },
+}
+
+const crearPoliza: Herramienta<ContextoPolizas> = {
+  name: 'crear_poliza',
+  description:
+    'Carga una póliza que no renueva a ninguna (cliente nuevo o riesgo nuevo): queda Vigente con el tomador ' +
+    'cliente_id. Si la póliza renueva a otra del mismo tomador, usar renovar_poliza. No se deshace desde acá: ' +
+    'llamarla sólo con los datos que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cliente_id: { type: 'string', description: 'Id del tomador, de buscar_clientes' },
+      numero: { type: 'string', description: 'Número de la póliza, tal como figura en el PDF' },
+      compania_id: { type: 'string', description: 'De listar_companias' },
+      ...PROPIEDADES_DEL_ALTA,
+    },
+    required: ['cliente_id', 'numero', 'compania_id', ...CAMPOS_DEL_ALTA],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const r = await crearPolizaCon(conexion(c), c.principal, {
+      ...terminos(a),
+      holderPartyId: id(a, 'cliente_id'),
+      policyNumber: texto(a, 'numero'),
+      insurerId: id(a, 'compania_id'),
+    })
+    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe un cliente activo con ese id.')
+    return { poliza_id: r.policyId }
+  },
+}
+
+const registrarRefacturacion: Herramienta<ContextoPolizas> = {
+  name: 'registrar_refacturacion',
+  description:
+    'Registra un endoso de refacturación en una póliza, como en la app: crea una versión nueva que rige desde ' +
+    '"desde" y cierra la anterior ese día. Sin numero_endoso usa el siguiente libre. Llamarla sólo con los datos ' +
+    'que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      poliza_id: { type: 'string' },
+      desde: { type: 'string', description: 'AAAA-MM-DD, desde cuándo rige el endoso' },
+      numero_endoso: { type: 'integer', minimum: 1 },
+      ...PROPIEDADES_DEL_ALTA,
+    },
+    required: ['poliza_id', 'desde', ...CAMPOS_DEL_ALTA],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const poliza = id(a, 'poliza_id')
+    const pedido = a.numero_endoso
+    if (pedido !== undefined && pedido !== null && (typeof pedido !== 'number' || !Number.isInteger(pedido) || pedido < 1))
+      throw new ErrorDeHerramienta('"numero_endoso" es un entero mayor que cero.')
+    const numero = typeof pedido === 'number' ? pedido : await siguienteEndosoCon(conexion(c), c.principal, poliza)
+    const r = await refacturarCon(conexion(c), c.principal, { ...terminos(a), policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
+    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe una póliza con ese id.')
+    if (r.kind === 'taken') throw new ErrorDeHerramienta(`El endoso ${String(numero)} ya está en la póliza. El próximo libre es el ${String(r.next)}.`)
+    return { poliza_id: poliza, numero_endoso: r.endorsementNumber }
+  },
+}
+
+const automotor = (valor: unknown): DatosDeAutomotor => {
+  if (typeof valor !== 'object' || valor === null) throw new ErrorDeHerramienta('Cada automotor va con patente, marca, modelo y año.')
+  const a = valor as Args
+  return { patente: texto(a, 'patente'), marca: texto(a, 'marca'), modelo: texto(a, 'modelo'), anio: texto(a, 'anio') }
+}
+
+const sumarAutomotores: Herramienta<ContextoPolizas> = {
+  name: 'sumar_automotores',
+  description:
+    'Suma automotores a una póliza. Si el tomador ya tiene esa patente cargada, la vincula; si no, la carga en el ' +
+    'tomador y la vincula. Devuelve el resultado de cada patente.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      poliza_id: { type: 'string' },
+      automotores: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            patente: { type: 'string' },
+            marca: { type: 'string' },
+            modelo: { type: 'string' },
+            anio: { type: 'string', description: 'Cuatro cifras' },
+          },
+          required: ['patente', 'marca', 'modelo', 'anio'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['poliza_id', 'automotores'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const poliza = id(a, 'poliza_id')
+    if (!Array.isArray(a.automotores) || a.automotores.length === 0) throw new ErrorDeHerramienta('Falta "automotores".')
+    const pedidos = a.automotores.map(automotor)
+    const { enLaPoliza, delTomador } = await conDatos(conexion(c), c.principal, async (tx) => {
+      const tomador = await policyHolder(tx, poliza)
+      return { enLaPoliza: await listPolicyVehicles(tx, poliza), delTomador: tomador === null ? [] : await listVehicles(tx, tomador) }
+    })
+    const resultados = []
+    for (const pedido of pedidos) {
+      const patente = normalizePlate(pedido.patente)
+      if (patente !== null && enLaPoliza.some((v) => v.plate === patente)) {
+        resultados.push({ patente, resultado: 'ya estaba en la póliza' })
+        continue
+      }
+      const existente = patente === null ? undefined : delTomador.find((v) => v.plate === patente)
+      const r =
+        existente === undefined
+          ? await nuevoAutomotorEnPolizaCon(conexion(c), c.principal, poliza, pedido)
+          : await sumarAutomotorAPolizaCon(conexion(c), c.principal, poliza, existente.id)
+      resultados.push({ patente: patente ?? pedido.patente, resultado: r === 'guardado' ? 'vinculado' : MENSAJE_DE_AUTOMOTOR[r] })
+    }
+    return { resultados }
+  },
+}
+
+export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearCliente, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores]

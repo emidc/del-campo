@@ -1,0 +1,209 @@
+// Las altas de póliza del MCP como las llama el agente: por `conDatos`, a nombre de quien
+// conectó el agente, contra Postgres real con datos sintéticos y cada caso revertido.
+
+import assert from 'node:assert/strict'
+import { after, describe, it } from 'node:test'
+
+import postgres from 'postgres'
+
+import type { Principal } from '../session/admission.ts'
+import type { ContextoPolizas } from './herramientas-polizas.ts'
+import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
+import { ErrorDeHerramienta } from './servidor.ts'
+
+const databaseUrl = process.env.DATABASE_URL
+if (databaseUrl === undefined || databaseUrl === '') {
+  throw new Error('DATABASE_URL no está configurada: las herramientas de pólizas requieren PostgreSQL real.')
+}
+
+const sql = postgres(databaseUrl, { max: 1, prepare: false, onnotice: () => undefined })
+
+after(async () => {
+  await sql.end()
+})
+
+class Rollback extends Error {}
+
+const descartable = async (accion: (tx: postgres.TransactionSql) => Promise<void>): Promise<void> => {
+  try {
+    await sql.begin(async (tx) => {
+      await accion(tx)
+      throw new Rollback()
+    })
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error
+  }
+}
+
+const quien: Principal = { sub: 'sub-agente', email: 'sub-agente@sintetico.test', displayName: null }
+
+const uno = <T>(filas: readonly T[]): T => {
+  const [fila] = filas
+  if (fila === undefined) throw new Error('se esperaba una fila')
+  return fila
+}
+
+interface Mundo {
+  readonly empresa: string
+  readonly aseguradora: string
+  readonly poliza: string
+}
+
+const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
+  const org = async (nombre: string): Promise<string> => {
+    const id = uno(await tx<{ id: string }[]>`insert into party (kind, display_name_cache) values ('ORGANIZATION', ${nombre}) returning id`).id
+    await tx`insert into organization_profile (party_id, legal_name) values (${id}, ${nombre})`
+    return id
+  }
+  const empresa = await org('Bodega Sintética SA')
+  const aseguradora = uno(
+    await tx<{ id: string }[]>`insert into insurer (organization_party_id, canonical_name) values (${await org('Aseguradora Sintética')}, 'Aseguradora Sintética') returning id`,
+  ).id
+  const poliza = uno(await tx<{ id: string }[]>`insert into policy (insurer_id, policy_number) values (${aseguradora}, 'SINT-FLOTA-1') returning id`).id
+  await tx`
+    insert into policy_version (policy_id, version_number, effective_from, holder_party_id, product_reference,
+                                term_start_date, term_end_date, renewal_mode, status, source_event_type)
+    values (${poliza}, 1, '2026-06-01', ${empresa}, 'Flota automotor', '2026-06-01', '2026-12-01', 'MANUAL', 'ACTIVE', 'ISSUANCE')
+  `
+  const usuario = uno(
+    await tx<{ id: string }[]>`
+      insert into app_user (email, status, auth_provider, role, display_name)
+      values ('sub-agente@sintetico.test', 'ACTIVE', 'google', 'OPERADOR', 'Manu') returning id
+    `,
+  ).id
+  await tx`insert into user_credential (user_id, provider, subject) values (${usuario}, 'google', 'sub-agente')`
+  return { empresa, aseguradora, poliza }
+}
+
+const llamar = async <T = Record<string, unknown>>(tx: postgres.TransactionSql, nombre: string, argumentos: Record<string, unknown>): Promise<T> => {
+  const h = HERRAMIENTAS_POLIZAS.find((x) => x.name === nombre)
+  if (h === undefined) throw new Error(`no existe ${nombre}`)
+  const contexto: ContextoPolizas = { principal: quien, conexion: tx }
+  return JSON.parse(JSON.stringify(await h.ejecutar(contexto, argumentos))) as T
+}
+
+const rechaza = async (promesa: Promise<unknown>, patron: RegExp): Promise<void> => {
+  await assert.rejects(promesa, (error) => {
+    assert.ok(error instanceof ErrorDeHerramienta, String(error))
+    assert.match(error.message, patron)
+    return true
+  })
+}
+
+const alta = {
+  prima: '243.731,03',
+  premio: '323201.97',
+  suma_asegurada: '79000000',
+  moneda: 'ARS',
+  productor: 'Jimena Gonzalez',
+  tipo_riesgo: 'Flota automotor',
+  forma_pago: 'Debito',
+  renovacion: 'MANUAL',
+  drive_url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view',
+}
+
+describe('herramientas MCP de alta de pólizas', () => {
+  it('lista las compañías activas', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const { companias } = await llamar<{ companias: { id: string; name: string }[] }>(tx, 'listar_companias', {})
+      assert.ok(companias.some((c) => c.id === m.aseguradora))
+    })
+  })
+
+  it('renueva la póliza: la nueva queda Vigente con el mismo tomador y la anterior Renovada', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'renovar_poliza', {
+        ...alta, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-2', compania_id: m.aseguradora,
+        inicio_vigencia: '2026-12-01', fin_vigencia: '2027-01-01',
+      })
+      const nueva = uno(await tx<{ renewed_from_policy_id: string; holder_party_id: string; status: string; premium: string; drive_url: string }[]>`
+        select p.renewed_from_policy_id, v.holder_party_id, v.status, v.premium::text, p.drive_url
+        from policy p join policy_version v on v.policy_id = p.id where p.id = ${poliza_id}`)
+      assert.equal(nueva.renewed_from_policy_id, m.poliza)
+      assert.equal(nueva.holder_party_id, m.empresa)
+      assert.equal(nueva.status, 'ACTIVE')
+      assert.equal(nueva.premium, '243731.03')
+      assert.equal(nueva.drive_url, alta.drive_url)
+      const anterior = uno(await tx<{ status: string }[]>`select status from policy_version where policy_id = ${m.poliza}`)
+      assert.equal(anterior.status, 'RENEWED')
+      await rechaza(
+        llamar(tx, 'renovar_poliza', { ...alta, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-3', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-01-01' }),
+        /ya está renovada/,
+      )
+    })
+  })
+
+  it('da de alta al tomador y no duplica un CUIT existente', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update organization_profile set cuit = '30-70604692-1' where party_id = ${m.empresa}`
+      const { cliente_id } = await llamar<{ cliente_id: string }>(tx, 'crear_cliente', {
+        tipo: 'persona', nombre: 'ana', apellido: 'pérez', dni: '30123456', email: 'ana@ejemplo.test',
+      })
+      const persona = uno(await tx<{ dni: string; prospecto: boolean }[]>`
+        select pp.dni, exists (select 1 from party_role r where r.party_id = pp.party_id and r.role = 'PROSPECT' and r.valid_to is null) as prospecto
+        from person_profile pp where pp.party_id = ${cliente_id}`)
+      assert.equal(persona.dni.replace(/\D/g, ''), '30123456')
+      assert.equal(persona.prospecto, false)
+      await rechaza(llamar(tx, 'crear_cliente', { tipo: 'empresa', razon_social: 'Bodega Copia SA', cuit: '30706046921' }), new RegExp(m.empresa))
+      const copias = await tx<{ n: number }[]>`select count(*)::int as n from organization_profile where legal_name ilike 'bodega copia%'`
+      assert.equal(uno(copias).n, 0)
+    })
+  })
+
+  it('crea una póliza sin anterior, Vigente con el tomador indicado, y rechaza un número repetido', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-AP-1', compania_id: m.aseguradora, tipo_riesgo: 'Accidentes personales', inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', datos)
+      const nueva = uno(await tx<{ renewed_from_policy_id: string | null; holder_party_id: string; status: string; product_reference: string }[]>`
+        select p.renewed_from_policy_id, v.holder_party_id, v.status, v.product_reference
+        from policy p join policy_version v on v.policy_id = p.id where p.id = ${poliza_id}`)
+      assert.equal(nueva.renewed_from_policy_id, null)
+      assert.equal(nueva.holder_party_id, m.empresa)
+      assert.equal(nueva.status, 'ACTIVE')
+      assert.equal(nueva.product_reference, 'Accidentes personales')
+      await rechaza(llamar(tx, 'crear_poliza', datos), /Ya existe la póliza SINT-AP-1/)
+    })
+  })
+
+  it('registra una refacturación con el siguiente endoso y rechaza un número usado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const r = await llamar<{ numero_endoso: number }>(tx, 'registrar_refacturacion', {
+        ...alta, poliza_id: m.poliza, desde: '2026-07-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-08-01',
+      })
+      assert.equal(r.numero_endoso, 1)
+      const versiones = await tx<{ n: number }[]>`select count(*)::int as n from policy_version where policy_id = ${m.poliza}`
+      assert.equal(uno(versiones).n, 2)
+      await rechaza(
+        llamar(tx, 'registrar_refacturacion', { ...alta, poliza_id: m.poliza, desde: '2026-08-01', numero_endoso: 1, inicio_vigencia: '2026-06-01', fin_vigencia: '2026-09-01' }),
+        /próximo libre es el 2/,
+      )
+    })
+  })
+
+  it('suma automotores: carga los nuevos y no repite los que ya están', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const autos = [{ patente: 'AB 121 WW', marca: 'Chevrolet', modelo: 'Onix', anio: '2017' }]
+      const primera = await llamar<{ resultados: { patente: string; resultado: string }[] }>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', resultado: 'vinculado' }])
+      const segunda = await llamar<{ resultados: { patente: string; resultado: string }[] }>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', resultado: 'ya estaba en la póliza' }])
+    })
+  })
+
+  it('rechaza un alta sin Drive válido o con ids inválidos', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await rechaza(llamar(tx, 'renovar_poliza', { ...alta, poliza_anterior_id: 'x', numero: 'N', compania_id: m.aseguradora }), /poliza_anterior_id/)
+      await rechaza(
+        llamar(tx, 'registrar_refacturacion', { ...alta, drive_url: 'https://example.com/a.pdf', poliza_id: m.poliza, desde: '2026-07-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-08-01' }),
+        /Drive/,
+      )
+    })
+  })
+})

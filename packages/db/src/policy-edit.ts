@@ -374,6 +374,55 @@ export const renewPolicy = async (sql: QueryExecutor, input: RenewalInput): Prom
   return { kind: 'ok', policyId: creada.id }
 }
 
+export interface NewPolicyInput extends PolicyTerms {
+  readonly holderPartyId: string
+  readonly policyNumber: string
+  readonly insurerId: string
+}
+
+/**
+ * Crea una póliza que no renueva a ninguna: el alta de un cliente nuevo o de un riesgo que
+ * el cliente no tenía. Queda Vigente, con el tomador indicado. El número identifica a la
+ * póliza junto con la compañía.
+ */
+export const createPolicy = async (sql: QueryExecutor, input: NewPolicyInput): Promise<RenewResult> => {
+  const numero = input.policyNumber.trim()
+  if (numero === '' || numero.length > 60) return { kind: 'invalid', message: 'Falta el número de la póliza.' }
+  const terms = cleanTerms(input)
+  if (typeof terms === 'string') return { kind: 'invalid', message: terms }
+  const drive = cleanDriveFileUrl(input.driveUrl)
+  if (drive === undefined) return { kind: 'invalid', message: DRIVE_INVALIDO }
+
+  const [tomador] = await sql<{ id: string }[]>`select id from party where id = ${input.holderPartyId} and status = 'ACTIVE'`
+  if (tomador === undefined) return { kind: 'not_found' }
+  const [compania] = await sql<{ id: string }[]>`select id from insurer where id = ${input.insurerId}`
+  if (compania === undefined) return { kind: 'invalid', message: 'Elegí la compañía.' }
+
+  const [creada] = await sql<{ id: string }[]>`
+    insert into policy (insurer_id, policy_number, drive_url)
+    values (${compania.id}, ${numero}, ${drive})
+    on conflict (insurer_id, policy_number) do nothing
+    returning id`
+  if (creada === undefined)
+    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.` }
+
+  await sql`
+    insert into policy_version (
+      policy_id, version_number, effective_from, effective_to, holder_party_id, product_reference,
+      term_start_date, term_end_date, renewal_mode, premium, currency, status,
+      producer, total_premium, sum_insured, payment_method, source_event_type, source_event_id
+    ) values (
+      ${creada.id}, 1, ${terms.termStartDate}::date, null, ${tomador.id}, ${terms.riskType},
+      ${terms.termStartDate}::date, ${terms.termEndDate}::date, ${terms.renewalMode}, ${terms.premium}::numeric,
+      ${terms.currency}, ${POLICY_STATUS.vigente}, ${terms.producer}, ${terms.totalPremium}::numeric,
+      ${terms.sumInsured}::numeric, ${terms.paymentMethod}, 'BrokerOS.alta', ${creada.id}
+    )`
+  await sql`
+    insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+    values (authz.usuario(), 'app', 'policy.create', 'policy', ${creada.id}, 'ok')`
+  return { kind: 'ok', policyId: creada.id }
+}
+
 /** El número de endoso que sigue en esa póliza: el mayor número entero registrado, más uno. */
 export const nextEndorsementNumber = async (sql: QueryExecutor, policyId: string): Promise<number> => {
   const [fila] = await sql<{ ultimo: number | null }[]>`

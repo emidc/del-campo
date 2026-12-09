@@ -7,6 +7,7 @@ import type {
   DeleteBlocker,
   EditResult,
   EndorsementEdit,
+  NewPolicyInput,
   PolicyEdit,
   PolicyField,
   PolicyTerms,
@@ -18,6 +19,7 @@ import type {
 import {
   POLICY_FIELDS,
   cancelOption,
+  createPolicy,
   deletePolicy,
   effectiveStatus,
   expirePolicies,
@@ -39,7 +41,7 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { DeleteBlocker, EditResult, EndorsementEdit, PolicyEdit, PolicyField, PolicyTerms, RebillingInput, RebillingResult, RenewResult, RenewalInput }
+export type { DeleteBlocker, EditResult, EndorsementEdit, NewPolicyInput, PolicyEdit, PolicyField, PolicyTerms, RebillingInput, RebillingResult, RenewResult, RenewalInput }
 export { POLICY_FIELDS, cancelOption, effectiveStatus, inForce as enVigencia, isPolicyField, todayInMendoza }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -74,6 +76,11 @@ export const renovarPolizaCon = (conexion: Conexion, principal: Principal, datos
   esUuid(datos.previousPolicyId) && esUuid(datos.insurerId)
     ? conDatos(conexion, principal, (tx) => renewPolicy(tx, datos))
     : Promise.resolve({ kind: 'invalid', message: 'Elegí la compañía.' })
+
+export const crearPolizaCon = (conexion: Conexion, principal: Principal, datos: NewPolicyInput): Promise<RenewResult> =>
+  esUuid(datos.holderPartyId) && esUuid(datos.insurerId)
+    ? conDatos(conexion, principal, (tx) => createPolicy(tx, datos))
+    : Promise.resolve({ kind: 'invalid', message: 'Falta el tomador o la compañía.' })
 
 export const siguienteEndosoCon = (conexion: Conexion, principal: Principal, policyId: string): Promise<number> =>
   esUuid(policyId) ? conDatos(conexion, principal, (tx) => nextEndorsementNumber(tx, policyId)) : Promise.resolve(1)
