@@ -193,6 +193,7 @@ export {
   parseAmount,
   registerRebilling,
   renewPolicy,
+  createPolicy,
   setPolicyCancelled,
   statusFromZoho,
   todayInMendoza,
@@ -210,6 +211,7 @@ export type {
   RebillingInput,
   RebillingResult,
   RenewResult,
+  NewPolicyInput,
   RenewalInput,
 } from './policy-edit.ts'
 export {
