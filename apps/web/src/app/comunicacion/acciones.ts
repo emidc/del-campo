@@ -4,7 +4,7 @@
 // La clave de idempotencia viene del formulario: reenviar el mismo formulario no manda dos
 // veces el mensaje.
 
-import { crearProspectoDeConversacion, isProspectOrigin, responderConversacion, vincularConversacion } from '@del-campo/api'
+import { crearProspectoDeConversacion, desconectarCorreo, isProspectOrigin, responderConversacion, vincularConversacion } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
@@ -78,4 +78,12 @@ export async function crearProspecto(_previo: Resultado, form: FormData): Promis
   revalidatePath('/comunicacion')
   revalidatePath('/clientes')
   redirect(`/comunicacion/${String(id)}?v=prospecto`)
+}
+
+/** T-0073 — Desconecta el Gmail de quien está en sesión: revoca el permiso en Google y lo borra. */
+export async function desconectarGmail(): Promise<void> {
+  const principal = await requireAdmitted()
+  await consultar(desconectarCorreo(principal))
+  revalidatePath('/comunicacion')
+  redirect('/comunicacion?correo=desconectado')
 }

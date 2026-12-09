@@ -414,3 +414,8 @@ export {
   tieneCuotas,
 } from './polizas/cuotas.ts'
 export type { CuotasDePoliza, DatosDeCuotas, Installment, Pago, ResultadoDeCuotas } from './polizas/cuotas.ts'
+
+// T-0073 — Correos del equipo guardados en Broker OS.
+export { conectarCorreo, desconectarCorreo, miCasilla, tareaDeCorreo, volverDeGoogle } from './correo/entrada.ts'
+export { CORREO_REDIRECT_PATH, ETIQUETA as ETIQUETA_DE_CORREO } from './correo/config.ts'
+export type { MiCasilla } from './correo/conexion.ts'

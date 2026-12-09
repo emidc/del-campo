@@ -21,7 +21,7 @@
 # PROVISIONAL exige `falsified_by`. OPEN exige `unblocked_by`.
 
 version: 1
-updated: 2026-11-13
+updated: 2026-12-09
 
 decisions:
 
@@ -128,7 +128,7 @@ decisions:
 
   - id: D-0010
     title: Gmail es el system of record de email; no se copian los cuerpos
-    status: ACCEPTED
+    status: SUPERSEDED
     date: 2026-09-07
     source: CHARTER §19
     statement: >
@@ -1846,3 +1846,26 @@ decisions:
       de frentes. Las reglas vigentes son las de ENGINEERING_RULES.md desde esta fecha.
       Toda decisión anterior que contradiga a ésta queda sin efecto en lo que la
       contradiga, aunque no figure en la lista de reemplazadas.
+
+  # ── Correo del equipo (hilo «Integrar casillas de correo con Broker OS») ───
+  - id: D-0091
+    title: Broker OS guarda una copia de los correos que el equipo marca en Gmail
+    status: ACCEPTED
+    date: 2026-12-09
+    supersedes: [D-0010]
+    source: >
+      Propuesta de Manuel (conectar todas las casillas a Broker OS) refinada y aprobada por
+      el owner el 2026-12-09 en el hilo «Integrar casillas de correo con Broker OS»: las
+      dos vías para marcar desde la primera entrega, copiar todo aunque tenga datos
+      bancarios y dejar «Por vincular» lo que no se reconoce. T-0073.
+    statement: >
+      Cada integrante del equipo conecta su propio Gmail a Broker OS con permiso de
+      lectura, desde una app OAuth interna del Workspace. Lo que marca con la etiqueta
+      «Broker OS» (o, más adelante, desde Broker OS) se copia entero a Broker OS: texto,
+      encabezados y adjuntos, éstos en un bucket privado de Supabase Storage del mismo
+      proyecto. Lo copiado lo ve todo el equipo y queda aunque se borre de Gmail o se
+      cierre la casilla; lo no marcado no se guarda. Un correo se guarda una vez por su
+      Message-ID aunque esté en varias casillas. El hilo se vincula al cliente cuando las
+      direcciones de afuera del equipo llevan a uno solo; si no, queda «Por vincular».
+      Los datos bancarios se guardan como llegaron; si un agente de IA lee estos correos,
+      se le ocultan antes.
