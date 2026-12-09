@@ -1,9 +1,9 @@
-// Las altas de póliza que un agente puede hacer desde el PDF que emitió la compañía: crear una
-// póliza nueva, renovar una póliza, registrar una refacturación y sumarle los automotores. Son las mismas altas de
+// Las altas de póliza que un agente puede hacer desde el PDF que emitió la compañía: dar de
+// alta al tomador si no existe, crear una póliza nueva, renovar una póliza, registrar una refacturación y sumarle los automotores. Son las mismas altas de
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import { listActiveInsurers, listPolicyVehicles, listVehicles, normalizePlate, policyHolder } from '@del-campo/db'
+import { convertProspect, createProspect, listActiveInsurers, listPolicyVehicles, listVehicles, normalizePlate, policyHolder } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -108,6 +108,63 @@ const renovarPoliza: Herramienta<ContextoPolizas> = {
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
     return { poliza_id: r.policyId }
+  },
+}
+
+/** El cliente se crea como en la app: alta de prospecto y conversión, que exige CUIT o DNI sin repetir. */
+class Rechazo extends Error {}
+
+const crearCliente: Herramienta<ContextoPolizas> = {
+  name: 'crear_cliente',
+  description:
+    'Da de alta al tomador de una póliza nueva cuando no está en Broker OS (buscarlo antes por CUIT o DNI con ' +
+    'buscar_clientes). Empresa con razón social y CUIT; persona con nombre, apellido y DNI. Si ya hay un cliente con ' +
+    'ese CUIT o DNI no crea nada y devuelve su id. Llamarla sólo con los datos que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      tipo: { type: 'string', enum: ['empresa', 'persona'] },
+      razon_social: { type: 'string', description: 'Empresa' },
+      nombre: { type: 'string', description: 'Persona' },
+      apellido: { type: 'string', description: 'Persona' },
+      cuit: { type: 'string', description: 'Empresa' },
+      dni: { type: 'string', description: 'Persona' },
+      email: { type: 'string' },
+      telefono: { type: 'string', description: 'Con característica, por ejemplo 261 555 0101' },
+    },
+    required: ['tipo'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const tipo = texto(a, 'tipo').toLowerCase()
+    if (tipo !== 'empresa' && tipo !== 'persona') throw new ErrorDeHerramienta('"tipo" es empresa o persona.')
+    const empresa = tipo === 'empresa'
+    const identificador = texto(a, empresa ? 'cuit' : 'dni')
+    if (identificador === '') throw new ErrorDeHerramienta(empresa ? 'Falta "cuit".' : 'Falta "dni".')
+    try {
+      return await conDatos(conexion(c), c.principal, async (tx) => {
+        const alta = await createProspect(tx, {
+          kind: empresa ? 'ORGANIZATION' : 'PERSON',
+          origin: 'MANUAL',
+          name: texto(a, empresa ? 'razon_social' : 'nombre'),
+          lastName: empresa ? '' : texto(a, 'apellido'),
+          identifier: identificador,
+          phone: texto(a, 'telefono'),
+          email: texto(a, 'email'),
+          driveFolderUrl: '',
+        })
+        if (alta.kind === 'invalid') throw new Rechazo(alta.message)
+        const r = await convertProspect(tx, alta.partyId)
+        if (r.kind === 'duplicate')
+          throw new Rechazo(`Ya existe ${r.displayName} con ${r.field} ${r.value} (cliente_id ${r.partyId}). Usar ese cliente.`)
+        if (r.kind !== 'ok') throw new Rechazo('No se pudo dar de alta al cliente.')
+        return { cliente_id: alta.partyId }
+      })
+    } catch (error) {
+      if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
+      throw error
+    }
   },
 }
 
@@ -234,4 +291,4 @@ const sumarAutomotores: Herramienta<ContextoPolizas> = {
   },
 }
 
-export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores]
+export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearCliente, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores]

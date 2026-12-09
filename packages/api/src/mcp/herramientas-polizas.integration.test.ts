@@ -135,6 +135,24 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('da de alta al tomador y no duplica un CUIT existente', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update organization_profile set cuit = '30-70604692-1' where party_id = ${m.empresa}`
+      const { cliente_id } = await llamar<{ cliente_id: string }>(tx, 'crear_cliente', {
+        tipo: 'persona', nombre: 'ana', apellido: 'pérez', dni: '30123456', email: 'ana@ejemplo.test',
+      })
+      const persona = uno(await tx<{ dni: string; prospecto: boolean }[]>`
+        select pp.dni, exists (select 1 from party_role r where r.party_id = pp.party_id and r.role = 'PROSPECT' and r.valid_to is null) as prospecto
+        from person_profile pp where pp.party_id = ${cliente_id}`)
+      assert.equal(persona.dni.replace(/\D/g, ''), '30123456')
+      assert.equal(persona.prospecto, false)
+      await rechaza(llamar(tx, 'crear_cliente', { tipo: 'empresa', razon_social: 'Bodega Copia SA', cuit: '30706046921' }), new RegExp(m.empresa))
+      const copias = await tx<{ n: number }[]>`select count(*)::int as n from organization_profile where legal_name ilike 'bodega copia%'`
+      assert.equal(uno(copias).n, 0)
+    })
+  })
+
   it('crea una póliza sin anterior, Vigente con el tomador indicado, y rechaza un número repetido', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)

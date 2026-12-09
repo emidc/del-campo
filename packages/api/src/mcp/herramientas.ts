@@ -148,7 +148,7 @@ export const HERRAMIENTAS_MCP: readonly Herramienta<ContextoMcp>[] = [
 export const INSTRUCCIONES_MCP =
   'Broker OS es el sistema de Del Campo Broker. Estas herramientas leen clientes y pólizas reales con el usuario ' +
   'de la persona del equipo que conectó el agente. Los datos provienen del último lote importado de Zoho y pueden ' +
-  'no estar al día. No inventar datos que las herramientas no devuelvan. crear_poliza, renovar_poliza, registrar_refacturacion y ' +
+  'no estar al día. No inventar datos que las herramientas no devuelvan. crear_cliente, crear_poliza, renovar_poliza, registrar_refacturacion y ' +
   'sumar_automotores cargan pólizas como lo haría la persona en la app: llamarlas sólo después de que la persona ' +
   'aprobó los datos en la conversación. Las herramientas de riesgos guardan el ' +
   'trabajo del agente firmado con su nombre y versión; lo que propone queda para que una persona del equipo lo revise ' +
