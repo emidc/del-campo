@@ -1200,6 +1200,19 @@ a.chip:hover {
   padding-left: 1.1rem;
 }
 
+/* «Mis correos recientes»: los de clientes conocidos, destacados. */
+.reciente--cliente td:first-child {
+  box-shadow: inset 3px 0 0 var(--acento);
+}
+
+.reciente__fragmento {
+  display: block;
+  max-width: 60ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .msg__meta {
   display: block;
   margin-top: 4px;

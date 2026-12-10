@@ -1861,7 +1861,7 @@ decisions:
     statement: >
       Cada integrante del equipo conecta su propio Gmail a Broker OS con permiso de
       lectura, desde una app OAuth interna del Workspace. Lo que marca con la etiqueta
-      «Broker OS» (o, más adelante, desde Broker OS) se copia a Broker OS: texto y
+      «Broker OS», o guarda desde «Mis correos recientes» en Broker OS, se copia a Broker OS: texto y
       encabezados. Los adjuntos quedan sólo en Gmail (owner, 10/12/2026): Broker OS guarda
       nombre, tipo y tamaño, y cada correo trae un enlace «Abrir en Gmail». Lo copiado lo
       ve todo el equipo y queda aunque se borre de Gmail o se cierre la casilla; lo no

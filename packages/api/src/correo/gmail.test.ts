@@ -38,4 +38,19 @@ describe('clientes HTTP del correo (T-0073)', () => {
     assert.match(llamadas[0]?.url ?? '', /history\?startHistoryId=123&historyTypes=messageAdded&historyTypes=labelAdded/)
     assert.deepEqual(llamadas[0]?.init?.headers, { authorization: 'Bearer at' })
   })
+
+  it('la lista de recientes busca con la consulta y pide sólo los encabezados de cada hilo', async () => {
+    const llamadas: Llamada[] = []
+    const gmail = gmailCon('at', fetchDePrueba([Response.json({ threads: [{ id: 'a1' }, { id: 'b2' }] }), Response.json({ id: 'a1' })], llamadas))
+    assert.deepEqual(await gmail.buscarHilos('(siniestro) -in:chats', 20), ['a1', 'b2'])
+    await gmail.resumenDeHilo('a1')
+    const busqueda = new URL(llamadas[0]?.url ?? '')
+    assert.equal(busqueda.pathname, '/gmail/v1/users/me/threads')
+    assert.equal(busqueda.searchParams.get('q'), '(siniestro) -in:chats')
+    assert.equal(busqueda.searchParams.get('maxResults'), '20')
+    const resumen = new URL(llamadas[1]?.url ?? '')
+    assert.equal(resumen.pathname, '/gmail/v1/users/me/threads/a1')
+    assert.equal(resumen.searchParams.get('format'), 'metadata')
+    assert.deepEqual(resumen.searchParams.getAll('metadataHeaders'), ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID'])
+  })
 })

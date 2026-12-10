@@ -150,6 +150,8 @@ export interface GmailMessage {
   readonly threadId: string
   readonly labelIds?: readonly string[]
   readonly internalDate?: string
+  /** El comienzo del texto, como lo muestra Gmail (con entidades HTML). */
+  readonly snippet?: string
   readonly payload?: GmailPart
 }
 
@@ -185,7 +187,14 @@ export interface Gmail {
   /** Los hilos con la etiqueta, hasta `limite`, los más recientes primero. */
   hilosConEtiqueta(etiqueta: string, limite: number): Promise<readonly string[]>
   hilo(id: string): Promise<GmailThread>
+  /** Los hilos más recientes que cumplen la búsqueda de Gmail `consulta`, hasta `limite`. */
+  buscarHilos(consulta: string, limite: number): Promise<readonly string[]>
+  /** El hilo con sólo los encabezados de cada correo: para listar, sin leer el texto. */
+  resumenDeHilo(id: string): Promise<GmailThread>
 }
+
+/** Los encabezados que pide `resumenDeHilo`. */
+const ENCABEZADOS_DE_RESUMEN = ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID'] as const
 
 export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => {
   const llamar = async <T>(operacion: string, ruta: string, init?: RequestInit): Promise<T> => {
@@ -227,5 +236,15 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
       return ids.slice(0, limite)
     },
     hilo: (id) => llamar('hilo', `/threads/${encodeURIComponent(id)}?format=full`),
+    buscarHilos: async (consulta, limite) => {
+      const q = new URLSearchParams({ q: consulta, maxResults: String(limite) })
+      const r = await llamar<{ threads?: { id: string }[] }>('hilos recientes', `/threads?${q.toString()}`)
+      return (r.threads ?? []).map((t) => t.id)
+    },
+    resumenDeHilo: (id) => {
+      const q = new URLSearchParams({ format: 'metadata' })
+      for (const encabezado of ENCABEZADOS_DE_RESUMEN) q.append('metadataHeaders', encabezado)
+      return llamar('resumen de hilo', `/threads/${encodeURIComponent(id)}?${q.toString()}`)
+    },
   }
 }

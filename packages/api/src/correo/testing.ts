@@ -47,6 +47,7 @@ export const mensaje = (c: CorreoDePrueba): GmailMessage => {
     threadId: c.threadId,
     labelIds: c.labelIds ?? ['INBOX'],
     internalDate: String(Date.parse(c.date ?? 'Mon, 7 Dec 2026 10:00:00 -0300')),
+    snippet: (c.texto ?? 'Texto sintético.').slice(0, 100),
     payload: {
       mimeType: 'multipart/mixed',
       headers: encabezados,
@@ -62,6 +63,8 @@ export class GmailDePrueba implements Gmail {
   historyId = '1000'
   vencido = false
   readonly labels: { id: string; name: string }[] = []
+  /** Las búsquedas que pidió `buscarHilos`, en orden. */
+  readonly consultas: string[] = []
 
   readonly email: string
 
@@ -95,6 +98,27 @@ export class GmailDePrueba implements Gmail {
   }
   hilo(id: string): Promise<GmailThread> {
     return Promise.resolve({ id, messages: (this.hilos.get(id) ?? []).map(mensaje) })
+  }
+
+  /**
+   * Los hilos del más reciente al más viejo. La búsqueda de Gmail no se imita: se anota y,
+   * si trae una palabra entre comillas, deja sólo los hilos cuyo asunto la contiene.
+   */
+  buscarHilos(consulta: string, limite: number): Promise<readonly string[]> {
+    this.consultas.push(consulta)
+    const palabra = /"([^"]+)"/.exec(consulta)?.[1]?.toLowerCase()
+    const fecha = (c: CorreoDePrueba): number => Date.parse(c.date ?? 'Mon, 7 Dec 2026 10:00:00 -0300')
+    const ultimo = (cs: readonly CorreoDePrueba[]): number => Math.max(...cs.map(fecha))
+    return Promise.resolve(
+      [...this.hilos]
+        .filter(([, cs]) => palabra === undefined || cs.some((c) => (c.subject ?? '').toLowerCase().includes(palabra)))
+        .sort(([, a], [, b]) => ultimo(b) - ultimo(a))
+        .slice(0, limite)
+        .map(([id]) => id),
+    )
+  }
+  resumenDeHilo(id: string): Promise<GmailThread> {
+    return this.hilo(id)
   }
 
   /** Registra en el historial que se puso la etiqueta a un hilo. */

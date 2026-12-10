@@ -101,7 +101,8 @@ const ENTIDADES: Readonly<Record<string, string>> = {
   iquest: '¿', iexcl: '¡', ordm: 'º', ordf: 'ª', deg: '°', laquo: '«', raquo: '»', euro: '€',
 }
 
-const entidades = (texto: string): string =>
+/** `Ana &amp; Luis&#39;s` → `Ana & Luis's`. */
+export const entidades = (texto: string): string =>
   texto.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entera, nombre: string) => {
     if (nombre.startsWith('#x') || nombre.startsWith('#X')) return String.fromCodePoint(parseInt(nombre.slice(2), 16))
     if (nombre.startsWith('#')) return String.fromCodePoint(parseInt(nombre.slice(1), 10))

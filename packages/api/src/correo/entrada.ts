@@ -19,7 +19,8 @@ import {
   type MiCasilla,
 } from './conexion.ts'
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
-import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
+import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
+import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas, type Dependencias } from './sincronizar.ts'
 
 /** Ruta de la cookie del ida y vuelta: sólo la ven las dos rutas de la conexión. */
 const RUTA_COOKIE = '/api/correo/google'
@@ -91,16 +92,15 @@ export const volverDeGoogle = async (request: Request, env: Env = process.env, c
   return redirigir(`${config.google.baseUrl}/comunicacion?correo=${destino}`, cookie('', 0, session.secureCookies))
 }
 
+const dependencias = (config: CorreoConfig, sql: Conexion): Dependencias => ({
+  sql,
+  clave: config.tokenKey,
+  tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
+  gmail: (token) => gmailCon(token),
+})
+
 const copiar = async (config: CorreoConfig, sql: Conexion, presupuesto: number) => {
-  const resultados = await sincronizarTodas(
-    {
-      sql,
-      clave: config.tokenKey,
-      tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
-      gmail: (token) => gmailCon(token),
-    },
-    Date.now() + presupuesto,
-  )
+  const resultados = await sincronizarTodas(dependencias(config, sql), Date.now() + presupuesto)
   const resumen = {
     casillas: resultados.length,
     hilos: resultados.reduce((n, r) => n + (r.estado === 'ok' ? r.hilos : 0), 0),
@@ -152,3 +152,17 @@ export const miCasilla = (principal: Principal, env: Env = process.env): Promise
 
 export const desconectarCorreo = (principal: Principal, env: Env = process.env): Promise<void> =>
   desconectar(baseDeLaApp(), principal, configSegura(env))
+
+/** «Mis correos recientes»: los últimos hilos del Gmail de quien mira, leídos en el momento. */
+export const misCorreosRecientes = (principal: Principal, busqueda: string, env: Env = process.env): Promise<Recientes> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return correosRecientesCon(dependencias(config, baseDeLaApp()), principal, busqueda)
+}
+
+/** Guarda en Broker OS un hilo de «Mis correos recientes», como si tuviera la etiqueta. */
+export const guardarCorreoReciente = (principal: Principal, gmailThreadId: string, env: Env = process.env): Promise<ResultadoDeGuardar> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return guardarRecienteCon(dependencias(config, baseDeLaApp()), principal, gmailThreadId)
+}

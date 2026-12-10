@@ -43,3 +43,8 @@ Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente
   «Correos por vincular» en Comunicación (migración `0043`). Los adjuntos quedan sólo en
   Gmail (Emiliano, 10/12/2026): Broker OS guarda el nombre y enlaza al correo en Gmail.
   Falta «Mis correos recientes».
+- 10/12/2026, PR 3: «Mis correos recientes» (`/correos/recientes`, también desde Tu Gmail en
+  Comunicación): los últimos 20 hilos de la propia casilla, leídos de Gmail en el momento,
+  con búsqueda, el cliente destacado y lo ya guardado; «Guardar» copia el hilo como la
+  etiqueta y lleva a su página. No pone la etiqueta en Gmail: el permiso es de lectura.
+  Sin migración ni variables nuevas.
