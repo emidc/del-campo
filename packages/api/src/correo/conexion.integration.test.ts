@@ -43,7 +43,6 @@ const SECRETO = 'secreto-de-sesion-de-prueba-0123456789'
 const CONFIG: CorreoConfig = {
   google: { clientId: 'cliente.apps.test', clientSecret: 'secreto', baseUrl: 'https://broker.example.test' },
   tokenKey: randomBytes(32),
-  storage: { url: 'https://storage.example.test', key: 'sb_secret_prueba', bucket: 'correo' },
 }
 const TODOS = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.labels'
 

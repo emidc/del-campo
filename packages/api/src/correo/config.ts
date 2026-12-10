@@ -28,17 +28,10 @@ export interface GoogleConfig {
   readonly baseUrl: string
 }
 
-export interface StorageConfig {
-  readonly url: string
-  readonly key: string
-  readonly bucket: string
-}
-
 export interface CorreoConfig {
   readonly google: GoogleConfig
   /** Cifra el permiso de Google de cada casilla (AES-256-GCM). */
   readonly tokenKey: Buffer
-  readonly storage: StorageConfig
 }
 
 const valor = (env: Env, nombre: string): string => (env[nombre] ?? '').trim()
@@ -49,14 +42,8 @@ export const correoConfig = (env: Env = process.env): CorreoConfig | null => {
   const clientSecret = valor(env, 'GMAIL_OAUTH_CLIENT_SECRET')
   const baseUrl = valor(env, 'VS01_BASE_URL').replace(/\/+$/, '')
   const tokenKey = valor(env, 'GMAIL_TOKEN_KEY')
-  const storageUrl = valor(env, 'SUPABASE_URL').replace(/\/+$/, '')
-  const storageKey = valor(env, 'SUPABASE_SECRET_KEY')
-  if ([clientId, clientSecret, baseUrl, tokenKey, storageUrl, storageKey].includes('')) return null
-  return {
-    google: { clientId, clientSecret, baseUrl },
-    tokenKey: claveDeTokens(tokenKey),
-    storage: { url: storageUrl, key: storageKey, bucket: valor(env, 'CORREO_BUCKET') || 'correo' },
-  }
+  if ([clientId, clientSecret, baseUrl, tokenKey].includes('')) return null
+  return { google: { clientId, clientSecret, baseUrl }, tokenKey: claveDeTokens(tokenKey) }
 }
 
 export const redirectUri = (google: GoogleConfig): string => `${google.baseUrl}${CORREO_REDIRECT_PATH}`

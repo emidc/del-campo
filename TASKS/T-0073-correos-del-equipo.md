@@ -16,7 +16,8 @@ cliente y los ve todo el equipo, aunque se borren de Gmail o se cierre la casill
 
 - Cada integrante conecta su Gmail desde Comunicación y puede desconectarlo.
 - Lo que marca con la etiqueta «Broker OS» (web o celular) aparece en Broker OS la próxima
-  vez que alguien del equipo lo abre, con sus adjuntos, y las respuestas siguientes del
+  vez que alguien del equipo lo abre, con el nombre de sus adjuntos y un enlace para abrirlo
+  en Gmail, y las respuestas siguientes del
   hilo se suman solas.
 - El hilo se vincula al cliente por el remitente; si no, queda en «Por vincular» y
   cualquiera del equipo lo vincula.
@@ -36,3 +37,9 @@ Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente
   vez por minuto) y una vez por día, porque Vercel sigue en Hobby; texto y adjuntos,
   vinculación por remitente (migración `0042`). Faltan la ficha, «Por vincular» y
   «Mis correos recientes».
+- 10/12/2026, PR 2: pestaña Correos en la ficha, por tema (una gestión con sus hilos o un
+  hilo suelto); página de cada hilo con la conversación, lo citado plegado, «Abrir en Gmail»,
+  título editable, cliente, gestión sugerida y «Quitar»; los correos en la gestión; y
+  «Correos por vincular» en Comunicación (migración `0043`). Los adjuntos quedan sólo en
+  Gmail (Emiliano, 10/12/2026): Broker OS guarda el nombre y enlaza al correo en Gmail.
+  Falta «Mis correos recientes».

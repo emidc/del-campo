@@ -11,10 +11,8 @@ export interface Direccion {
 export interface AdjuntoLeido {
   readonly filename: string
   readonly mimeType: string
+  /** En bytes, según Gmail. El contenido queda en Gmail: Broker OS no lo copia. */
   readonly size: number
-  /** Para pedirlo a Gmail. Nulo si el contenido vino adentro del mensaje. */
-  readonly attachmentId: string | null
-  readonly data: Buffer | null
 }
 
 export interface CorreoLeido {
@@ -171,8 +169,6 @@ export const leerCorreo = (mensaje: GmailMessage): CorreoLeido => {
       filename: p.filename ?? 'adjunto',
       mimeType: p.mimeType ?? 'application/octet-stream',
       size: p.body?.size ?? 0,
-      attachmentId: p.body?.attachmentId ?? null,
-      data: p.body?.attachmentId === undefined && p.body?.data !== undefined ? Buffer.from(p.body.data, 'base64url') : null,
     })),
   }
 }

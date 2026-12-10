@@ -48,8 +48,8 @@ describe('lectura de correos de Gmail (T-0073)', () => {
     assert.equal(correo.bodyHtml, '<p>Hola</p>')
     assert.equal(correo.sentAt.toISOString(), '2026-12-07T13:00:00.000Z')
     assert.deepEqual(
-      correo.adjuntos.map((a) => [a.filename, a.mimeType, a.attachmentId]),
-      [['poliza.pdf', 'application/pdf', 'a1']],
+      correo.adjuntos.map((a) => [a.filename, a.mimeType]),
+      [['poliza.pdf', 'application/pdf']],
     )
   })
 

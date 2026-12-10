@@ -7,9 +7,6 @@
 // una vez por su id de Gmail, y el punto de lectura avanza sólo después de guardar. Si una
 // corrida se corta, la siguiente repite el trabajo sin duplicar nada.
 
-import { createHash } from 'node:crypto'
-
-import type { Almacen } from './almacen.ts'
 import { descifrar } from './cifrado.ts'
 import { DOMINIOS_DEL_EQUIPO } from './config.ts'
 import { HistorialVencido, PermisoRevocado, type Gmail, type GmailThread } from './gmail.ts'
@@ -37,7 +34,6 @@ export interface Casilla {
 export interface Dependencias {
   readonly sql: Conexion
   readonly clave: Buffer
-  readonly almacen: Almacen
   /** El token de acceso a partir del permiso guardado. Lanza `PermisoRevocado`. */
   readonly tokenDeAcceso: (refreshToken: string) => Promise<string>
   readonly gmail: (accessToken: string) => Gmail
@@ -133,51 +129,25 @@ export const clientesPorDireccion = async (sql: Conexion, direcciones: readonly 
 
 // ── Guardar un hilo ──────────────────────────────────────────────────────────
 
-const sha256 = (datos: Buffer): Buffer => createHash('sha256').update(datos).digest()
-
-interface AdjuntoListo {
-  readonly rfcMessageId: string
-  readonly filename: string
-  readonly mimeType: string
-  readonly size: number
-  readonly sha256: Buffer
-  readonly storageKey: string
-}
-
 /**
  * Guarda el hilo de Gmail `hilo` de la casilla. `marcado`: llegó por la etiqueta; si no, es
- * un hilo ya guardado que recibió correos. Devuelve cuántos correos nuevos guardó.
+ * un hilo ya guardado que recibió correos. Devuelve cuántos correos nuevos guardó. De los
+ * adjuntos guarda el nombre, el tipo y el tamaño: el archivo queda en Gmail (D-0091).
  */
 export const guardarHilo = async (
   deps: Dependencias,
-  gmail: Gmail,
   casilla: Casilla,
   hilo: GmailThread,
   marcado: boolean,
 ): Promise<number> => {
   const correos = (hilo.messages ?? []).filter(seGuarda).map(leerCorreo)
   if (correos.length === 0) return 0
-
-  // Los adjuntos de los correos que faltan se suben antes de abrir la transacción: subir
-  // dos veces el mismo contenido no hace daño, y la transacción queda corta.
-  const yaEstan = new Set(
-    (
-      await deps.sql<{ id: string }[]>`
-        select rfc_message_id as id from communication.email_message
-        where rfc_message_id = any(${correos.map((c) => c.rfcMessageId)}::text[])`
-    ).map((r) => r.id),
-  )
-  const adjuntos: AdjuntoListo[] = []
-  for (const correo of correos.filter((c) => !yaEstan.has(c.rfcMessageId))) {
-    for (const adjunto of correo.adjuntos) {
-      const datos = adjunto.data ?? (adjunto.attachmentId === null ? null : await gmail.adjunto(correo.gmailId, adjunto.attachmentId))
-      if (datos === null) continue
-      const hash = sha256(datos)
-      const storageKey = `adjuntos/${hash.toString('hex')}`
-      await deps.almacen.guardar(storageKey, datos, adjunto.mimeType)
-      adjuntos.push({ rfcMessageId: correo.rfcMessageId, filename: adjunto.filename, mimeType: adjunto.mimeType, size: datos.length, sha256: hash, storageKey })
-    }
-  }
+  // Un hilo que el equipo quitó por marcado por error no se vuelve a copiar.
+  const [quitado] = await deps.sql`
+    select 1 from communication.email_thread_source s
+    join communication.email_thread t on t.id = s.email_thread_id
+    where s.mailbox_id = ${casilla.id} and s.gmail_thread_id = ${hilo.id} and t.removed_at is not null`
+  if (quitado !== undefined) return 0
 
   return enTransaccion(deps.sql, async (tx) => {
     // Una sola escritura de hilos a la vez: dos casillas con el mismo correo (gestion@ es
@@ -223,10 +193,10 @@ export const guardarHilo = async (
         returning id`
       if (fila === undefined) continue
       nuevos += 1
-      for (const a of adjuntos.filter((x) => x.rfcMessageId === c.rfcMessageId)) {
+      for (const a of c.adjuntos) {
         await tx`
-          insert into communication.email_attachment (email_message_id, filename, mime_type, size_bytes, sha256, storage_key)
-          values (${fila.id}, ${a.filename}, ${a.mimeType}, ${a.size}, ${a.sha256}, ${a.storageKey})`
+          insert into communication.email_attachment (email_message_id, filename, mime_type, size_bytes)
+          values (${fila.id}, ${a.filename}, ${a.mimeType}, ${a.size})`
       }
     }
 
@@ -312,7 +282,7 @@ export const sincronizarCasilla = async (deps: Dependencias, casilla: Casilla): 
     let hilos = 0
     let correos = 0
     for (const id of new Set([...marcados, ...actualizar])) {
-      const nuevos = await guardarHilo(deps, gmail, casilla, await gmail.hilo(id), marcados.has(id))
+      const nuevos = await guardarHilo(deps, casilla, await gmail.hilo(id), marcados.has(id))
       if (nuevos > 0) hilos += 1
       correos += nuevos
     }

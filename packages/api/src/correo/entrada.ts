@@ -8,7 +8,6 @@ import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { admissionConfig, sessionConfig } from '../session/config.ts'
 import { admitRequest, readCookie } from '../session/guard.ts'
-import { almacenSupabase } from './almacen.ts'
 import { correoConfig, type CorreoConfig, type Env } from './config.ts'
 import {
   CORREO_COOKIE,
@@ -97,7 +96,6 @@ const copiar = async (config: CorreoConfig, sql: Conexion, presupuesto: number) 
     {
       sql,
       clave: config.tokenKey,
-      almacen: almacenSupabase(config.storage),
       tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
       gmail: (token) => gmailCon(token),
     },

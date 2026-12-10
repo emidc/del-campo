@@ -1,4 +1,4 @@
-import { conversaciones, latestBatch, miCasilla } from '@del-campo/api'
+import { conversaciones, correosPorVincular, latestBatch, miCasilla } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -21,11 +21,12 @@ export default async function ComunicacionPage({
   const principal = await requireAdmitted()
   const parametros = await searchParams
   const filtro = uno(parametros.f)
-  const [lote, bandeja, perfil, casilla] = await Promise.all([
+  const [lote, bandeja, perfil, casilla, porVincular] = await Promise.all([
     consultar(latestBatch(principal)),
     consultar(conversaciones(principal)),
     perfilPropio(),
     consultar(miCasilla(principal)),
+    consultar(correosPorVincular(principal)),
   ])
   const sinIdentificar = bandeja.conversaciones.filter((c) => c.clientes.length === 0)
   const abiertas = bandeja.conversaciones.filter((c) => c.window.open)
@@ -47,6 +48,36 @@ export default async function ComunicacionPage({
 
       <p className="antetitulo">Comunicación</p>
       <TuGmail casilla={casilla} aviso={uno(parametros.correo)} />
+      {porVincular.length === 0 ? null : (
+        <section className="tarjeta" id="por-vincular" aria-labelledby="por-vincular-titulo">
+          <h2 id="por-vincular-titulo">Correos por vincular ({porVincular.length})</h2>
+          <p className="meta">Hilos marcados que Broker OS no pudo asociar a un cliente por sus direcciones. Abrí cada uno y elegí el cliente.</p>
+          <div className="desborde">
+            <table>
+              <thead>
+                <tr>
+                  <th>Asunto</th>
+                  <th>De</th>
+                  <th>Correos</th>
+                  <th>Último</th>
+                </tr>
+              </thead>
+              <tbody>
+                {porVincular.map((h) => (
+                  <tr key={h.id}>
+                    <td>
+                      <Link href={`/correos/${h.id}`}>{h.titulo}</Link>
+                    </td>
+                    <td>{h.remitente}</td>
+                    <td>{h.correos}</td>
+                    <td>{instante(h.ultimo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <h1>WhatsApp ({lista.length})</h1>
       <nav className="pestanas" aria-label="Filtros de conversaciones">
         {pestana(`Todas (${String(bandeja.conversaciones.length)})`, filtro !== 'sin' && filtro !== 'abiertas' && filtro !== 'mias', '/comunicacion')}

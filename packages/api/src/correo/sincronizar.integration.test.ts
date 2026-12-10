@@ -13,7 +13,7 @@ import type { Principal } from '../session/admission.ts'
 import { cifrar } from './cifrado.ts'
 import { PermisoRevocado } from './gmail.ts'
 import { casillasActivas, sincronizarCasilla, sincronizarTodas, type Dependencias } from './sincronizar.ts'
-import { AlmacenDePrueba, GmailDePrueba } from './testing.ts'
+import { GmailDePrueba } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -99,10 +99,9 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   return { bodega, vgv, jgv }
 }
 
-const dependencias = (tx: postgres.TransactionSql, casillas: Record<string, GmailDePrueba>, almacen = new AlmacenDePrueba()): Dependencias => ({
+const dependencias = (tx: postgres.TransactionSql, casillas: Record<string, GmailDePrueba>): Dependencias => ({
   sql: tx,
   clave: CLAVE,
-  almacen,
   tokenDeAcceso: (permiso) => {
     const email = permiso.replace(/^rt-/, '')
     if (casillas[email] === undefined) return Promise.reject(new PermisoRevocado())
@@ -141,9 +140,8 @@ describe('sincronización del correo (T-0073)', () => {
       )
       gmail.marcar('h1', ETIQUETA)
       gmail.historyId = '1010'
-      const almacen = new AlmacenDePrueba()
 
-      const resultado = await sincronizarCasilla(dependencias(tx, { 'vgv@delcamposeguros.com': gmail }, almacen), await casillaDe(tx, 'vgv@delcamposeguros.com'))
+      const resultado = await sincronizarCasilla(dependencias(tx, { 'vgv@delcamposeguros.com': gmail }), await casillaDe(tx, 'vgv@delcamposeguros.com'))
       assert.deepEqual(resultado, { estado: 'ok', hilos: 1, correos: 2 })
 
       const [hilo, ...resto] = await hilos(tx)
@@ -154,13 +152,10 @@ describe('sincronización del correo (T-0073)', () => {
       assert.notEqual(hilo.linkedAt, null)
       assert.equal(hilo.correos, 2, 'el borrador no se guarda')
 
-      const [adjunto] = await tx<{ filename: string; storageKey: string; size: number }[]>`
-        select filename, storage_key as "storageKey", size_bytes as size from communication.email_attachment`
-      assert.ok(adjunto)
-      assert.equal(adjunto.filename, 'fotos.pdf')
-      assert.equal(adjunto.size, 5)
-      assert.deepEqual([...almacen.guardados.keys()], [adjunto.storageKey])
-      assert.equal(almacen.guardados.get(adjunto.storageKey)?.toString(), 'PDF-1')
+      // Del adjunto se guardan el nombre, el tipo y el tamaño: el archivo queda en Gmail.
+      const adjuntos = await tx<{ filename: string; mimeType: string; size: number }[]>`
+        select filename, mime_type as "mimeType", size_bytes as size from communication.email_attachment`
+      assert.deepEqual([...adjuntos], [{ filename: 'fotos.pdf', mimeType: 'application/pdf', size: 5 }])
 
       const [fuente] = await tx<{ marcadoPor: string }[]>`select marked_by_user_id as "marcadoPor" from communication.email_thread_source`
       assert.equal(fuente?.marcadoPor, m.vgv)

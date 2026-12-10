@@ -1,7 +1,6 @@
 // Correos y una casilla de Gmail de mentira para las pruebas del correo (T-0073). Ningún
 // dato es real: direcciones `.test` y textos inventados.
 
-import type { Almacen } from './almacen.ts'
 import type { Gmail, GmailHistoryRecord, GmailMessage, GmailPart, GmailThread } from './gmail.ts'
 import { HistorialVencido } from './gmail.ts'
 
@@ -56,15 +55,13 @@ export const mensaje = (c: CorreoDePrueba): GmailMessage => {
   }
 }
 
-/** Una casilla en memoria: hilos, etiquetas, historial y adjuntos. */
+/** Una casilla en memoria: hilos, etiquetas e historial. */
 export class GmailDePrueba implements Gmail {
   readonly hilos = new Map<string, CorreoDePrueba[]>()
-  readonly contenidos = new Map<string, string>()
   historialActual: GmailHistoryRecord[] = []
   historyId = '1000'
   vencido = false
   readonly labels: { id: string; name: string }[] = []
-  readonly pedidosDeAdjuntos: string[] = []
 
   readonly email: string
 
@@ -75,7 +72,6 @@ export class GmailDePrueba implements Gmail {
   agregar(...correos: CorreoDePrueba[]): void {
     for (const c of correos) {
       this.hilos.set(c.threadId, [...(this.hilos.get(c.threadId) ?? []), c])
-      for (const a of c.adjuntos ?? []) this.contenidos.set(a.id, a.contenido)
     }
   }
 
@@ -100,10 +96,6 @@ export class GmailDePrueba implements Gmail {
   hilo(id: string): Promise<GmailThread> {
     return Promise.resolve({ id, messages: (this.hilos.get(id) ?? []).map(mensaje) })
   }
-  adjunto(_mensaje: string, adjunto: string): Promise<Buffer> {
-    this.pedidosDeAdjuntos.push(adjunto)
-    return Promise.resolve(Buffer.from(this.contenidos.get(adjunto) ?? ''))
-  }
 
   /** Registra en el historial que se puso la etiqueta a un hilo. */
   marcar(threadId: string, etiqueta: string): void {
@@ -113,14 +105,6 @@ export class GmailDePrueba implements Gmail {
   /** Registra en el historial que llegó un correo a un hilo. */
   llego(threadId: string, messageId: string): void {
     this.historialActual.push({ id: String(this.historialActual.length + 1), messagesAdded: [{ message: { id: messageId, threadId } }] })
-  }
-}
-
-export class AlmacenDePrueba implements Almacen {
-  readonly guardados = new Map<string, Buffer>()
-  guardar(clave: string, datos: Buffer): Promise<void> {
-    this.guardados.set(clave, datos)
-    return Promise.resolve()
   }
 }
 

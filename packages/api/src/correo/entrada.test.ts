@@ -12,8 +12,6 @@ const COMPLETO = {
   GMAIL_OAUTH_CLIENT_SECRET: 'secreto',
   GMAIL_TOKEN_KEY: randomBytes(32).toString('base64'),
   VS01_BASE_URL: 'https://broker.example.test/',
-  SUPABASE_URL: 'https://proyecto.supabase.test',
-  SUPABASE_SECRET_KEY: 'sb_secret_prueba',
 }
 const pedido = (secreto?: string): Request =>
   new Request('https://broker.example.test/api/jobs/correo', secreto === undefined ? {} : { headers: { authorization: `Bearer ${secreto}` } })
@@ -24,11 +22,10 @@ const sinBase = () => {
 describe('entradas del correo (T-0073)', () => {
   it('la configuración está completa o el correo queda apagado', () => {
     assert.equal(correoConfig({}), null)
-    assert.equal(correoConfig({ ...COMPLETO, SUPABASE_SECRET_KEY: '' }), null)
+    assert.equal(correoConfig({ ...COMPLETO, GMAIL_TOKEN_KEY: '' }), null)
     const config = correoConfig(COMPLETO)
     assert.ok(config)
     assert.equal(config.google.baseUrl, 'https://broker.example.test')
-    assert.equal(config.storage.bucket, 'correo')
     assert.throws(() => correoConfig({ ...COMPLETO, GMAIL_TOKEN_KEY: 'corta' }), /32 bytes/)
   })
 
