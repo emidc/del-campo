@@ -1,0 +1,149 @@
+'use client'
+
+// El modal para enviar la póliza nueva por mail. Al abrirse pide el texto precargado y los
+// mails del cliente; la persona lo revisa, puede cambiarlo, y lo envía desde su Gmail. Si el
+// envío falla, el modal sigue abierto con el aviso y nada queda registrado.
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useActionState, useEffect, useRef, useState } from 'react'
+
+import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+import { instante } from '@/lib/formato'
+
+import { Campo } from '../poliza/FormularioDePoliza'
+import type { MailPreparado, ResultadoDeEnvioPorMail } from './acciones'
+import { enviarPorMail, prepararEnvioPorMail } from './acciones'
+
+const IMPEDIMENTOS: Readonly<Record<Exclude<MailPreparado['estado'], 'LISTO'>, string>> = {
+  SIN_CONFIGURAR: 'El envío por mail no está disponible.',
+  SIN_CONECTAR: 'El mail sale desde tu Gmail: primero conectalo en Comunicación.',
+  RECONECTAR: 'Para enviar desde Broker OS, reconectá tu Gmail en Comunicación y aceptá el permiso nuevo.',
+  INEXISTENTE: 'No se encontró la póliza.',
+  INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
+  ERROR: 'No se pudo preparar el mail. Probá de nuevo.',
+}
+
+export function EnvioPorMail({
+  poliza,
+  numero,
+  abierto,
+  onCerrar,
+}: {
+  readonly poliza: string
+  readonly numero: string
+  readonly abierto: boolean
+  readonly onCerrar: () => void
+}) {
+  const dialogo = useRef<HTMLDialogElement>(null)
+  const router = useRouter()
+  const [mail, setMail] = useState<MailPreparado | null>(null)
+  const [estado, enviar] = useActionState<ResultadoDeEnvioPorMail, FormData>(enviarPorMail, null)
+  const ultimo = useRef<ResultadoDeEnvioPorMail>(null)
+
+  useEffect(() => {
+    if (!abierto) {
+      dialogo.current?.close()
+      return
+    }
+    dialogo.current?.showModal()
+    let vigente = true
+    setMail(null)
+    prepararEnvioPorMail(poliza).then(
+      (preparado) => {
+        if (vigente) setMail(preparado)
+      },
+      () => {
+        if (vigente) setMail({ estado: 'ERROR' })
+      },
+    )
+    return () => {
+      vigente = false
+    }
+  }, [abierto, poliza])
+
+  useEffect(() => {
+    if (estado !== ultimo.current && estado?.ok === true) {
+      onCerrar()
+      router.refresh()
+    }
+    ultimo.current = estado
+  }, [estado, onCerrar, router])
+
+  const titulo = `Enviar la póliza ${numero} por mail`
+  return (
+    <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
+      {abierto ? (
+        <form action={enviar}>
+          <h2>{titulo}</h2>
+          {mail === null ? (
+            <p className="meta" role="status">
+              Preparando el mail…
+            </p>
+          ) : mail.estado !== 'LISTO' ? (
+            <p className="estado estado--aviso" role="alert">
+              {IMPEDIMENTOS[mail.estado]}{' '}
+              {mail.estado === 'SIN_CONECTAR' || mail.estado === 'RECONECTAR' ? <Link href="/comunicacion">Ir a Comunicación</Link> : null}
+            </p>
+          ) : mail.destinatarios.length === 0 ? (
+            <p className="estado estado--aviso" role="alert">
+              {mail.cliente.nombre} no tiene un mail cargado. <Link href={`/parte/${mail.cliente.id}`}>Cargalo en su ficha</Link> y volvé
+              a intentar.
+            </p>
+          ) : (
+            <>
+              <input type="hidden" name="poliza" value={mail.poliza.id} />
+              {mail.envios.length > 0 ? (
+                <p className="meta">
+                  Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
+                </p>
+              ) : null}
+              <div className="formulario-modal">
+                <Campo etiqueta="Para">
+                  {mail.destinatarios.length === 1 ? (
+                    <input name="para" value={mail.destinatarios[0]} readOnly aria-readonly="true" />
+                  ) : (
+                    <select name="para" defaultValue={mail.destinatarios[0]} required>
+                      {mail.destinatarios.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Campo>
+                <Campo etiqueta="De">
+                  <input value={`${mail.de} (tu Gmail)`} readOnly aria-readonly="true" />
+                </Campo>
+                <Campo etiqueta="Asunto" ancho>
+                  <input name="asunto" defaultValue={mail.asunto} maxLength={200} required />
+                </Campo>
+                <Campo etiqueta="Mensaje" ancho>
+                  <textarea name="cuerpo" defaultValue={mail.cuerpo} rows={16} maxLength={10_000} required />
+                </Campo>
+              </div>
+              <p className="meta">
+                El enlace lleva a la póliza en Drive:{' '}
+                <a href={mail.poliza.enlace} target="_blank" rel="noreferrer">
+                  abrir la póliza ↗
+                </a>
+                . El mail queda guardado en la ficha de {mail.cliente.nombre}.
+              </p>
+            </>
+          )}
+          {estado?.ok === false ? (
+            <p className="estado estado--aviso" role="alert">
+              {estado.error}
+            </p>
+          ) : null}
+          <div className="fila fila--fin">
+            <button type="button" className="boton boton--secundario" onClick={onCerrar}>
+              Cancelar
+            </button>
+            {mail?.estado === 'LISTO' && mail.destinatarios.length > 0 ? <BotonEnviar className="boton">Enviar</BotonEnviar> : null}
+          </div>
+        </form>
+      ) : null}
+    </dialog>
+  )
+}

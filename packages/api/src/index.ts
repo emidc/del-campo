@@ -420,9 +420,12 @@ export {
   conectarCorreo,
   copiarCorreoAlUsar,
   desconectarCorreo,
+  enviarMailDeRenovacion,
+  enviosDePolizas,
   guardarCorreoReciente,
   miCasilla,
   misCorreosRecientes,
+  prepararMailDeRenovacion,
   quitarHilo,
   tareaDeCorreo,
   volverDeGoogle,
@@ -445,3 +448,5 @@ export {
 export type { AdjuntoDeCorreo, CorreoDeTema, HiloDeCorreo, HiloPorVincular, ResultadoDeHilo, TemaDeCorreo } from './correo/temas.ts'
 export { CORREO_REDIRECT_PATH, ETIQUETA as ETIQUETA_DE_CORREO } from './correo/config.ts'
 export type { MiCasilla } from './correo/conexion.ts'
+export { ASUNTO_MAXIMO as ASUNTO_DE_ENVIO_MAXIMO, CUERPO_MAXIMO as CUERPO_DE_ENVIO_MAXIMO } from './envios/renovacion.ts'
+export type { Envio, MailDeRenovacion, PedidoDeEnvio, ResultadoDeEnvio } from './envios/renovacion.ts'

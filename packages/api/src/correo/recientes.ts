@@ -76,14 +76,14 @@ export type ResultadoDeGuardar =
     }
   | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'QUITADO' | 'VACIO' | 'ERROR' }
 
-type FilaDeCasilla = Omit<Casilla, 'refreshToken'> & {
+export type FilaDeCasilla = Omit<Casilla, 'refreshToken'> & {
   readonly status: string
   readonly refreshToken: Uint8Array | null
   readonly scopes: readonly string[]
 }
 
 /** La casilla de quien está en sesión, si es del equipo. Con la conexión dueña: lleva el permiso. */
-const casillaDe = async (sql: Conexion, principal: Principal): Promise<FilaDeCasilla | null> => {
+export const casillaDe = async (sql: Conexion, principal: Principal): Promise<FilaDeCasilla | null> => {
   const userId = await usuarioDe(sql, principal)
   if (userId === null) return null
   const [fila] = await sql<FilaDeCasilla[]>`
@@ -161,7 +161,7 @@ const conGmail = async <T>(
   }
 }
 
-const estadoDe = (casilla: FilaDeCasilla | null): 'SIN_CONECTAR' | 'RECONECTAR' | null =>
+export const estadoDe = (casilla: FilaDeCasilla | null): 'SIN_CONECTAR' | 'RECONECTAR' | null =>
   casilla === null || casilla.status === 'DISCONNECTED' ? 'SIN_CONECTAR' : casilla.status === 'RECONNECT' ? 'RECONECTAR' : null
 
 /** Los últimos hilos de la casilla de quien mira, o los que cumplen `busqueda`. No guarda nada. */

@@ -84,3 +84,11 @@ export const IconoRefacturar = () => (
     <path d="M9 7h6M9 11h6M9 15h4" />
   </Trazo>
 )
+
+/** Enviar o enviado por mail: un sobre. */
+export const IconoCorreo = () => (
+  <Trazo>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="m3 7 9 6 9-6" />
+  </Trazo>
+)

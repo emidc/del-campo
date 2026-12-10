@@ -1,5 +1,5 @@
 import type { RenewalItem, RenewalMode, RenewalState } from '@del-campo/api'
-import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, companiasActivas, latestBatch, renovaciones } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, companiasActivas, enviosDePolizas, latestBatch, renovaciones } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -46,6 +46,12 @@ export default async function RenovacionesPage({
   const enlace = (cambios: Partial<Filtros>) => enlaceCon(f, cambios, hoy)
   const lista = filtrar(delMes, f)
   const pagina = paginar(lista, f.pagina)
+  const envios = await consultar(
+    enviosDePolizas(
+      principal,
+      pagina.filas.flatMap((r) => (r.successorPolicyId === null ? [] : [r.successorPolicyId])),
+    ),
+  )
 
   // Cada desplegable cuenta cuántas quedarían al elegir una opción, con los demás filtros puestos.
   const sin = (cambios: Partial<Filtros>) => filtrar(delMes, { ...f, ...cambios })
@@ -270,6 +276,7 @@ export default async function RenovacionesPage({
                         companias={companias}
                         gestionHref={nuevaGestion(r)}
                         tareaHref={seguimiento(r)}
+                        envios={r.successorPolicyId === null ? [] : (envios.get(r.successorPolicyId) ?? [])}
                         gestion={
                           r.caseId !== null && r.successorPolicyId === null ? (
                             <Link href={`/gestiones/${r.caseId}`}>

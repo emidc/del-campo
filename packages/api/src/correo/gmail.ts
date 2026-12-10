@@ -193,6 +193,8 @@ export interface Gmail {
   resumenDeHilo(id: string): Promise<GmailThread>
   /** Pone y saca etiquetas en todos los correos del hilo. */
   etiquetarHilo(id: string, poner: readonly string[], sacar: readonly string[]): Promise<void>
+  /** Envía un mail ya armado (`mensajeMime`) desde la casilla. */
+  enviar(raw: string): Promise<{ readonly id: string; readonly threadId: string }>
 }
 
 /** Los encabezados que pide `resumenDeHilo`. */
@@ -254,5 +256,6 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
         body: JSON.stringify({ addLabelIds: poner, removeLabelIds: sacar }),
       })
     },
+    enviar: (raw) => llamar('enviar', '/messages/send', { method: 'POST', body: JSON.stringify({ raw }) }),
   }
 }

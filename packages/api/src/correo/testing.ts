@@ -134,6 +134,34 @@ export class GmailDePrueba implements Gmail {
     return Promise.resolve()
   }
 
+  /** Los mails que se enviaron, ya leídos: para, asunto y cuerpo. */
+  readonly enviados: { readonly para: string; readonly asunto: string; readonly cuerpo: string }[] = []
+  /** Si se pone, `enviar` falla con este error. */
+  falloAlEnviar: Error | null = null
+  enviar(raw: string): Promise<{ id: string; threadId: string }> {
+    if (this.falloAlEnviar !== null) return Promise.reject(this.falloAlEnviar)
+    const texto = Buffer.from(raw, 'base64url').toString('utf8')
+    const [encabezados = '', cuerpo = ''] = texto.split('\r\n\r\n')
+    const encabezado = (nombre: string): string =>
+      (new RegExp(`^${nombre}: (.*)$`, 'm').exec(encabezados)?.[1] ?? '').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b64: string) =>
+        Buffer.from(b64, 'base64').toString('utf8'),
+      )
+    const n = String(this.enviados.length + 1)
+    const enviado = { para: encabezado('To').trim(), asunto: encabezado('Subject').trim(), cuerpo: Buffer.from(cuerpo.replace(/\r\n/g, ''), 'base64').toString('utf8') }
+    this.enviados.push(enviado)
+    this.agregar({
+      id: `enviado-${n}`,
+      threadId: `hilo-enviado-${n}`,
+      messageId: `<enviado-${n}@delcamposeguros.com>`,
+      from: this.email,
+      to: enviado.para,
+      subject: enviado.asunto,
+      texto: enviado.cuerpo,
+      labelIds: ['SENT'],
+    })
+    return Promise.resolve({ id: `enviado-${n}`, threadId: `hilo-enviado-${n}` })
+  }
+
   /** Registra en el historial que se puso la etiqueta a un hilo. */
   marcar(threadId: string, etiqueta: string): void {
     this.historialActual.push({ id: String(this.historialActual.length + 1), labelsAdded: [{ message: { id: `${threadId}-m`, threadId }, labelIds: [etiqueta] }] })
