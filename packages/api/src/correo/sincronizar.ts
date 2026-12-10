@@ -254,7 +254,7 @@ const guardarCursor = async (sql: Conexion, casilla: string, historyId: string):
 }
 
 /** Google cortó el permiso: se borra y la persona ve «Reconectar». */
-const pedirReconexion = async (sql: Conexion, casilla: string): Promise<void> => {
+export const pedirReconexion = async (sql: Conexion, casilla: string): Promise<void> => {
   await sql`
     update communication.mailbox
     set status = 'RECONNECT', refresh_token = null, last_error = 'Google revocó el permiso'

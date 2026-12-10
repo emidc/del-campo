@@ -1,5 +1,6 @@
 import type { MiCasilla } from '@del-campo/api'
 import { ETIQUETA_DE_CORREO } from '@del-campo/api'
+import Link from 'next/link'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { instante } from '@/lib/formato'
@@ -35,10 +36,13 @@ export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; reado
       {!casilla.configurado ? null : casilla.estado === 'ACTIVE' ? (
         <div className="fila">
           <p className="meta">
-            Tu Gmail ({casilla.email}) está conectado. Lo que marques con la etiqueta «{ETIQUETA_DE_CORREO}» se guarda en
-            Broker OS cuando alguien del equipo lo abre, y lo ve todo el equipo.
+            Tu Gmail ({casilla.email}) está conectado. Lo que marques con la etiqueta «{ETIQUETA_DE_CORREO}», o guardes desde
+            «Mis correos recientes», queda en Broker OS y lo ve todo el equipo.
             {casilla.ultimaSincronizacion === null ? ' Todavía no se sincronizó.' : ` Última revisión: ${instante(casilla.ultimaSincronizacion)}.`}
           </p>
+          <Link className="boton boton--chico" href="/correos/recientes">
+            Mis correos recientes
+          </Link>
           <form action={desconectarGmail}>
             <BotonEnviar className="boton--secundario boton--chico">Desconectar</BotonEnviar>
           </form>

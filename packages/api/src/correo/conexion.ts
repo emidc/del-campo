@@ -49,8 +49,8 @@ const abrir = async (valor: string | undefined, secreto: string): Promise<Ida | 
   }
 }
 
-/** El id de usuario de quien está en sesión, según la base. */
-const usuarioDe = (conexion: Conexion, principal: Principal): Promise<string | null> =>
+/** El id de usuario de quien está en sesión, si es del equipo, según la base. */
+export const usuarioDe = (conexion: Conexion, principal: Principal): Promise<string | null> =>
   conDatos(conexion, principal, async (tx) => {
     const [fila] = await tx<{ id: string | null; equipo: boolean }[]>`select authz.usuario() as id, authz.es_admin() as equipo`
     return fila?.equipo === true ? fila.id : null

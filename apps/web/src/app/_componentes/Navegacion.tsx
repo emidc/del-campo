@@ -69,7 +69,7 @@ const SECCIONES = [
   { id: 'renovaciones', texto: 'Renovaciones', href: '/renovaciones', rutas: ['/renovaciones'] },
   { id: 'pagos', texto: 'Pagos', href: '/pagos', rutas: ['/pagos'] },
   { id: 'riesgos', texto: 'Riesgos', href: '/riesgos', rutas: ['/riesgos'] },
-  { id: 'comunicacion', texto: 'Comunicación', href: '/comunicacion', rutas: ['/comunicacion'] },
+  { id: 'comunicacion', texto: 'Comunicación', href: '/comunicacion', rutas: ['/comunicacion', '/correos'] },
   { id: 'equipo', texto: 'Equipo', href: '/usuarios', rutas: ['/usuarios'], separador: true },
   { id: 'conectar', texto: 'Conectar MCP', href: '/conectar', rutas: ['/conectar'] },
 ] as const

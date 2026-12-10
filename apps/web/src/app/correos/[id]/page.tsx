@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic'
 
 const AVISOS: Readonly<Record<string, string>> = {
   tema: 'Guardado.',
+  guardado: 'Guardado en Broker OS. Revisá el cliente y el tema.',
   error: 'No se pudo guardar el tema. Probá de nuevo en un momento.',
 }
 
