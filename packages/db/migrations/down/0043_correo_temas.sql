@@ -8,6 +8,10 @@ drop policy email_thread_editar on communication.email_thread;
 revoke delete on communication.email_message, communication.email_attachment from broker_app;
 revoke update on communication.email_thread from broker_app;
 drop index communication.email_thread_gestion;
+-- Vuelven vacías: los adjuntos guardados después de 0043 no tienen archivo en Storage.
+alter table communication.email_attachment
+  add column sha256 bytea check (length(sha256) = 32),
+  add column storage_key text;
 alter table communication.email_thread
   drop constraint email_thread_quitado_por,
   drop constraint email_thread_gestion_con_cliente,

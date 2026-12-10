@@ -13,7 +13,7 @@ import type { Principal } from '../session/admission.ts'
 import { cifrar } from './cifrado.ts'
 import { casillasActivas, sincronizarCasilla, type Dependencias } from './sincronizar.ts'
 import { agruparHiloCon, hiloCon, porVincularCon, quitarHiloCon, renombrarHiloCon, temasDeClienteCon, vincularHiloCon, correosDeGestionCon } from './temas.ts'
-import { AlmacenDePrueba, GmailDePrueba } from './testing.ts'
+import { GmailDePrueba } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -84,7 +84,6 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
 const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): Dependencias => ({
   sql: tx,
   clave: CLAVE,
-  almacen: new AlmacenDePrueba(),
   tokenDeAcceso: () => Promise.resolve('at'),
   gmail: () => gmail,
 })

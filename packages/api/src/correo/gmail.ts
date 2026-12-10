@@ -185,7 +185,6 @@ export interface Gmail {
   /** Los hilos con la etiqueta, hasta `limite`, los más recientes primero. */
   hilosConEtiqueta(etiqueta: string, limite: number): Promise<readonly string[]>
   hilo(id: string): Promise<GmailThread>
-  adjunto(mensaje: string, adjunto: string): Promise<Buffer>
 }
 
 export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => {
@@ -228,12 +227,5 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
       return ids.slice(0, limite)
     },
     hilo: (id) => llamar('hilo', `/threads/${encodeURIComponent(id)}?format=full`),
-    adjunto: async (mensaje, adjunto) => {
-      const r = await llamar<{ data?: string }>(
-        'adjunto',
-        `/messages/${encodeURIComponent(mensaje)}/attachments/${encodeURIComponent(adjunto)}`,
-      )
-      return Buffer.from(r.data ?? '', 'base64url')
-    },
   }
 }

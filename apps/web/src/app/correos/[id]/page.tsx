@@ -149,7 +149,7 @@ export default async function HiloDeCorreoPage({
 
       <section className="tarjeta">
         <h2>Conversación</h2>
-        <Conversacion correos={hilo.correos} />
+        <Conversacion correos={hilo.correos} cuenta={principal.email} />
       </section>
     </main>
   )

@@ -56,8 +56,6 @@ cliente.
 | `GMAIL_OAUTH_CLIENT_ID` | Cliente OAuth web del proyecto de Google Cloud **interno** «broker-os-correo», sólo para conectar Gmail (T-0073). No es el del login, que es External. | Production, Preview | Owner |
 | `GMAIL_OAUTH_CLIENT_SECRET` | Secreto de ese cliente. | Production, Preview | Owner |
 | `GMAIL_TOKEN_KEY` | Cifra el permiso de Gmail de cada casilla. 32 bytes en base64 (`openssl rand -base64 32`). Si se cambia, cada persona tiene que reconectar. | Production, Preview | Owner, generada por él |
-| `SUPABASE_URL` | URL del proyecto de Supabase (`https://<ref>.supabase.co`), para guardar los adjuntos de los correos en Storage. | Production, Preview | Owner, desde el panel de Supabase |
-| `SUPABASE_SECRET_KEY` | Clave secreta del proyecto (`sb_secret_…`). Sólo la usa el servidor para subir adjuntos al bucket privado `correo`, que se crea solo. | Production, Preview | Owner, desde el panel de Supabase |
 
 Notas de uso:
 
@@ -358,7 +356,7 @@ Cada cambio (por ejemplo, vínculos verificados) se hace en local y se replica e
 
 ## Correo (T-0073)
 
-El correo queda apagado mientras falte cualquiera de las cinco variables de arriba; con
+El correo queda apagado mientras falte cualquiera de las cuatro variables `GMAIL_*` y `VS01_BASE_URL` de arriba; con
 ellas, Comunicación muestra «Conectar mi Gmail». El correo marcado se copia cada vez que
 alguien del equipo abre una pantalla, como mucho una vez por minuto, y además el cron
 `/api/jobs/correo` corre una vez por día (06:00 de Argentina, con el mismo `CRON_SECRET`)

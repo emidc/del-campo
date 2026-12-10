@@ -25,6 +25,8 @@ export interface AdjuntoDeCorreo {
 export interface CorreoDeTema {
   readonly id: string
   readonly hiloId: string
+  /** El Message-ID: con él se abre el mismo correo en el Gmail de cualquiera que lo tenga. */
+  readonly messageId: string
   readonly de: { readonly direccion: string; readonly nombre: string | null }
   readonly para: readonly string[]
   readonly cc: readonly string[]
@@ -34,6 +36,7 @@ export interface CorreoDeTema {
   readonly propio: string
   /** Lo citado de correos anteriores, para mostrar plegado. */
   readonly citado: string | null
+  /** Sólo nombre, tipo y tamaño: el archivo se abre en Gmail. */
   readonly adjuntos: readonly AdjuntoDeCorreo[]
 }
 
@@ -156,6 +159,7 @@ const correosDe = async (tx: Ejecutor, hilos: readonly string[]): Promise<Correo
     {
       id: string
       hiloId: string
+      messageId: string
       direccion: string
       nombre: string | null
       para: string[]
@@ -165,7 +169,7 @@ const correosDe = async (tx: Ejecutor, hilos: readonly string[]): Promise<Correo
       texto: string
     }[]
   >`
-    select m.id, m.email_thread_id as "hiloId", m.from_address as direccion, m.from_name as nombre,
+    select m.id, m.email_thread_id as "hiloId", m.rfc_message_id as "messageId", m.from_address as direccion, m.from_name as nombre,
            m.to_addresses as para, m.cc_addresses as cc, m.sent_at as enviado, m.subject as asunto, m.body_text as texto
     from communication.email_message m
     where m.email_thread_id = any(${[...hilos]}::uuid[])
@@ -180,6 +184,7 @@ const correosDe = async (tx: Ejecutor, hilos: readonly string[]): Promise<Correo
     return {
       id: f.id,
       hiloId: f.hiloId,
+      messageId: f.messageId,
       de: { direccion: f.direccion, nombre: f.nombre },
       para: f.para,
       cc: f.cc,
@@ -319,6 +324,19 @@ export const quitarHiloCon = async (
     await tx`delete from communication.email_message where email_thread_id = ${id}`
     return { resultado: 'guardado', partyId: hilo.partyId }
   })
+}
+
+// ── Enlace a Gmail ───────────────────────────────────────────────────────────
+
+/**
+ * Abre el correo en el Gmail de `cuenta` buscándolo por su Message-ID: funciona en la casilla
+ * de cualquiera que lo haya recibido, enviado o tenga por `gestion@`. Nulo si el correo no
+ * traía Message-ID (Broker OS le inventó uno y Gmail no lo encontraría).
+ */
+export const enlaceAGmail = (messageId: string, cuenta: string): string | null => {
+  const id = messageId.replace(/^<|>$/g, '')
+  if (id === '' || id.endsWith('@sin-message-id')) return null
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(cuenta)}#search/rfc822msgid%3A${encodeURIComponent(id)}`
 }
 
 // ── Sugerencia de gestión ────────────────────────────────────────────────────

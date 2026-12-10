@@ -11,6 +11,9 @@
 -- Si se elimina un cliente, sus hilos vuelven a «Por vincular» en vez de impedir el borrado
 -- (los hilos bajo una gestión no llegan a este caso: una gestión ya impide eliminarlo).
 --
+-- Los adjuntos quedan sólo en Gmail (Emiliano, 10/12/2026): de cada uno se guarda el nombre,
+-- el tipo y el tamaño, y el correo se abre en Gmail. Se van el hash y la ruta de Storage.
+--
 -- El equipo (`authz.es_admin()`) cambia el título, el cliente y la gestión, y quita hilos.
 
 alter table communication.email_thread
@@ -20,6 +23,10 @@ alter table communication.email_thread
   add column removed_by_user_id uuid references public.app_user (id),
   add constraint email_thread_gestion_con_cliente check (service_case_id is null or party_id is not null),
   add constraint email_thread_quitado_por check ((removed_at is null) = (removed_by_user_id is null));
+
+alter table communication.email_attachment
+  drop column sha256,
+  drop column storage_key;
 
 create index email_thread_gestion on communication.email_thread (service_case_id) where service_case_id is not null;
 

@@ -416,13 +416,14 @@ export {
 export type { CuotasDePoliza, DatosDeCuotas, Installment, Pago, ResultadoDeCuotas } from './polizas/cuotas.ts'
 
 // T-0073 — Correos del equipo guardados en Broker OS.
-export { conectarCorreo, copiarCorreoAlUsar, descargarAdjunto, desconectarCorreo, miCasilla, tareaDeCorreo, volverDeGoogle } from './correo/entrada.ts'
+export { conectarCorreo, copiarCorreoAlUsar, desconectarCorreo, miCasilla, tareaDeCorreo, volverDeGoogle } from './correo/entrada.ts'
 export {
   MENSAJE_DE_HILO,
   TITULO_MAXIMO as TITULO_DE_HILO_MAXIMO,
   agruparHilo,
   correosDeGestion,
   correosPorVincular,
+  enlaceAGmail,
   hiloDeCorreo,
   quitarHilo,
   renombrarHilo,

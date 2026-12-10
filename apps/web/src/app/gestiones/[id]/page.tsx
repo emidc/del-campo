@@ -484,7 +484,7 @@ export default async function GestionPage({
             ))}
             .
           </p>
-          <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} />
+          <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} cuenta={principal.email} />
         </>
       )}
 
