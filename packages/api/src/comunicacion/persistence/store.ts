@@ -269,6 +269,8 @@ export interface ThreadMessage {
   readonly status: OutboundStatus | null
   readonly errorCode: number | null
   readonly errorTitle: string | null
+  /** Quién del equipo lo mandó desde Broker OS; `null` en los entrantes y en lo mandado desde otro lado. */
+  readonly sentBy: string | null
 }
 
 /**
@@ -280,10 +282,12 @@ export const listThread = async (sql: Conexion, participant: Participant): Promi
   const rows = await sql<(Omit<ThreadMessage, 'id'> & { id: string })[]>`
     select m.id, m.wamid, m.direction, m.body,
            m.wa_timestamp as "waTimestamp", m.received_at as "receivedAt",
-           s.status, s.error_code as "errorCode", s.error_title as "errorTitle"
+           s.status, s.error_code as "errorCode", s.error_title as "errorTitle",
+           authz.nombre_integrante(a.sent_by_user_id) as "sentBy"
     from communication.message m
     left join communication.outbound_status s
       on m.direction = 'outbound' and s.wamid = m.wamid
+    left join communication.outbound_attempt a on a.message_id = m.id
     where (${participant.waId}::text is not null and m.wa_id = ${participant.waId})
        or (${participant.bsuid}::text is not null and m.bsuid = ${participant.bsuid})
     order by m.wa_timestamp, m.id`

@@ -7,8 +7,9 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
-import { AccesoDenegado } from '../acceso/datos.ts'
+import { AccesoDenegado, conDatos } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
+import { conversationMessages } from './application/conversations.ts'
 import type { SendOutcome } from './integration/cloud-api.ts'
 import { editarResponsableDeMensajesCon, responsableDeMensajesCon } from '../clientes/edicion.ts'
 import {
@@ -126,6 +127,11 @@ describe('sección Comunicación (T-0066)', () => {
       assert.deepEqual([...intentos], [{ state: 'accepted', autor: m.usuario, body: null }])
       const salientes = await tx<{ body: string }[]>`select body from communication.message where direction = 'outbound'`
       assert.deepEqual(salientes.map((s) => s.body), ['Respuesta sintética'])
+
+      // El hilo muestra quién la mandó: el correo, porque no cargó un nombre en Equipo.
+      const hilo = await conDatos(tx, principal('sub-com'), (e) => conversationMessages(e, conv.id))
+      const saliente = hilo?.items.find((i) => i.kind === 'message' && i.direction === 'outbound')
+      assert.equal(saliente?.kind === 'message' ? saliente.sentBy : null, 'sub-com@sintetico.test')
     })
   })
 

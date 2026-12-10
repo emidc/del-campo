@@ -97,6 +97,8 @@ export type ThreadItem =
       readonly status: OutboundStatus | null
       readonly errorCode: number | null
       readonly errorTitle: string | null
+      /** Quién del equipo lo mandó desde Broker OS, si se sabe. */
+      readonly sentBy: string | null
     }
   | { readonly kind: 'unsupported'; readonly type: string; readonly at: Date }
   | {
@@ -156,6 +158,7 @@ export const conversationMessages = async (
       // El título viene del webhook de estado, tal como lo manda Meta: pasa por la misma
       // redacción que los errores del envío antes de llegar a la UI (nota N7).
       errorTitle: m.errorTitle === null ? null : redactErrorTitle(m.errorTitle),
+      sentBy: m.sentBy,
     })),
     ...unsupported.map((u): ThreadItem => ({ kind: 'unsupported', type: u.type, at: u.waTimestamp })),
     ...attempts.map((a): ThreadItem => ({

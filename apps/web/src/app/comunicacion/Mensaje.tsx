@@ -47,6 +47,7 @@ export function Mensaje({ item }: { readonly item: ThreadItem }) {
       {item.body}
       <span className="msg__meta">
         {instante(item.at)}
+        {saliente && item.sentBy !== null ? ` · por ${item.sentBy}` : null}
         {saliente ? ` · ${item.status === null ? 'Enviado' : (ESTADO[item.status] ?? item.status)}` : null}
         {item.status === 'failed' ? ` · ${[item.errorCode === null ? null : String(item.errorCode), item.errorTitle].filter((x) => x !== null).join(' ')}` : null}
       </span>
