@@ -9,24 +9,51 @@ export interface MailNuevo {
   readonly cuerpo: string
 }
 
-const ASCII_IMPRIMIBLE = /^[\x20-\x7e]*$/
-const DIRECCION = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
+/** Un nombre que va tal cual en `From`: sin acentos ni los signos que separan direcciones. */
+const NOMBRE_LLANO = /^[A-Za-z0-9 !#$%&'*+/=?^_`{|}~-]*$/
+/** Un asunto que va tal cual: ASCII imprimible que no parece una palabra codificada. */
+const ASUNTO_LLANO = /^[\x20-\x7e]*$/
+const DIRECCION = /^[^\s@<>",;()[\]\\:]+@[^\s@<>",;()[\]\\:]+\.[^\s@<>",;()[\]\\:]+$/
 
-/** `Póliza` → `=?UTF-8?B?UMOzbGl6YQ==?=`; lo que es ASCII sin comillas queda igual. */
-const palabra = (texto: string): string =>
-  ASCII_IMPRIMIBLE.test(texto) && !/["\\]/.test(texto) ? texto : `=?UTF-8?B?${Buffer.from(texto, 'utf8').toString('base64')}?=`
+/** Si es una sola dirección de mail que se puede poner en `To`. */
+export const esDireccion = (texto: string): boolean => DIRECCION.test(texto)
+
+/** Bytes de texto por palabra codificada: en base64 quedan 60 caracteres, más 12 del marco (RFC 2047 pide hasta 75). */
+const BYTES_POR_PALABRA = 45
+
+/**
+ * `Póliza` → `=?UTF-8?B?UMOzbGl6YQ==?=`, partido en palabras de hasta 75 caracteres y sin
+ * cortar una letra, una por renglón del encabezado.
+ */
+const codificado = (texto: string): string => {
+  const palabras: string[] = []
+  let actual = ''
+  for (const letra of texto) {
+    if (Buffer.byteLength(actual + letra, 'utf8') > BYTES_POR_PALABRA) {
+      palabras.push(actual)
+      actual = ''
+    }
+    actual += letra
+  }
+  palabras.push(actual)
+  return palabras.map((p) => `=?UTF-8?B?${Buffer.from(p, 'utf8').toString('base64')}?=`).join('\r\n ')
+}
+
+const llano = (texto: string, forma: RegExp): boolean => forma.test(texto) && !texto.includes('=?') && texto.length <= 70
 
 const enLineas = (base64: string): string => base64.replace(/.{1,76}/g, '$&\r\n')
 
 /** El mensaje en base64url, o un error si algún dato podría alterar los encabezados. */
 export const mensajeMime = (mail: MailNuevo): string => {
-  if (!DIRECCION.test(mail.de.direccion) || !DIRECCION.test(mail.para)) throw new Error('dirección inválida')
+  if (!esDireccion(mail.de.direccion) || !esDireccion(mail.para)) throw new Error('dirección inválida')
   if (/[\r\n]/.test(mail.asunto) || /[\r\n]/.test(mail.de.nombre)) throw new Error('el asunto y el nombre van en una línea')
   const cuerpo = mail.cuerpo.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')
+  const nombre = llano(mail.de.nombre, NOMBRE_LLANO) ? mail.de.nombre : codificado(mail.de.nombre)
+  const asunto = llano(mail.asunto, ASUNTO_LLANO) ? mail.asunto : codificado(mail.asunto)
   const mensaje = [
-    `From: ${palabra(mail.de.nombre)} <${mail.de.direccion}>`,
+    `From: ${nombre} <${mail.de.direccion}>`,
     `To: ${mail.para}`,
-    `Subject: ${palabra(mail.asunto)}`,
+    `Subject: ${asunto}`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',

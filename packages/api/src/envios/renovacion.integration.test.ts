@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { cifrar } from '../correo/cifrado.ts'
 import { PERMISO_DE_GMAIL } from '../correo/config.ts'
-import { PermisoRevocado } from '../correo/gmail.ts'
+import { ErrorDeGoogle, PermisoRevocado } from '../correo/gmail.ts'
 import type { Dependencias } from '../correo/sincronizar.ts'
 import { GmailDePrueba } from '../correo/testing.ts'
 import type { Principal } from '../session/admission.ts'
@@ -61,21 +61,26 @@ const integrante = async (tx: postgres.TransactionSql, email: string, nombre: st
 
 interface Mundo {
   readonly bodega: string
+  readonly ana: string
   readonly renovada: string
   readonly sinCompletar: string
+  /** La póliza personal de Ana, que es contacto de Bodega. */
+  readonly deAna: string
 }
 
 /**
- * Bodega es cliente, con un mail propio y un contacto con otro. Su póliza renovada está
- * completa y con el enlace de Drive; otra no. Victoria tiene su Gmail conectado con el
- * permiso para enviar; Martín no tiene Gmail.
+ * Bodega es cliente, con un mail propio, uno mal importado y un contacto, Ana, con otro.
+ * Su póliza renovada está completa y con el enlace de Drive; otra no. Ana tiene además
+ * una póliza personal. Victoria tiene su Gmail conectado con el permiso para enviar;
+ * Martín no tiene Gmail.
  */
 const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   const bodega = id(await tx<{ id: string }[]>`insert into party (kind) values ('ORGANIZATION') returning id`)
   await tx`insert into organization_profile (party_id, legal_name) values (${bodega}, 'BODEGA SINTÉTICA SA')`
   await tx`
     insert into contact_point (party_id, channel, value, normalized_value, is_primary)
-    values (${bodega}, 'EMAIL', 'Admin@Bodega.test', 'admin@bodega.test', true)`
+    values (${bodega}, 'EMAIL', 'Admin@Bodega.test', 'admin@bodega.test', true),
+           (${bodega}, 'EMAIL', 'pagos@bodega.test; otro@bodega.test', 'pagos@bodega.test; otro@bodega.test', false)`
   const ana = id(await tx<{ id: string }[]>`insert into party (kind) values ('PERSON') returning id`)
   await tx`insert into person_profile (party_id, first_name, last_name) values (${ana}, 'Ana', 'Sintética')`
   await tx`insert into contact_point (party_id, channel, value, normalized_value) values (${ana}, 'EMAIL', 'ana@bodega.test', 'ana@bodega.test')`
@@ -85,7 +90,7 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   await tx`insert into organization_profile (party_id, legal_name) values (${org}, 'Aseguradora Sintética SA')`
   const aseguradora = id(await tx<{ id: string }[]>`
     insert into insurer (organization_party_id, canonical_name) values (${org}, 'Aseguradora Sintética') returning id`)
-  const poliza = async (numero: string, completa: boolean, drive: string | null): Promise<string> => {
+  const poliza = async (numero: string, completa: boolean, drive: string | null, tomador = bodega): Promise<string> => {
     const p = id(await tx<{ id: string }[]>`
       insert into policy (insurer_id, policy_number, complete, drive_url)
       values (${aseguradora}, ${numero}, ${completa}, ${drive}) returning id`)
@@ -94,20 +99,21 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
         policy_id, version_number, effective_from, holder_party_id, product_reference, term_start_date, term_end_date,
         renewal_mode, premium, currency, status, payment_method, source_event_type, source_event_id
       ) values (
-        ${p}, 1, '2026-12-01', ${bodega}, 'Integral de comercio', '2026-12-01', '2027-12-01',
+        ${p}, 1, '2026-12-01', ${tomador}, 'Integral de comercio', '2026-12-01', '2027-12-01',
         'MANUAL', 1000, 'ARS', 'ACTIVE', 'Débito automático', 'Polizas', ${`zoho-${numero}`}
       )`
     return p
   }
   const renovada = await poliza('SIN-2027', true, 'https://drive.google.com/file/d/sintetico/view')
   const sinCompletar = await poliza('SIN-2028', false, null)
+  const deAna = await poliza('SIN-2029', true, 'https://drive.google.com/file/d/ana/view', ana)
 
   const vgv = await integrante(tx, VGV, 'Victoria González')
   await integrante(tx, MJC, null)
   await tx`
     insert into communication.mailbox (user_id, email_address, refresh_token, label_id, history_id, status, last_sync_at, scopes)
     values (${vgv}, ${VGV}, ${cifrar(`rt-${VGV}`, CLAVE)}, ${ETIQUETA}, '1000', 'ACTIVE', now(), ${[PERMISO_DE_GMAIL]}::text[])`
-  return { bodega, renovada, sinCompletar }
+  return { bodega, ana, renovada, sinCompletar, deAna }
 }
 
 const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): Dependencias => ({
@@ -128,7 +134,8 @@ describe('La póliza renovada por mail', () => {
       const m = await sembrar(tx)
       const mail = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
       assert.equal(mail.estado, 'LISTO')
-      assert.deepEqual(mail.destinatarios, ['admin@bodega.test'], 'los de la empresa, no los de sus contactos')
+      assert.deepEqual(mail.destinatarios, ['admin@bodega.test'], 'los de la empresa, no los de sus contactos ni uno mal cargado')
+      assert.equal(mail.descartados, 1)
       assert.equal(mail.de, VGV)
       assert.equal(mail.asunto, 'Tu póliza renovada: Aseguradora Sintética n.º SIN-2027')
       assert.match(mail.cuerpo, /^Hola, Bodega Sintética SA:/)
@@ -163,8 +170,10 @@ describe('La póliza renovada por mail', () => {
       assert.equal(envio.recipient, 'admin@bodega.test')
       assert.equal(resultado.hiloId, envio.email_thread_id)
 
-      const [hilo] = await tx<{ party_id: string | null }[]>`select party_id from communication.email_thread where id = ${envio.email_thread_id}`
+      const [hilo] = await tx<{ party_id: string | null; linked_by_user_id: string | null }[]>`
+        select party_id, linked_by_user_id from communication.email_thread where id = ${envio.email_thread_id}`
       assert.equal(hilo?.party_id, m.bodega, 'el mail queda en la ficha del tomador')
+      assert.notEqual(hilo.linked_by_user_id, null, 'vinculado por quien lo envió')
       assert.deepEqual(gmail.etiquetados, [{ hilo: 'hilo-enviado-1', poner: [ETIQUETA], sacar: [] }])
 
       const porPoliza = await enviosDePolizasCon(tx, principal(MJC), [m.renovada, m.sinCompletar])
@@ -177,6 +186,25 @@ describe('La póliza renovada por mail', () => {
 
       const otraVez = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
       assert.equal(otraVez.estado === 'LISTO' ? otraVez.envios.length : -1, 1)
+    })
+  })
+
+  it('el mail a una persona que es contacto de una empresa queda en la ficha de la persona', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      const resultado = await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), {
+        polizaId: m.deAna,
+        para: 'ana@bodega.test',
+        asunto: 'Tu póliza renovada',
+        cuerpo: 'Hola, Ana.',
+      })
+      assert.equal(resultado.estado, 'ENVIADO')
+      const [hilo] = await tx<{ party_id: string }[]>`
+        select t.party_id from communication.email_thread t
+        join communication.policy_delivery d on d.email_thread_id = t.id
+        where d.policy_id = ${m.deAna}`
+      assert.equal(hilo?.party_id, m.ana, 'no en la de Bodega, adonde llevaría su dirección')
     })
   })
 
@@ -202,14 +230,18 @@ describe('La póliza renovada por mail', () => {
     })
   })
 
-  it('si Gmail falla no registra nada, y si cortó el permiso pide reconectar', async () => {
+  it('si Gmail falla no registra nada: avisa si pudo haber salido, y si cortó el permiso pide reconectar', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const gmail = new GmailDePrueba(VGV)
       const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Cuerpo' }
 
-      gmail.falloAlEnviar = new Error('Gmail no responde')
+      gmail.falloAlEnviar = new ErrorDeGoogle('enviar', 400)
       assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido), { estado: 'ERROR' })
+      gmail.falloAlEnviar = new ErrorDeGoogle('enviar', 503)
+      assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido), { estado: 'INCIERTO' })
+      gmail.falloAlEnviar = new TypeError('fetch failed')
+      assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido), { estado: 'INCIERTO' })
       gmail.falloAlEnviar = new PermisoRevocado()
       assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido), { estado: 'RECONECTAR' })
       assert.deepEqual(await envios(tx), [])
