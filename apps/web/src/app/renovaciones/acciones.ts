@@ -46,7 +46,8 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeEnvio['estado'], 'ENVIADO'>, st
   INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
   DESTINATARIO: 'Elegí uno de los mails del cliente.',
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
-  ERROR: 'Gmail no respondió y el mail no salió. Probá de nuevo.',
+  ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
+  INCIERTO: 'Gmail no confirmó el envío y puede haber salido. Antes de volver a enviarlo, fijate en tus Enviados de Gmail.',
 }
 
 export type ResultadoDeEnvioPorMail = null | { readonly ok: true } | { readonly ok: false; readonly error: string }
@@ -65,6 +66,6 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('renovaciones: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
-    return { ok: false, error: AVISOS.ERROR }
+    return { ok: false, error: AVISOS.INCIERTO }
   }
 }

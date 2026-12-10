@@ -10,9 +10,10 @@ import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import { descifrar } from '../correo/cifrado.ts'
 import { puedeEtiquetar } from '../correo/config.ts'
-import { PermisoRevocado, type Gmail } from '../correo/gmail.ts'
-import { casillaDe, estadoDe } from '../correo/recientes.ts'
-import { mensajeMime } from '../correo/redactar.ts'
+import { ErrorDeGoogle, PermisoRevocado, type Gmail } from '../correo/gmail.ts'
+import { casillaDeUsuario, estadoDe } from '../correo/recientes.ts'
+import { esDireccion, mensajeMime } from '../correo/redactar.ts'
+import type { Ejecutor } from '../acceso/datos.ts'
 import { guardarHilo, pedirReconexion, type Casilla, type Dependencias } from '../correo/sincronizar.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
@@ -51,6 +52,8 @@ export type MailDeRenovacion =
       readonly cliente: { readonly id: string; readonly nombre: string }
       /** Los mails del tomador; vacío si no tiene ninguno cargado. */
       readonly destinatarios: readonly string[]
+      /** Cuántos mails cargados se dejaron afuera porque no son una dirección válida. */
+      readonly descartados: number
       /** El Gmail desde el que sale. */
       readonly de: string
       readonly asunto: string
@@ -60,7 +63,11 @@ export type MailDeRenovacion =
 
 export type ResultadoDeEnvio =
   | { readonly estado: 'ENVIADO'; readonly hiloId: string | null }
-  | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'ERROR' }
+  /**
+   * `ERROR`: Google lo rechazó y no salió. `INCIERTO`: se cortó la respuesta y puede haber
+   * salido; antes de reintentar hay que mirar los Enviados.
+   */
+  | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' }
 
 interface Poliza {
   readonly id: string
@@ -77,9 +84,24 @@ interface Poliza {
   readonly formaDePago: string | null
 }
 
-/** La póliza, su tomador y sus mails, con lo que la persona puede ver. */
+const envios = (tx: Ejecutor, ids: readonly string[]) =>
+  tx<(Envio & { readonly polizaId: string })[]>`
+    select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
+           d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId"
+    from communication.policy_delivery d
+    left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
+    where d.policy_id = any(${[...ids]}::uuid[])
+    order by d.sent_at desc, d.id`
+
+/**
+ * En una sola transacción, con lo que la persona puede ver: quién es, la póliza, su
+ * tomador, sus mails y lo que ya se le envió. `null` si no es del equipo o la póliza no está.
+ */
 const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: string) =>
   conDatos(conexion, principal, async (tx) => {
+    const [yo] = await tx<{ id: string | null; equipo: boolean }[]>`select authz.usuario() as id, authz.es_admin() as equipo`
+    const userId = yo?.equipo === true ? yo.id : null
+    if (userId === null) return null
     const [poliza] = await tx<Poliza[]>`
       select p.id, p.policy_number as numero, i.canonical_name as compania, p.complete as completa,
              nullif(btrim(p.drive_url), '') as enlace, v.holder_party_id as "clienteId",
@@ -110,8 +132,16 @@ const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: string) 
         order by lower(btrim(value)), is_primary desc, created_at
       ) m
       order by is_primary desc, created_at, direccion`
-    const perfil = await getOwnProfile(tx)
-    return { poliza, destinatarios: mails.map((m) => m.direccion), perfil }
+    // Lo importado de Zoho puede traer dos mails en un campo o texto suelto: no se ofrece.
+    const destinatarios = mails.map((m) => m.direccion).filter(esDireccion)
+    return {
+      userId,
+      poliza,
+      destinatarios,
+      descartados: mails.length - destinatarios.length,
+      perfil: await getOwnProfile(tx),
+      envios: (await envios(tx, [poliza.id])).filter((e) => e.motivo === 'RENOVACION').map(({ polizaId: _, ...e }) => e),
+    }
   })
 
 /** Los envíos de cada póliza, del más nuevo al más viejo. */
@@ -122,15 +152,7 @@ export const enviosDePolizasCon = async (
 ): Promise<ReadonlyMap<string, readonly Envio[]>> => {
   const ids = polizas.filter(esUuid)
   if (ids.length === 0) return new Map()
-  const filas = await conDatos(conexion, principal, (tx) =>
-    tx<(Envio & { readonly polizaId: string })[]>`
-      select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
-             d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId"
-      from communication.policy_delivery d
-      left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
-      where d.policy_id = any(${ids}::uuid[])
-      order by d.sent_at desc, d.id`,
-  )
+  const filas = await conDatos(conexion, principal, (tx) => envios(tx, ids))
   const porPoliza = new Map<string, Envio[]>()
   for (const { polizaId, ...envio } of filas) porPoliza.set(polizaId, [...(porPoliza.get(polizaId) ?? []), envio])
   return porPoliza
@@ -148,9 +170,9 @@ export const prepararMailDeRenovacionCon = async (
   if (!esUuid(polizaId)) return { estado: 'INEXISTENTE' }
   const leido = await leerPoliza(conexion, principal, polizaId)
   if (leido === null) return { estado: 'INEXISTENTE' }
-  const { poliza, destinatarios, perfil } = leido
+  const { poliza, destinatarios, descartados, perfil, envios: anteriores } = leido
   if (!poliza.completa || poliza.enlace === null) return { estado: 'INCOMPLETA' }
-  const casilla = await casillaDe(conexion, principal)
+  const casilla = await casillaDeUsuario(conexion, leido.userId)
   const estado = estadoDe(casilla)
   if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
   if (!puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
@@ -166,16 +188,16 @@ export const prepararMailDeRenovacionCon = async (
     enlace: poliza.enlace,
     firma: firmaDe(perfil),
   })
-  const envios = (await enviosDePolizasCon(conexion, principal, [poliza.id])).get(poliza.id) ?? []
   return {
     estado: 'LISTO',
     poliza: { id: poliza.id, numero: poliza.numero, compania: poliza.compania, enlace: poliza.enlace },
     cliente: { id: poliza.clienteId, nombre: poliza.cliente ?? 'Cliente' },
     destinatarios,
+    descartados,
     de: casilla.emailAddress,
     asunto,
     cuerpo,
-    envios: envios.filter((e) => e.motivo === 'RENOVACION'),
+    envios: anteriores,
   }
 }
 
@@ -189,8 +211,9 @@ export interface PedidoDeEnvio {
 const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
 
 /**
- * Guarda el mail enviado como hilo en la ficha del tomador, con la etiqueta en Gmail, y
- * devuelve el hilo. Lo mejor posible: el mail ya salió.
+ * Le pone la etiqueta al hilo enviado y lo guarda en la ficha del tomador; devuelve el hilo.
+ * Lo mejor posible: el mail ya salió. La etiqueta va primero, así, si guardar falla, la
+ * próxima copia de la casilla lo trae igual.
  */
 const guardarEnviado = async (
   deps: Dependencias,
@@ -199,18 +222,20 @@ const guardarEnviado = async (
   gmailThreadId: string,
   clienteId: string,
 ): Promise<string | null> => {
+  await gmail.etiquetarHilo(gmailThreadId, [casilla.labelId], []).catch((error: unknown) => {
+    console.error(`[envios] no se puso la etiqueta: ${motivoDe(error)}`)
+  })
   await guardarHilo(deps, casilla, await gmail.hilo(gmailThreadId), true)
   const [fuente] = await deps.sql<{ hilo: string }[]>`
     select email_thread_id as hilo from communication.email_thread_source
     where mailbox_id = ${casilla.id} and gmail_thread_id = ${gmailThreadId}`
   if (fuente === undefined) return null
-  // Si las direcciones no llevaron a un solo cliente, el hilo va igual a la ficha del tomador.
+  // El hilo es nuevo y va a la ficha del tomador, vinculado por quien lo envió, aunque sus
+  // direcciones lleven a otro cliente (el mail de una persona lleva a su empresa) o a ninguno.
   await deps.sql`
-    update communication.email_thread set party_id = ${clienteId}, linked_at = now()
-    where id = ${fuente.hilo} and party_id is null`
-  await gmail.etiquetarHilo(gmailThreadId, [casilla.labelId], []).catch((error: unknown) => {
-    console.error(`[envios] no se puso la etiqueta: ${motivoDe(error)}`)
-  })
+    update communication.email_thread
+    set party_id = ${clienteId}, linked_at = now(), linked_by_user_id = ${casilla.userId}
+    where id = ${fuente.hilo} and (party_id is distinct from ${clienteId} or linked_by_user_id is null)`
   return fuente.hilo
 }
 
@@ -229,7 +254,7 @@ export const enviarMailDeRenovacionCon = async (deps: Dependencias, principal: P
   const para = pedido.para.trim().toLowerCase()
   if (!destinatarios.includes(para)) return { estado: 'DESTINATARIO' }
 
-  const casilla = await casillaDe(deps.sql, principal)
+  const casilla = await casillaDeUsuario(deps.sql, leido.userId)
   const estado = estadoDe(casilla)
   if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
   const { refreshToken } = casilla
@@ -242,19 +267,30 @@ export const enviarMailDeRenovacionCon = async (deps: Dependencias, principal: P
     return { estado: 'DESTINATARIO' }
   }
 
-  let gmail: Gmail
-  let enviado: { readonly id: string; readonly threadId: string }
-  try {
-    gmail = deps.gmail(await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave)))
-    enviado = await gmail.enviar(raw)
-  } catch (error) {
+  const fallaDeGmail = async (error: unknown, enviando: boolean): Promise<ResultadoDeEnvio> => {
     if (error instanceof PermisoRevocado) {
       await pedirReconexion(deps.sql, casilla.id)
       return { estado: 'RECONECTAR' }
     }
     // Sólo el tipo y el mensaje propio: nunca direcciones ni contenido.
-    console.error(`[envios] el mail no salió: ${motivoDe(error)}`)
-    return { estado: 'ERROR' }
+    console.error(`[envios] el mail no salió o no se confirmó: ${motivoDe(error)}`)
+    // Una respuesta 4xx de Google dice que no lo aceptó. Sin respuesta o con un 5xx, puede
+    // haber salido: se avisa en lugar de invitar a reintentar, para no mandarlo dos veces.
+    const rechazado = error instanceof ErrorDeGoogle && error.status >= 400 && error.status < 500
+    return { estado: !enviando || rechazado ? 'ERROR' : 'INCIERTO' }
+  }
+
+  let gmail: Gmail
+  try {
+    gmail = deps.gmail(await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave)))
+  } catch (error) {
+    return fallaDeGmail(error, false)
+  }
+  let enviado: { readonly id: string; readonly threadId: string }
+  try {
+    enviado = await gmail.enviar(raw)
+  } catch (error) {
+    return fallaDeGmail(error, true)
   }
 
   // El mail ya salió: desde acá nada devuelve error, para que nadie lo envíe dos veces.

@@ -2,7 +2,8 @@
 // agrupados por día y por canal, del más nuevo al más viejo. Dentro de un bloque los
 // mensajes se leen de arriba abajo, como en la conversación.
 
-import type { ComunicacionDeCliente, ConversacionResumen, CorreoEnLaFicha, EntradaDeComunicacion } from '@del-campo/api'
+import type { ComunicacionDeCliente, CorreoEnLaFicha, EntradaDeComunicacion } from '@del-campo/api'
+import { CORREOS_EN_LA_FICHA, DIAS_DE_COMUNICACION } from '@del-campo/api'
 import Link from 'next/link'
 
 import { contacto } from '@/app/comunicacion/etiquetas'
@@ -12,9 +13,15 @@ import { fechaLarga, instante } from '@/lib/formato'
 export const CANALES = ['todo', 'whatsapp', 'correo'] as const
 export type Canal = (typeof CANALES)[number]
 
+const CORREOS_EN_PANTALLA = CORREOS_EN_LA_FICHA.toLocaleString('es-AR')
+
 const NOMBRE_DEL_CANAL: Readonly<Record<Canal, string>> = { todo: 'Todo', whatsapp: 'WhatsApp', correo: 'Correo' }
 
 const DIA_ARGENTINA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+/** Desde la medianoche de Argentina de hace `dias` días: el día más viejo se ve entero. */
+export const desdeDeLaVentana = (dias: number, ahora: Date = new Date()): Date =>
+  new Date(`${DIA_ARGENTINA.format(new Date(ahora.getTime() - dias * 24 * 60 * 60 * 1000))}T00:00:00-03:00`)
 
 type Bloque =
   | { readonly canal: 'WHATSAPP'; readonly clave: string; readonly conversacionId: number; readonly entradas: EntradaDeComunicacion[] }
@@ -74,18 +81,19 @@ function Correo({ correo, hora }: { readonly correo: CorreoEnLaFicha; readonly h
 export function Comunicacion({
   parte,
   comunicacion,
-  conversaciones,
   canal,
   dias,
+  diasMaximos,
   mail,
   quitado,
 }: {
   readonly parte: string
   readonly comunicacion: ComunicacionDeCliente
-  readonly conversaciones: readonly ConversacionResumen[]
   readonly canal: Canal
   /** Cuántos días se están mostrando. */
   readonly dias: number
+  /** Hasta cuántos días se puede pedir. */
+  readonly diasMaximos: number
   /** El mail del cliente para «Enviar mail», si tiene. */
   readonly mail: string | null
   readonly quitado: boolean
@@ -94,15 +102,15 @@ export function Comunicacion({
   const enlace = (cambios: { readonly canal?: Canal; readonly dias?: number }): string => {
     const c = cambios.canal ?? canal
     const d = cambios.dias ?? dias
-    const extra = [c === 'todo' ? null : `canal=${c}`, d === 90 ? null : `dias=${String(d)}`].filter((x) => x !== null)
+    const extra = [c === 'todo' ? null : `canal=${c}`, d === DIAS_DE_COMUNICACION ? null : `dias=${String(d)}`].filter((x) => x !== null)
     return `/parte/${parte}?seccion=comunicacion${extra.map((x) => `&${x}`).join('')}`
   }
   const visibles = comunicacion.entradas.filter(
     (e) => canal === 'todo' || (canal === 'whatsapp' ? e.canal === 'WHATSAPP' : e.canal === 'CORREO'),
   )
   const porDia = agrupar(visibles)
-  const conversacion = (id: number) => conversaciones.find((c) => c.id === id)
-  const ultima = conversaciones.at(0)
+  const conversacion = (id: number) => comunicacion.conversaciones.find((c) => c.id === id)
+  const ultima = comunicacion.conversaciones.at(0)
 
   return (
     <section className="tarjeta">
@@ -168,7 +176,7 @@ export function Comunicacion({
               return (
                 <div key={b.clave} className="bloque-de-comunicacion">
                   <p className="bloque-de-comunicacion__canal">
-                    WhatsApp{c === undefined ? null : ` · ${contacto(c)}`} ·{' '}
+                    WhatsApp{c === undefined ? null : ` · ${contacto(c.contacto)}`} ·{' '}
                     <Link href={`/comunicacion/${String(b.conversacionId)}`}>Ver conversación</Link>
                   </p>
                   <div className="hilo">
@@ -181,9 +189,11 @@ export function Comunicacion({
         ))
       )}
 
-      {comunicacion.anteriores ? (
+      {comunicacion.recortado ? (
+        <p className="meta">Se muestran los últimos {CORREOS_EN_PANTALLA} correos; los anteriores están en cada hilo.</p>
+      ) : comunicacion.anteriores && dias < diasMaximos ? (
         <p>
-          <Link href={enlace({ dias: dias + 90 })}>Ver anteriores</Link>
+          <Link href={enlace({ dias: Math.min(dias + DIAS_DE_COMUNICACION, diasMaximos) })}>Ver anteriores</Link>
         </p>
       ) : null}
     </section>

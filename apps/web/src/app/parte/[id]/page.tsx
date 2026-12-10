@@ -11,7 +11,6 @@ import {
   bloqueosDeContacto,
   comunicacionDeCliente,
   contactosDeCliente,
-  conversacionesDeCliente,
   describirBloqueos,
   enVigencia,
   estadoDeProspecto,
@@ -53,7 +52,7 @@ import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 
-import { CANALES, Comunicacion, type Canal } from './Comunicacion'
+import { CANALES, Comunicacion, desdeDeLaVentana, type Canal } from './Comunicacion'
 import { SeccionRiesgos } from './SeccionRiesgos'
 import type { FiltrosDeRiesgos } from './riesgos'
 import { esBanda, esSubseccion } from './riesgos'
@@ -100,13 +99,20 @@ export default async function PartePage({
     buscar: (unico('q') ?? '').slice(0, 120),
   }
   const asOf = fechaDeHoy()
-  const [lote, vista, susGestiones, susTareas, susConversaciones, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
+  // La pestaña Correos pasó a ser parte de Comunicación: sus enlaces viejos llevan ahí, filtrados.
+  const pideComunicacion = pedida === 'comunicacion' || pedida === 'correos'
+  const canalPedido = unico('canal')
+  const canal: Canal = pedida === 'correos' ? 'correo' : esCanal(canalPedido) ? canalPedido : 'todo'
+  const diasPedidos = Number(unico('dias') ?? DIAS_DE_COMUNICACION)
+  const dias = Number.isInteger(diasPedidos) && diasPedidos > 0 ? Math.min(diasPedidos, DIAS_MAXIMOS) : DIAS_DE_COMUNICACION
+  const [lote, vista, susGestiones, susTareas, comunicacion, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
       gestiones(principal, { onlyMine: false, includeClosed: true, partyId: id }),
       tareas(principal, { onlyMine: false, includeDone: true, partyId: id }),
-      conversacionesDeCliente(principal, id),
+      // WhatsApp y los correos sólo se leen para la pestaña Comunicación.
+      pideComunicacion ? comunicacionDeCliente(principal, id, desdeDeLaVentana(dias)) : Promise.resolve(null),
       contactosDeCliente(principal, id),
       bloqueosDeContacto(principal, id),
       estadoDeProspecto(principal, id),
@@ -123,16 +129,7 @@ export default async function PartePage({
   const esEmpresa = vista.kind === 'ORGANIZATION'
   const esProspecto = prospecto?.active === true
   const origen = prospecto?.origin ?? null
-  // La pestaña Correos pasó a ser parte de Comunicación: sus enlaces viejos llevan ahí, filtrados.
-  const seccion: Seccion = pedida === 'correos' ? 'comunicacion' : esSeccion(pedida) && (pedida !== 'riesgos' || esEmpresa) ? pedida : 'resumen'
-  const canalPedido = unico('canal')
-  const canal: Canal = pedida === 'correos' ? 'correo' : esCanal(canalPedido) ? canalPedido : 'todo'
-  const diasPedidos = Number(unico('dias') ?? DIAS_DE_COMUNICACION)
-  const dias = Number.isInteger(diasPedidos) && diasPedidos > 0 ? Math.min(diasPedidos, DIAS_MAXIMOS) : DIAS_DE_COMUNICACION
-  const comunicacion =
-    seccion === 'comunicacion'
-      ? await consultar(comunicacionDeCliente(principal, id, new Date(Date.now() - dias * 24 * 60 * 60 * 1000)))
-      : null
+  const seccion: Seccion = pideComunicacion ? 'comunicacion' : esSeccion(pedida) && (pedida !== 'riesgos' || esEmpresa) ? pedida : 'resumen'
   const gestionesAbiertas = susGestiones.filter((g) => g.status !== 'CERRADA').length
   const tareasPendientes = susTareas.filter((t) => t.status !== 'HECHA').length
   const verArchivadas = unico('archivadas') === '1'
@@ -584,9 +581,9 @@ export default async function PartePage({
         <Comunicacion
           parte={vista.partyId}
           comunicacion={comunicacion}
-          conversaciones={susConversaciones}
           canal={canal}
           dias={dias}
+          diasMaximos={DIAS_MAXIMOS}
           mail={susContactos.find((c) => c.channel === 'EMAIL')?.value ?? null}
           quitado={parametros.quitado === '1'}
         />

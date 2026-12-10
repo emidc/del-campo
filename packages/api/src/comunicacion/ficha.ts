@@ -7,14 +7,16 @@ import { separarCitado } from '../correo/citado.ts'
 import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
-import { conversationMessages, type ThreadItem } from './application/conversations.ts'
+import { conversationMessages, type ParticipantLabel, type ThreadItem } from './application/conversations.ts'
 import { listConversationParties } from './persistence/clientes.ts'
 import type { Conexion } from './persistence/database.ts'
 
 /** Cuántos días muestra la pestaña al abrirla; «Ver anteriores» suma otros tantos. */
 export const DIAS_DE_COMUNICACION = 90
-/** Tope de correos por consulta: un cliente con más se ve por partes. */
-const CORREOS_MAXIMOS = 300
+/** Tope de correos por consulta. Ningún cliente se acerca; si pasa, se corta ahí todo. */
+export const CORREOS_MAXIMOS = 1000
+/** Lo que se lee de cada correo para sacar sus primeros renglones. */
+const LARGO_LEIDO = 4000
 /** Renglones del correo que se muestran en la línea de tiempo. */
 const RENGLONES = 2
 
@@ -34,10 +36,19 @@ export type EntradaDeComunicacion =
   | { readonly canal: 'WHATSAPP'; readonly en: Date; readonly conversacionId: number; readonly item: ThreadItem }
   | { readonly canal: 'CORREO'; readonly en: Date; readonly correo: CorreoEnLaFicha }
 
+export interface ConversacionDeCliente {
+  readonly id: number
+  readonly contacto: ParticipantLabel
+}
+
 export interface ComunicacionDeCliente {
   readonly entradas: readonly EntradaDeComunicacion[]
+  /** Las conversaciones de WhatsApp del cliente, la del último mensaje primero. */
+  readonly conversaciones: readonly ConversacionDeCliente[]
   /** Si hay algo más viejo que lo mostrado. */
   readonly anteriores: boolean
+  /** Si se llegó al tope de correos: lo mostrado empieza en el más viejo de ellos. */
+  readonly recortado: boolean
 }
 
 const extracto = (texto: string): string =>
@@ -58,13 +69,15 @@ export const comunicacionDeClienteCon = async (
   partyId: string,
   desde: Date,
 ): Promise<ComunicacionDeCliente> => {
-  if (!esUuid(partyId)) return { entradas: [], anteriores: false }
+  if (!esUuid(partyId)) return { entradas: [], conversaciones: [], anteriores: false, recortado: false }
   return conDatos(conexion, principal, async (tx) => {
     const conversaciones = [...new Set((await listConversationParties(tx, partyId)).map((c) => c.conversationId))]
-    const hilos = await Promise.all(conversaciones.map((id) => conversationMessages(tx, id)))
-    const mensajes = hilos.flatMap((h) =>
-      h === null ? [] : h.items.map((item): EntradaDeComunicacion => ({ canal: 'WHATSAPP', en: item.at, conversacionId: h.id, item })),
-    )
+    const hilos = (await Promise.all(conversaciones.map((id) => conversationMessages(tx, id)))).filter((h) => h !== null)
+    // Del más nuevo al más viejo: así, en un empate del mismo segundo, el orden estable de
+    // abajo deja primero al que llegó después.
+    const mensajes = hilos
+      .flatMap((h) => h.items.map((item): EntradaDeComunicacion => ({ canal: 'WHATSAPP', en: item.at, conversacionId: h.id, item })))
+      .reverse()
 
     const correos = await tx<
       {
@@ -81,7 +94,8 @@ export const comunicacionDeClienteCon = async (
       }[]
     >`
       select m.id, m.email_thread_id as "hiloId", m.subject as asunto, m.from_address as direccion, m.from_name as nombre,
-             m.to_addresses as para, m.sent_at as en, m.body_text as texto, envio.reason as motivo, envio.installment_number as cuota
+             m.to_addresses as para, m.sent_at as en, left(m.body_text, ${LARGO_LEIDO}) as texto, envio.reason as motivo,
+             envio.installment_number as cuota
       from communication.email_message m
       join communication.email_thread t on t.id = m.email_thread_id
       -- El mail de un envío es el primero de su hilo; las respuestas van sin la marca.
@@ -101,8 +115,11 @@ export const comunicacionDeClienteCon = async (
         where t.party_id = ${partyId} and t.removed_at is null and m.sent_at < ${desde}
       ) as hay`
 
+    // Con el tope de correos, lo mostrado empieza en el más viejo de ellos, también para WhatsApp.
+    const recortado = correos.length === CORREOS_MAXIMOS
+    const inicio = recortado ? (correos.at(-1)?.en ?? desde) : desde
     const entradas: EntradaDeComunicacion[] = [
-      ...mensajes.filter((m) => m.en >= desde),
+      ...mensajes.filter((m) => m.en >= inicio),
       ...correos.map(
         (c): EntradaDeComunicacion => ({
           canal: 'CORREO',
@@ -119,9 +136,12 @@ export const comunicacionDeClienteCon = async (
         }),
       ),
     ].sort((a, b) => b.en.getTime() - a.en.getTime())
+    const ultimo = (h: (typeof hilos)[number]): number => h.items.reduce((max, i) => Math.max(max, i.at.getTime()), 0)
     return {
       entradas,
-      anteriores: viejo?.hay === true || correos.length === CORREOS_MAXIMOS || mensajes.some((m) => m.en < desde),
+      conversaciones: [...hilos].sort((a, b) => ultimo(b) - ultimo(a)).map((h) => ({ id: h.id, contacto: h.label })),
+      anteriores: recortado || viejo?.hay === true || mensajes.some((m) => m.en < desde),
+      recortado,
     }
   })
 }

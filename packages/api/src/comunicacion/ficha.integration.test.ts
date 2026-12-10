@@ -98,7 +98,7 @@ describe('La pestaña Comunicación de la ficha', () => {
   it('junta WhatsApp y correos de los últimos 90 días, del más nuevo al más viejo, con el envío marcado', async () => {
     await descartable(async (tx) => {
       const ana = await sembrar(tx)
-      const { entradas, anteriores } = await comunicacionDeClienteCon(tx, principal, ana, hace(90))
+      const { entradas, conversaciones, anteriores, recortado } = await comunicacionDeClienteCon(tx, principal, ana, hace(90))
       assert.deepEqual(
         entradas.map((e) => (e.canal === 'CORREO' ? `correo: ${e.correo.asunto}` : `whatsapp: ${e.item.kind === 'message' ? e.item.body : ''}`)),
         ['correo: RE: Tu póliza renovada', 'correo: Tu póliza renovada', 'whatsapp: Hola, ¿me mandan la póliza?'],
@@ -113,6 +113,8 @@ describe('La pestaña Comunicación de la ficha', () => {
         'la marca sólo en el mail del envío; dos renglones, sin lo citado',
       )
       assert.equal(anteriores, true, 'el WhatsApp de hace cuatro meses')
+      assert.equal(recortado, false)
+      assert.equal(conversaciones.length, 1, 'la conversación de WhatsApp de Ana, para el enlace y el nombre')
 
       const todo = await comunicacionDeClienteCon(tx, principal, ana, hace(180))
       assert.equal(todo.entradas.length, 4)
@@ -123,7 +125,12 @@ describe('La pestaña Comunicación de la ficha', () => {
   it('un id que no es de un cliente no trae nada', async () => {
     await descartable(async (tx) => {
       await sembrar(tx)
-      assert.deepEqual(await comunicacionDeClienteCon(tx, principal, 'no-es-un-id', hace(90)), { entradas: [], anteriores: false })
+      assert.deepEqual(await comunicacionDeClienteCon(tx, principal, 'no-es-un-id', hace(90)), {
+        entradas: [],
+        conversaciones: [],
+        anteriores: false,
+        recortado: false,
+      })
     })
   })
 })

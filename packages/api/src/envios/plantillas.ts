@@ -2,8 +2,10 @@
 // clientes», 10/12/2026). Funciones puras: la persona revisa y puede cambiar el texto antes
 // de enviarlo. El aviso de renovación no lleva el premio (Emiliano).
 
-/** Palabras cortas que en una razón social van en mayúsculas: SA, SRL, SAS, SH… */
-const SIGLA = /^[A-ZÁÉÍÓÚÑ.]{1,4}$/
+/** Las formas societarias, que en una razón social quedan en mayúsculas. */
+const SIGLAS = new Set(['SA', 'S.A.', 'SAS', 'S.A.S.', 'SRL', 'S.R.L.', 'SH', 'S.H.', 'SAU', 'S.A.U.', 'SC', 'S.C.', 'SCA', 'SE', 'UTE', 'SGR'])
+/** Las palabras que en un nombre van en minúscula, salvo al principio. */
+const CONECTORES = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en'])
 
 const capitalizar = (palabra: string): string =>
   palabra.length === 0 ? palabra : palabra.charAt(0).toLocaleUpperCase('es') + palabra.slice(1).toLocaleLowerCase('es')
@@ -20,7 +22,12 @@ export const saludoDe = (nombreDePila: string | null, nombre: string | null): st
   if (entero !== entero.toLocaleUpperCase('es')) return entero
   return entero
     .split(' ')
-    .map((p, i) => (i > 0 && SIGLA.test(p) ? p : capitalizar(p)))
+    .map((p, i) => {
+      if (i === 0) return capitalizar(p)
+      if (SIGLAS.has(p)) return p
+      const minuscula = p.toLocaleLowerCase('es')
+      return CONECTORES.has(minuscula) ? minuscula : capitalizar(p)
+    })
     .join(' ')
 }
 
