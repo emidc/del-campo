@@ -423,6 +423,7 @@ export {
   guardarCorreoReciente,
   miCasilla,
   misCorreosRecientes,
+  quitarHilo,
   tareaDeCorreo,
   volverDeGoogle,
 } from './correo/entrada.ts'
@@ -436,7 +437,6 @@ export {
   correosPorVincular,
   enlaceAGmail,
   hiloDeCorreo,
-  quitarHilo,
   renombrarHilo,
   sugerirGestion,
   temasDeCliente,

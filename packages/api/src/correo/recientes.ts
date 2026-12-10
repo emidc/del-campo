@@ -3,13 +3,14 @@
 // conocidos destacados, y guarda los que importan. La lista no se guarda en ningún lado y
 // sólo la ve su dueño: se arma con su propia casilla, a partir de su sesión.
 //
-// Guardar desde acá es lo mismo que marcar con la etiqueta: se copia el hilo entero y las
-// respuestas que lleguen después se suman solas. La etiqueta no se pone en Gmail, porque el
-// permiso es de lectura.
+// Guardar desde acá es lo mismo que marcar con la etiqueta: se copia el hilo entero, las
+// respuestas que lleguen después se suman solas y el hilo queda con la etiqueta en Gmail.
+// Una casilla conectada antes del permiso para etiquetar guarda igual, sin la etiqueta.
 
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { descifrar } from './cifrado.ts'
+import { puedeEtiquetar } from './config.ts'
 import { usuarioDe } from './conexion.ts'
 import { PermisoRevocado, type Gmail } from './gmail.ts'
 import { entidades, leerCorreo, seGuarda, titulo } from './mime.ts'
@@ -58,13 +59,28 @@ export interface CorreoReciente {
 
 export type Recientes =
   | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'ERROR' }
-  | { readonly estado: 'OK'; readonly email: string; readonly correos: readonly CorreoReciente[] }
+  | {
+      readonly estado: 'OK'
+      readonly email: string
+      /** Falso si conectó antes del permiso para etiquetar: guarda igual, pero sin la etiqueta. */
+      readonly puedeEtiquetar: boolean
+      readonly correos: readonly CorreoReciente[]
+    }
 
 export type ResultadoDeGuardar =
-  | { readonly estado: 'GUARDADO'; readonly hiloId: string }
+  | {
+      readonly estado: 'GUARDADO'
+      readonly hiloId: string
+      /** Si quedó con la etiqueta en Gmail: falso si la casilla tiene que reconectar o Gmail falló. */
+      readonly etiquetado: boolean
+    }
   | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'QUITADO' | 'VACIO' | 'ERROR' }
 
-type FilaDeCasilla = Omit<Casilla, 'refreshToken'> & { readonly status: string; readonly refreshToken: Uint8Array | null }
+type FilaDeCasilla = Omit<Casilla, 'refreshToken'> & {
+  readonly status: string
+  readonly refreshToken: Uint8Array | null
+  readonly scopes: readonly string[]
+}
 
 /** La casilla de quien está en sesión, si es del equipo. Con la conexión dueña: lleva el permiso. */
 const casillaDe = async (sql: Conexion, principal: Principal): Promise<FilaDeCasilla | null> => {
@@ -72,7 +88,7 @@ const casillaDe = async (sql: Conexion, principal: Principal): Promise<FilaDeCas
   if (userId === null) return null
   const [fila] = await sql<FilaDeCasilla[]>`
     select id, user_id as "userId", email_address as "emailAddress", refresh_token as "refreshToken",
-           label_id as "labelId", history_id as "historyId", last_sync_at as "lastSyncAt", status
+           label_id as "labelId", history_id as "historyId", last_sync_at as "lastSyncAt", status, scopes
     from communication.mailbox where user_id = ${userId}`
   return fila ?? null
 }
@@ -194,7 +210,7 @@ export const correosRecientesCon = async (deps: Dependencias, principal: Princip
       quitado: guardado?.quitado ?? false,
     }
   })
-  return { estado: 'OK', email: casilla.emailAddress, correos }
+  return { estado: 'OK', email: casilla.emailAddress, puedeEtiquetar: puedeEtiquetar(casilla.scopes), correos }
 }
 
 const ID_DE_GMAIL = /^[A-Za-z0-9_-]{1,64}$/
@@ -211,9 +227,18 @@ export const guardarRecienteCon = async (deps: Dependencias, principal: Principa
 
   const guardado = await conGmail(deps, casilla, async (gmail, conPermiso) => {
     await guardarHilo(deps, conPermiso, await gmail.hilo(gmailThreadId), true)
-    return 'OK' as const
+    if (!puedeEtiquetar(casilla.scopes)) return 'SIN_ETIQUETA' as const
+    // La etiqueta es lo mejor posible: si falla, el hilo igual quedó guardado.
+    return gmail.etiquetarHilo(gmailThreadId, [casilla.labelId], []).then(
+      () => 'ETIQUETADO' as const,
+      (error: unknown) => {
+        if (error instanceof PermisoRevocado) throw error
+        console.error(`[correo] no se puso la etiqueta: ${error instanceof Error ? `${error.name}: ${error.message}` : 'error'}`)
+        return 'SIN_ETIQUETA' as const
+      },
+    )
   })
-  if (guardado !== 'OK') return { estado: guardado }
+  if (guardado === 'RECONECTAR' || guardado === 'ERROR') return { estado: guardado }
 
   const [fuente] = await deps.sql<{ hilo: string; quitado: boolean }[]>`
     select t.id as hilo, t.removed_at is not null as quitado
@@ -221,5 +246,5 @@ export const guardarRecienteCon = async (deps: Dependencias, principal: Principa
     join communication.email_thread t on t.id = s.email_thread_id
     where s.mailbox_id = ${casilla.id} and s.gmail_thread_id = ${gmailThreadId}`
   if (fuente === undefined) return { estado: 'VACIO' }
-  return fuente.quitado ? { estado: 'QUITADO' } : { estado: 'GUARDADO', hiloId: fuente.hilo }
+  return fuente.quitado ? { estado: 'QUITADO' } : { estado: 'GUARDADO', hiloId: fuente.hilo, etiquetado: guardado === 'ETIQUETADO' }
 }

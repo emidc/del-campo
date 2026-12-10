@@ -51,13 +51,24 @@ export default async function MisCorreosRecientesPage({
           <h1>Mis correos recientes</h1>
           <p className="meta">
             {recientes.estado === 'OK' ? `Tu Gmail (${recientes.email}), leído ahora. ` : ''}
-            Sólo los ves vos y Broker OS no guarda nada hasta que tocás «Guardar». Lo guardado lo ve todo el equipo, en la ficha del
-            cliente, y las respuestas que lleguen después se suman solas.
+            Sólo los ves vos y Broker OS no guarda nada hasta que tocás «Guardar». Lo guardado queda con la etiqueta «Broker OS» en tu
+            Gmail, lo ve todo el equipo en la ficha del cliente y las respuestas que lleguen después se suman solas.
           </p>
         </div>
       </header>
 
       {aviso === undefined ? null : <p className="estado estado--aviso">{aviso}</p>}
+
+      {recientes.estado === 'OK' && !recientes.puedeEtiquetar ? (
+        <div className="fila">
+          <p className="estado estado--aviso">
+            Reconectá tu Gmail una vez para que lo que guardes quede también con la etiqueta en Gmail. Hasta entonces se guarda igual.
+          </p>
+          <a className="boton boton--chico" href="/api/correo/google/conectar">
+            Reconectar mi Gmail
+          </a>
+        </div>
+      ) : null}
 
       {recientes.estado === 'OK' ? (
         <section className="tarjeta" aria-label="Tus correos">

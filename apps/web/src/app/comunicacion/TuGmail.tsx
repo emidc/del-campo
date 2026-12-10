@@ -14,7 +14,7 @@ const AVISOS: Readonly<Record<string, string>> = {
   cancelado: 'No se conectó: cancelaste el permiso en Google.',
   vencido: 'No se conectó: el pedido venció. Probá de nuevo.',
   'otra-cuenta': 'No se conectó: elegí en Google la misma cuenta con la que entrás a Broker OS.',
-  'sin-permisos': 'No se conectó: hace falta aceptar los dos permisos que pide Google.',
+  'sin-permisos': 'No se conectó: hace falta aceptar el permiso que pide Google.',
   'sin-configurar': 'El correo todavía no está configurado en este entorno.',
   fallo: 'No se pudo conectar. Probá de nuevo en un rato.',
 }
@@ -33,6 +33,16 @@ export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; reado
   return (
     <section className="tarjeta" aria-label="Tu Gmail">
       {mensaje === undefined ? null : <p className="estado">{mensaje}</p>}
+      {casilla.configurado && casilla.estado === 'ACTIVE' && !casilla.puedeEtiquetar ? (
+        <div className="fila">
+          <p className="estado estado--aviso">
+            Reconectá tu Gmail una vez: Broker OS ahora pone la etiqueta «{ETIQUETA_DE_CORREO}» a lo que guardás desde acá y se la saca
+            a lo que se quita. Google te va a pedir permiso para leer, redactar y enviar; Broker OS no envía ni borra nada sin que
+            toques un botón.
+          </p>
+          {conectar('Reconectar mi Gmail')}
+        </div>
+      ) : null}
       {!casilla.configurado ? null : casilla.estado === 'ACTIVE' ? (
         <div className="fila">
           <p className="meta">

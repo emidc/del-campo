@@ -1859,8 +1859,9 @@ decisions:
       dos vías para marcar desde la primera entrega, copiar todo aunque tenga datos
       bancarios y dejar «Por vincular» lo que no se reconoce. T-0073.
     statement: >
-      Cada integrante del equipo conecta su propio Gmail a Broker OS con permiso de
-      lectura, desde una app OAuth interna del Workspace. Lo que marca con la etiqueta
+      Cada integrante del equipo conecta su propio Gmail a Broker OS desde una app OAuth
+      interna del Workspace, con permiso para leer y para poner o sacar la etiqueta
+      (`gmail.modify`, owner, 10/12/2026). Lo que marca con la etiqueta
       «Broker OS», o guarda desde «Mis correos recientes» en Broker OS, se copia a Broker OS: texto y
       encabezados. Los adjuntos quedan sólo en Gmail (owner, 10/12/2026): Broker OS guarda
       nombre, tipo y tamaño, y cada correo trae un enlace «Abrir en Gmail». Lo copiado lo

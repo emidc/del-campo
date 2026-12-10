@@ -19,8 +19,10 @@ import {
   type MiCasilla,
 } from './conexion.ts'
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
+import { sacarEtiquetasCon } from './etiqueta.ts'
 import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
 import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas, type Dependencias } from './sincronizar.ts'
+import { quitarHiloCon, type ResultadoDeHilo } from './temas.ts'
 
 /** Ruta de la cookie del ida y vuelta: sólo la ven las dos rutas de la conexión. */
 const RUTA_COOKIE = '/api/correo/google'
@@ -165,4 +167,23 @@ export const guardarCorreoReciente = (principal: Principal, gmailThreadId: strin
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return guardarRecienteCon(dependencias(config, baseDeLaApp()), principal, gmailThreadId)
+}
+
+/**
+ * «Quitar de Broker OS»: borra los correos del hilo y le saca la etiqueta en Gmail, en cada
+ * casilla que lo marcó. Si Gmail falla, el hilo igual queda quitado.
+ */
+export const quitarHilo = async (
+  principal: Principal,
+  id: string,
+  env: Env = process.env,
+): Promise<{ readonly resultado: ResultadoDeHilo; readonly partyId: string | null }> => {
+  const quitado = await quitarHiloCon(baseDeLaApp(), principal, id)
+  const config = configSegura(env)
+  if (quitado.resultado === 'guardado' && config !== null) {
+    await sacarEtiquetasCon(dependencias(config, baseDeLaApp()), id).catch((error: unknown) => {
+      console.error(`[correo] no se sacaron las etiquetas: ${error instanceof Error ? error.name : 'error'}`)
+    })
+  }
+  return quitado
 }

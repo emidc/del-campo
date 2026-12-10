@@ -9,6 +9,8 @@ import postgres from 'postgres'
 
 import type { Principal } from '../session/admission.ts'
 import { cifrar } from './cifrado.ts'
+import { PERMISO_DE_GMAIL } from './config.ts'
+import { sacarEtiquetasCon } from './etiqueta.ts'
 import { PermisoRevocado } from './gmail.ts'
 import { correosRecientesCon, guardarRecienteCon } from './recientes.ts'
 import { casillasActivas, sincronizarCasilla, type Dependencias } from './sincronizar.ts'
@@ -96,6 +98,11 @@ const copiarMarcados = async (tx: postgres.TransactionSql, gmail: GmailDePrueba)
   await sincronizarCasilla(dependencias(tx, gmail), casilla)
 }
 
+/** Victoria reconectó su Gmail con el permiso para etiquetar. */
+const conPermisoParaEtiquetar = async (tx: postgres.TransactionSql): Promise<void> => {
+  await tx`update communication.mailbox set scopes = ${[PERMISO_DE_GMAIL]}::text[] where email_address = ${VGV}`
+}
+
 const hilos = async (tx: postgres.TransactionSql): Promise<number> => {
   const [fila] = await tx<{ n: number }[]>`select count(*)::int as n from communication.email_thread`
   return fila?.n ?? 0
@@ -112,6 +119,7 @@ describe('«Mis correos recientes» (T-0073)', () => {
       const recientes = await correosRecientesCon(dependencias(tx, gmail), principal(VGV), '')
       assert.equal(recientes.estado, 'OK')
       assert.equal(recientes.email, VGV)
+      assert.equal(recientes.puedeEtiquetar, false, 'conectó antes del permiso para etiquetar')
       assert.deepEqual(gmail.consultas, ['-in:chats -in:drafts -category:promotions -category:social'])
       // El hilo con sólo un borrador no se lista.
       assert.deepEqual(
@@ -132,12 +140,15 @@ describe('«Mis correos recientes» (T-0073)', () => {
     })
   })
 
-  it('guardar copia el hilo como la etiqueta, lo vincula al cliente y sigue sus respuestas', async () => {
+  it('guardar copia el hilo, le pone la etiqueta en Gmail, lo vincula al cliente y sigue sus respuestas', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
+      await conPermisoParaEtiquetar(tx)
       const gmail = casillaDeVictoria()
       const guardado = await guardarRecienteCon(dependencias(tx, gmail), principal(VGV), 'h1')
       assert.equal(guardado.estado, 'GUARDADO')
+      assert.equal(guardado.etiquetado, true)
+      assert.deepEqual(gmail.etiquetados, [{ hilo: 'h1', poner: ['Label_7'], sacar: [] }])
 
       const [hilo] = await tx<{ partyId: string | null; subject: string }[]>`
         select party_id as "partyId", subject from communication.email_thread where id = ${guardado.hiloId}`
@@ -162,13 +173,25 @@ describe('«Mis correos recientes» (T-0073)', () => {
     })
   })
 
-  it('lo quitado no se vuelve a guardar; sin casilla o sin permiso no se lee nada', async () => {
+  it('sin el permiso nuevo guarda sin etiqueta; lo quitado pierde la etiqueta y no se vuelve a guardar', async () => {
     await descartable(async (tx) => {
       await sembrar(tx)
       const gmail = casillaDeVictoria()
+      const sinEtiqueta = await guardarRecienteCon(dependencias(tx, gmail), principal(VGV), 'h2')
+      if (sinEtiqueta.estado !== 'GUARDADO') throw new Error('no se guardó')
+      assert.equal(sinEtiqueta.etiquetado, false)
+      assert.deepEqual(gmail.etiquetados, [])
+
+      // Con el permiso, quitar le saca la etiqueta en Gmail a la casilla que lo marcó.
+      await conPermisoParaEtiquetar(tx)
       const guardado = await guardarRecienteCon(dependencias(tx, gmail), principal(VGV), 'h2')
       if (guardado.estado !== 'GUARDADO') throw new Error('no se guardó')
       assert.equal((await quitarHiloCon(tx, principal(VGV), guardado.hiloId)).resultado, 'guardado')
+      assert.equal(await sacarEtiquetasCon(dependencias(tx, gmail), guardado.hiloId), 1)
+      assert.deepEqual(gmail.etiquetados, [
+        { hilo: 'h2', poner: ['Label_7'], sacar: [] },
+        { hilo: 'h2', poner: [], sacar: ['Label_7'] },
+      ])
       assert.deepEqual(await guardarRecienteCon(dependencias(tx, gmail), principal(VGV), 'h2'), { estado: 'QUITADO' })
       const recientes = await correosRecientesCon(dependencias(tx, gmail), principal(VGV), '')
       const quitado = recientes.estado === 'OK' ? recientes.correos.find((c) => c.gmailThreadId === 'h2') : undefined

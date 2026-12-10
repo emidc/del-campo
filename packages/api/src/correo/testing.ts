@@ -120,6 +120,19 @@ export class GmailDePrueba implements Gmail {
   resumenDeHilo(id: string): Promise<GmailThread> {
     return this.hilo(id)
   }
+  /** Los pedidos de `etiquetarHilo`, en orden. Pone y saca la etiqueta en los correos del hilo. */
+  readonly etiquetados: { readonly hilo: string; readonly poner: readonly string[]; readonly sacar: readonly string[] }[] = []
+  etiquetarHilo(id: string, poner: readonly string[], sacar: readonly string[]): Promise<void> {
+    this.etiquetados.push({ hilo: id, poner, sacar })
+    this.hilos.set(
+      id,
+      (this.hilos.get(id) ?? []).map((c) => ({
+        ...c,
+        labelIds: [...new Set([...(c.labelIds ?? ['INBOX']).filter((l) => !sacar.includes(l)), ...poner])],
+      })),
+    )
+    return Promise.resolve()
+  }
 
   /** Registra en el historial que se puso la etiqueta a un hilo. */
   marcar(threadId: string, etiqueta: string): void {

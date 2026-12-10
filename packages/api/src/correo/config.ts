@@ -9,11 +9,15 @@ export type Env = Readonly<Record<string, string | undefined>>
 /** La ruta exacta que hay que registrar en el cliente OAuth del proyecto interno. */
 export const CORREO_REDIRECT_PATH = '/api/correo/google/callback'
 
-/** Leer correos y crear la etiqueta. Nada de enviar, borrar ni modificar. */
-export const GMAIL_SCOPES = [
-  'https://www.googleapis.com/auth/gmail.readonly',
-  'https://www.googleapis.com/auth/gmail.labels',
-] as const
+/**
+ * Leer correos, crear la etiqueta y ponerla o sacarla en un hilo (D-0091). Google lo llama
+ * «leer, redactar y enviar», pero Broker OS no borra nada.
+ */
+export const PERMISO_DE_GMAIL = 'https://www.googleapis.com/auth/gmail.modify'
+export const GMAIL_SCOPES = [PERMISO_DE_GMAIL] as const
+
+/** Si los permisos que dio una casilla alcanzan para poner y sacar la etiqueta. */
+export const puedeEtiquetar = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_GMAIL)
 
 /** La etiqueta que marca en Gmail lo que se guarda en Broker OS. */
 export const ETIQUETA = 'Broker OS'
