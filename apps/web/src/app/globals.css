@@ -1154,6 +1154,52 @@ a.chip:hover {
   font-size: 0.86rem;
 }
 
+/* T-0073 — Correos guardados: una conversación de arriba abajo, con lo citado plegado. */
+.correos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.correo {
+  padding: 14px 0;
+  border-top: 1px solid var(--borde);
+}
+
+.correo:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.correo__de {
+  margin: 0;
+}
+
+.correo__para {
+  margin: 2px 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.correo__texto {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.correo__citado {
+  margin-top: 8px;
+  color: var(--tinta-suave);
+  font-size: 0.92rem;
+}
+
+.correo__citado summary {
+  cursor: pointer;
+}
+
+.correo__adjuntos {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+}
+
 .msg__meta {
   display: block;
   margin-top: 4px;

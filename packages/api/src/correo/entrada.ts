@@ -2,7 +2,9 @@
 // handlers de la web son envoltorios de una línea. La configuración se lee del entorno en
 // cada pedido.
 
+import { conDatos } from '../acceso/datos.ts'
 import { sql as baseDeLaApp } from '../db.ts'
+import { esUuid } from '../polizas/edicion.ts'
 import { jobDenial } from '../comunicacion/entrada.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
@@ -147,6 +149,35 @@ export const copiarCorreoAlUsar = async (env: Env = process.env, conexion: () =>
   } catch (error) {
     console.error(`[correo] copia fallida: ${error instanceof Error ? error.name : 'error'}`)
   }
+}
+
+/** Cuánto vale el enlace a un adjunto: lo justo para que empiece la descarga. */
+const SEGUNDOS_DEL_ENLACE = 60
+
+/**
+ * La descarga de un adjunto: comprueba la sesión, deja que la base decida si quien pide es
+ * del equipo y redirige a un enlace firmado de Storage que vence en un minuto.
+ */
+export const descargarAdjunto = async (
+  request: Request,
+  id: string,
+  env: Env = process.env,
+  conexion: () => Conexion = baseDeLaApp,
+): Promise<Response> => {
+  const config = configSegura(env)
+  if (config === null) return new Response('El correo no está configurado.', { status: 404 })
+  const principal = await principalDe(request)
+  if (principal === null) return redirigir(`${config.google.baseUrl}/login`)
+  if (!esUuid(id)) return new Response('No existe ese adjunto.', { status: 404 })
+  const [adjunto] = await conDatos(
+    conexion(),
+    principal,
+    (tx) => tx<{ clave: string; nombre: string }[]>`
+      select storage_key as clave, filename as nombre from communication.email_attachment where id = ${id}`,
+  )
+  if (adjunto === undefined) return new Response('No existe ese adjunto.', { status: 404 })
+  const enlace = await almacenSupabase(config.storage).enlace(adjunto.clave, adjunto.nombre, SEGUNDOS_DEL_ENLACE)
+  return new Response(null, { status: 302, headers: { location: enlace, 'cache-control': 'no-store' } })
 }
 
 export const miCasilla = (principal: Principal, env: Env = process.env): Promise<MiCasilla> =>

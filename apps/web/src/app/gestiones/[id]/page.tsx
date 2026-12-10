@@ -11,6 +11,7 @@ import {
   QUOTE_CURRENCIES,
   TIPOS_DE_GESTION,
   companiasActivas,
+  correosDeGestion,
   formatQuotePremium,
   gestion,
   integrantesAsignables,
@@ -23,6 +24,7 @@ import { notFound } from 'next/navigation'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
+import { Conversacion } from '@/app/_componentes/Conversacion'
 import { TituloEditable } from '@/app/_componentes/Edicion'
 import {
   agregarRequisitoAEtapa,
@@ -82,7 +84,7 @@ export default async function GestionPage({
   const { id } = await params
   const avisoPedido = (await searchParams).aviso
   const aviso = typeof avisoPedido === 'string' ? avisoPedido.slice(0, 300) : null
-  const [lote, g, integrantes, companias, tareasDeLaGestion, contactos] = await consultar(
+  const [lote, g, integrantes, companias, tareasDeLaGestion, contactos, correos] = await consultar(
     Promise.all([
       latestBatch(principal),
       gestion(principal, id),
@@ -90,6 +92,7 @@ export default async function GestionPage({
       companiasActivas(principal),
       tareas(principal, { serviceCaseId: id, includeDone: true }),
       interlocutores(principal, id),
+      correosDeGestion(principal, id),
     ]),
   )
   if (g === null) notFound()
@@ -461,6 +464,27 @@ export default async function GestionPage({
               </div>
             </form>
           )}
+        </>
+      )}
+
+      <h2 id="correos">Correos</h2>
+      {correos.hilos.length === 0 ? (
+        <p className="meta">
+          Sin correos. Para sumar uno, abrilo desde la pestaña Correos de la ficha del cliente y elegí esta gestión como tema.
+        </p>
+      ) : (
+        <>
+          <p className="meta">
+            {correos.hilos.length === 1 ? '1 hilo' : `${String(correos.hilos.length)} hilos`}, como una sola conversación:{' '}
+            {correos.hilos.map((h, n) => (
+              <span key={h.id}>
+                {n === 0 ? null : ', '}
+                <Link href={`/correos/${h.id}`}>{h.titulo}</Link>
+              </span>
+            ))}
+            .
+          </p>
+          <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} />
         </>
       )}
 

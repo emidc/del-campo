@@ -9,6 +9,7 @@ import { desconectarGmail } from './acciones'
 const AVISOS: Readonly<Record<string, string>> = {
   conectado: 'Tu Gmail quedó conectado. En un momento aparecen los correos que ya tenían la etiqueta: recargá la página.',
   desconectado: 'Tu Gmail quedó desconectado. Lo que ya estaba guardado sigue en Broker OS.',
+  quitado: 'El hilo se quitó de Broker OS.',
   cancelado: 'No se conectó: cancelaste el permiso en Google.',
   vencido: 'No se conectó: el pedido venció. Probá de nuevo.',
   'otra-cuenta': 'No se conectó: elegí en Google la misma cuenta con la que entrás a Broker OS.',

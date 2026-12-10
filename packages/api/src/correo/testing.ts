@@ -122,6 +122,9 @@ export class AlmacenDePrueba implements Almacen {
     this.guardados.set(clave, datos)
     return Promise.resolve()
   }
+  enlace(clave: string, nombre: string, segundos: number): Promise<string> {
+    return Promise.resolve(`https://almacen.test/${clave}?vence=${String(segundos)}&download=${encodeURIComponent(nombre)}`)
+  }
 }
 
 /** La URL de un pedido a `fetch`, sea texto, `URL` o `Request`. */

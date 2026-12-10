@@ -36,3 +36,7 @@ Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente
   vez por minuto) y una vez por día, porque Vercel sigue en Hobby; texto y adjuntos,
   vinculación por remitente (migración `0042`). Faltan la ficha, «Por vincular» y
   «Mis correos recientes».
+- 10/12/2026, PR 2: pestaña Correos en la ficha, por tema (una gestión con sus hilos o un
+  hilo suelto); página de cada hilo con la conversación, lo citado plegado, adjuntos,
+  título editable, cliente, gestión sugerida y «Quitar»; los correos en la gestión; y
+  «Correos por vincular» en Comunicación (migración `0043`). Falta «Mis correos recientes».

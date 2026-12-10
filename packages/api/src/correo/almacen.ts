@@ -8,6 +8,8 @@ import type { Fetch } from './gmail.ts'
 
 export interface Almacen {
   guardar(clave: string, datos: Buffer, tipo: string): Promise<void>
+  /** Un enlace que descarga el archivo con ese nombre y vence en `segundos`. */
+  enlace(clave: string, nombre: string, segundos: number): Promise<string>
 }
 
 export class ErrorDeAlmacen extends Error {
@@ -42,6 +44,19 @@ export const almacenSupabase = (config: StorageConfig, fetcher: Fetch = fetch): 
         respuesta = await subir(clave, datos, tipo)
       }
       if (!respuesta.ok) throw new ErrorDeAlmacen('guardar un adjunto', respuesta.status)
+    },
+    // El bucket es privado: cada descarga pasa por un enlace firmado que vence enseguida.
+    // Así un adjunto grande no pasa por la función de Vercel, que corta a los 4,5 MB.
+    enlace: async (clave, nombre, segundos) => {
+      const respuesta = await fetcher(`${config.url}/storage/v1/object/sign/${config.bucket}/${clave}`, {
+        method: 'POST',
+        headers: { ...encabezados(config.key), 'content-type': 'application/json' },
+        body: JSON.stringify({ expiresIn: segundos }),
+      })
+      if (!respuesta.ok) throw new ErrorDeAlmacen('firmar un enlace', respuesta.status)
+      const { signedURL } = (await respuesta.json()) as { signedURL?: unknown }
+      if (typeof signedURL !== 'string' || !signedURL.startsWith('/')) throw new ErrorDeAlmacen('firmar un enlace', respuesta.status)
+      return `${config.url}/storage/v1${signedURL}&download=${encodeURIComponent(nombre)}`
     },
   }
 }

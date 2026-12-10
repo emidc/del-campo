@@ -157,6 +157,12 @@ export const guardarHilo = async (
 ): Promise<number> => {
   const correos = (hilo.messages ?? []).filter(seGuarda).map(leerCorreo)
   if (correos.length === 0) return 0
+  // Un hilo que el equipo quitó por marcado por error no se vuelve a copiar.
+  const [quitado] = await deps.sql`
+    select 1 from communication.email_thread_source s
+    join communication.email_thread t on t.id = s.email_thread_id
+    where s.mailbox_id = ${casilla.id} and s.gmail_thread_id = ${hilo.id} and t.removed_at is not null`
+  if (quitado !== undefined) return 0
 
   // Los adjuntos de los correos que faltan se suben antes de abrir la transacción: subir
   // dos veces el mismo contenido no hace daño, y la transacción queda corta.

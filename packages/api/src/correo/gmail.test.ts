@@ -62,4 +62,18 @@ describe('clientes HTTP del correo (T-0073)', () => {
     assert.deepEqual(JSON.parse(cuerpoDe(llamadas[1]?.init)), { id: 'correo', name: 'correo', public: false })
     assert.deepEqual(llamadas[0]?.init?.headers, { apikey: 'sb_secret_x', 'content-type': 'application/pdf', 'x-upsert': 'true' })
   })
+
+  it('Storage: el enlace de descarga es firmado, vence y lleva el nombre del adjunto', async () => {
+    const llamadas: Llamada[] = []
+    const almacen = almacenSupabase(
+      { url: 'https://p.supabase.test', key: 'sb_secret_x', bucket: 'correo' },
+      fetchDePrueba([Response.json({ signedURL: '/object/sign/correo/adjuntos/abc?token=t' })], llamadas),
+    )
+    assert.equal(
+      await almacen.enlace('adjuntos/abc', 'Póliza 12.pdf', 60),
+      'https://p.supabase.test/storage/v1/object/sign/correo/adjuntos/abc?token=t&download=P%C3%B3liza%2012.pdf',
+    )
+    assert.equal(llamadas[0]?.url, 'https://p.supabase.test/storage/v1/object/sign/correo/adjuntos/abc')
+    assert.deepEqual(JSON.parse(cuerpoDe(llamadas[0].init)), { expiresIn: 60 })
+  })
 })
