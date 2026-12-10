@@ -53,6 +53,11 @@ cliente.
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Secreto de ese cliente. | Production, Preview, Development | Owner |
 | `VS01_BASE_URL` | URL pública de la app. De acá se deriva el `redirect_uri`; nunca se usa el header `Host`, que un cliente controla. | Production, Preview, Development | Owner, tras el primer deploy |
 | `AUTH_MODE` | Opcional. Sin valor, u `oidc`, la admisión es la de la base: invitación o credencial vinculada, y usuario ACTIVE con rol en cada consulta (T-0035). `legacy` se retiró en la fase 5 y, como un valor desconocido, impide arrancar. | Production, Preview, Development | Owner |
+| `GMAIL_OAUTH_CLIENT_ID` | Cliente OAuth web del proyecto de Google Cloud **interno** «broker-os-correo», sólo para conectar Gmail (T-0073). No es el del login, que es External. | Production, Preview | Owner |
+| `GMAIL_OAUTH_CLIENT_SECRET` | Secreto de ese cliente. | Production, Preview | Owner |
+| `GMAIL_TOKEN_KEY` | Cifra el permiso de Gmail de cada casilla. 32 bytes en base64 (`openssl rand -base64 32`). Si se cambia, cada persona tiene que reconectar. | Production, Preview | Owner, generada por él |
+| `SUPABASE_URL` | URL del proyecto de Supabase (`https://<ref>.supabase.co`), para guardar los adjuntos de los correos en Storage. | Production, Preview | Owner, desde el panel de Supabase |
+| `SUPABASE_SECRET_KEY` | Clave secreta del proyecto (`sb_secret_…`). Sólo la usa el servidor para subir adjuntos al bucket privado `correo`, que se crea solo. | Production, Preview | Owner, desde el panel de Supabase |
 
 Notas de uso:
 
@@ -350,3 +355,28 @@ Cada cambio (por ejemplo, vínculos verificados) se hace en local y se replica e
    que informó el paso 2. En producción, la pantalla rotula los segundos «según Zoho» con
    el sello «sin comprobar»: si aparecen sin ese rótulo, el despliegue quedó atrás del
    código y hay que redesplegar antes de que alguien los lea como comprobados.
+
+## Correo (T-0073)
+
+El correo queda apagado mientras falte cualquiera de las cinco variables de arriba; con
+ellas, Comunicación muestra «Conectar mi Gmail». El correo marcado se copia cada vez que
+alguien del equipo abre una pantalla, como mucho una vez por minuto, y además el cron
+`/api/jobs/correo` corre una vez por día (06:00 de Argentina, con el mismo `CRON_SECRET`)
+para que el historial de Gmail no venza si nadie entra. El plan Hobby sólo admite crons
+diarios; con Pro, el cron podría correr cada pocos minutos.
+
+- **Proyecto de Google Cloud aparte, con audiencia Interna**, dentro de la organización de
+  delcamposeguros.com: API de Gmail habilitada, permisos `gmail.readonly` y
+  `gmail.labels`, y un cliente OAuth web con estas URI de redirección:
+
+  ```
+  https://<dominio-de-vercel>/api/correo/google/callback
+  http://localhost:3000/api/correo/google/callback
+  ```
+
+  Tiene que ser aparte porque el cliente del login es External (lo usan los clientes del
+  portal) y Google exige una verificación de seguridad para leer correo con una app
+  External. En la consola de Workspace (Seguridad > Controles de API), marcar el cliente
+  como «De confianza».
+- **Migración `0042_correo.sql`** antes del despliegue que la usa.
+

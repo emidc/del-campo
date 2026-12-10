@@ -1,6 +1,7 @@
 import type { BatchStamp } from '@del-campo/api'
-import { avisosPendientes, batchLabel } from '@del-campo/api'
+import { avisosPendientes, batchLabel, copiarCorreoAlUsar } from '@del-campo/api'
 import Link from 'next/link'
+import { after } from 'next/server'
 import { Suspense } from 'react'
 import type { ReactNode } from 'react'
 
@@ -73,8 +74,12 @@ async function NavegacionConAvisos({ pie }: { readonly pie: ReactNode }) {
  *
  * El perfil y el número de avisos van cada uno en su `Suspense`: la pantalla se muestra sin
  * esperarlos, las dos consultas corren en paralelo y llegan apenas terminan.
+ *
+ * Después de mostrar la pantalla, copia el correo marcado del equipo (T-0073): en el plan
+ * Hobby de Vercel el cron corre una vez por día, así que la copia habitual es ésta.
  */
 export function Cabecera({ lote, email }: { readonly lote: BatchStamp; readonly email: string }) {
+  after(() => copiarCorreoAlUsar())
   const pie = (
     <span className={lote.known ? 'lote' : 'lote lote--desconocido'}>
       {batchLabel(lote)}

@@ -1,0 +1,61 @@
+import type { MiCasilla } from '@del-campo/api'
+import { ETIQUETA_DE_CORREO } from '@del-campo/api'
+
+import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+import { instante } from '@/lib/formato'
+
+import { desconectarGmail } from './acciones'
+
+const AVISOS: Readonly<Record<string, string>> = {
+  conectado: 'Tu Gmail quedó conectado. En un momento aparecen los correos que ya tenían la etiqueta: recargá la página.',
+  desconectado: 'Tu Gmail quedó desconectado. Lo que ya estaba guardado sigue en Broker OS.',
+  cancelado: 'No se conectó: cancelaste el permiso en Google.',
+  vencido: 'No se conectó: el pedido venció. Probá de nuevo.',
+  'otra-cuenta': 'No se conectó: elegí en Google la misma cuenta con la que entrás a Broker OS.',
+  'sin-permisos': 'No se conectó: hace falta aceptar los dos permisos que pide Google.',
+  'sin-configurar': 'El correo todavía no está configurado en este entorno.',
+  fallo: 'No se pudo conectar. Probá de nuevo en un rato.',
+}
+
+/** T-0073 — El estado del Gmail de quien mira, para conectarlo o desconectarlo. */
+export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; readonly aviso: string | undefined }) {
+  const mensaje = aviso === undefined ? undefined : AVISOS[aviso]
+  if (!casilla.configurado && mensaje === undefined) return null
+
+  const conectar = (texto: string) => (
+    <a className="boton boton--chico" href="/api/correo/google/conectar">
+      {texto}
+    </a>
+  )
+
+  return (
+    <section className="tarjeta" aria-label="Tu Gmail">
+      {mensaje === undefined ? null : <p className="estado">{mensaje}</p>}
+      {!casilla.configurado ? null : casilla.estado === 'ACTIVE' ? (
+        <div className="fila">
+          <p className="meta">
+            Tu Gmail ({casilla.email}) está conectado. Lo que marques con la etiqueta «{ETIQUETA_DE_CORREO}» se guarda en
+            Broker OS cuando alguien del equipo lo abre, y lo ve todo el equipo.
+            {casilla.ultimaSincronizacion === null ? ' Todavía no se sincronizó.' : ` Última revisión: ${instante(casilla.ultimaSincronizacion)}.`}
+          </p>
+          <form action={desconectarGmail}>
+            <BotonEnviar className="boton--secundario boton--chico">Desconectar</BotonEnviar>
+          </form>
+        </div>
+      ) : casilla.estado === 'RECONNECT' ? (
+        <div className="fila">
+          <p className="estado estado--aviso">Google cortó el permiso de tu Gmail, por ejemplo al cambiar la contraseña.</p>
+          {conectar('Reconectar mi Gmail')}
+        </div>
+      ) : (
+        <div className="fila">
+          <p className="meta">
+            Conectá tu Gmail para guardar en Broker OS los correos que marques con la etiqueta «{ETIQUETA_DE_CORREO}». Broker OS
+            sólo guarda lo que marcás.
+          </p>
+          {conectar('Conectar mi Gmail')}
+        </div>
+      )}
+    </section>
+  )
+}

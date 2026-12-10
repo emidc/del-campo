@@ -1,8 +1,9 @@
-import { conversaciones, latestBatch } from '@del-campo/api'
+import { conversaciones, latestBatch, miCasilla } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Refresco } from '@/app/comunicacion/Refresco'
+import { TuGmail } from '@/app/comunicacion/TuGmail'
 import { avisosDeEntregas, contacto } from '@/app/comunicacion/etiquetas'
 import { instante } from '@/lib/formato'
 import { consultar, perfilPropio, requireAdmitted } from '@/lib/sesion'
@@ -18,8 +19,14 @@ export default async function ComunicacionPage({
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const principal = await requireAdmitted()
-  const filtro = uno((await searchParams).f)
-  const [lote, bandeja, perfil] = await Promise.all([consultar(latestBatch(principal)), consultar(conversaciones(principal)), perfilPropio()])
+  const parametros = await searchParams
+  const filtro = uno(parametros.f)
+  const [lote, bandeja, perfil, casilla] = await Promise.all([
+    consultar(latestBatch(principal)),
+    consultar(conversaciones(principal)),
+    perfilPropio(),
+    consultar(miCasilla(principal)),
+  ])
   const sinIdentificar = bandeja.conversaciones.filter((c) => c.clientes.length === 0)
   const abiertas = bandeja.conversaciones.filter((c) => c.window.open)
   // T-0072: las que esperan respuesta y cuyo aviso le llega a quien mira.
@@ -39,6 +46,7 @@ export default async function ComunicacionPage({
       <Refresco />
 
       <p className="antetitulo">Comunicación</p>
+      <TuGmail casilla={casilla} aviso={uno(parametros.correo)} />
       <h1>WhatsApp ({lista.length})</h1>
       <nav className="pestanas" aria-label="Filtros de conversaciones">
         {pestana(`Todas (${String(bandeja.conversaciones.length)})`, filtro !== 'sin' && filtro !== 'abiertas' && filtro !== 'mias', '/comunicacion')}

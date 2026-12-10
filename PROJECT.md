@@ -66,6 +66,7 @@ En este orden. El detalle de cada una está en `TASKS/` y en Linear.
 | 6 | `T-0064` Portal de empresa con su panel de riesgos | Pendiente | La empresa ve y comenta sus riesgos |
 | 7 | `T-0065` Retirar Risk OS separado | Pendiente | Menos código y costo |
 | 8 | `T-0072` Avisos de mensajes al responsable del cliente | En curso | Cada mensaje de WhatsApp le avisa a quien le toca |
+| 9 | `T-0073` Correos del equipo en Broker OS | En curso | Lo que el equipo marca en Gmail queda en la ficha del cliente (`D-0091`) |
 
 Hechas: `T-0066` Comunicación como sección, `T-0068` teléfono y mail en la ficha,
 `T-0069` datos editables y prospectos, `T-0070` Tareas y Equipo.
@@ -80,7 +81,7 @@ medida que se toca cada sección.
 - Método de riesgos programado dentro de Broker OS.
 - Un catálogo de agentes antes de tener uno en uso.
 - Auditorías, carpetas de evidencia, informes de revisión o límites de frentes.
-- Cotización automática, emisión, correo, WhatsApp nuevo.
+- Cotización automática, emisión, WhatsApp nuevo. Del correo, sólo lo de `T-0073`.
 
 ## 6. Documentos
 

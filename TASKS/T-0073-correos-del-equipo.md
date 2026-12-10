@@ -1,0 +1,38 @@
+---
+id: T-0073
+title: Guardar en Broker OS los correos que marca el equipo
+status: ACTIVE
+created: 2026-12-09
+linear:
+---
+
+## Para qué
+
+Pedido de Manuel, refinado y aprobado por Emiliano (9/12/2026, `D-0091`). Cada integrante
+conecta su Gmail y marca los correos importantes; esos quedan copiados en la ficha del
+cliente y los ve todo el equipo, aunque se borren de Gmail o se cierre la casilla.
+
+## Listo cuando
+
+- Cada integrante conecta su Gmail desde Comunicación y puede desconectarlo.
+- Lo que marca con la etiqueta «Broker OS» (web o celular) aparece en Broker OS la próxima
+  vez que alguien del equipo lo abre, con sus adjuntos, y las respuestas siguientes del
+  hilo se suman solas.
+- El hilo se vincula al cliente por el remitente; si no, queda en «Por vincular» y
+  cualquiera del equipo lo vincula.
+- La ficha del cliente muestra sus correos agrupados por tema: un hilo suelto, o los hilos
+  de una misma gestión bajo su título.
+- «Mis correos recientes» en Broker OS: los últimos correos de la propia casilla, leídos
+  en el momento, con un botón para guardarlos.
+- `pnpm check` en verde.
+
+## Fuera de alcance
+
+Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente de IA.
+
+## Avance
+
+- 9/12/2026, PR 1: conexión de Gmail, copia por etiqueta al abrir Broker OS (como mucho una
+  vez por minuto) y una vez por día, porque Vercel sigue en Hobby; texto y adjuntos,
+  vinculación por remitente (migración `0042`). Faltan la ficha, «Por vincular» y
+  «Mis correos recientes».
