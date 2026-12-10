@@ -56,7 +56,7 @@ export default async function HiloDeCorreoPage({
         {hilo.partyId === null ? (
           <Link href="/comunicacion#por-vincular">Correos por vincular</Link>
         ) : (
-          <Link href={`/parte/${hilo.partyId}?seccion=correos`}>{hilo.partyName ?? 'Cliente'}</Link>
+          <Link href={`/parte/${hilo.partyId}?seccion=comunicacion&canal=correo`}>{hilo.partyName ?? 'Cliente'}</Link>
         )}
         <span aria-hidden="true">›</span>
         <span>{hilo.titulo}</span>
@@ -96,7 +96,7 @@ export default async function HiloDeCorreoPage({
                 cliente, los próximos hilos se vinculan solos.
               </p>
             ) : (
-              <Link className="nombre" href={`/parte/${hilo.partyId}?seccion=correos`}>
+              <Link className="nombre" href={`/parte/${hilo.partyId}?seccion=comunicacion&canal=correo`}>
                 {hilo.partyName ?? 'sin nombre'}
               </Link>
             )}{' '}

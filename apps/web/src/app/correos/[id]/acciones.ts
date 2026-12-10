@@ -78,5 +78,5 @@ export async function quitar(_previo: Resultado, form: FormData): Promise<Result
   refrescar(hilo)
   if (quitado.partyId === null) redirect('/comunicacion?correo=quitado')
   revalidatePath(`/parte/${quitado.partyId}`)
-  redirect(`/parte/${quitado.partyId}?seccion=correos&quitado=1`)
+  redirect(`/parte/${quitado.partyId}?seccion=comunicacion&canal=correo&quitado=1`)
 }

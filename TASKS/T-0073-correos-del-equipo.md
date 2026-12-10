@@ -54,3 +54,6 @@ Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente
 - 10/12/2026, PR 5: Renovaciones envía la póliza nueva por mail desde el Gmail de quien toca
   el botón, con un texto que se revisa antes (sin el premio). El envío queda registrado y el
   tic pasa a ser el ícono del mail, que lleva al mail guardado en la ficha (migración `0045`).
+- 10/12/2026, PR 6: en la ficha, la pestaña Comunicación reemplaza a Correos y WhatsApp: una
+  línea de tiempo por día y canal de los últimos 90 días, con filtros Todo, WhatsApp y Correo,
+  «Ver anteriores», y el mail de un envío marcado. Sin migración.
