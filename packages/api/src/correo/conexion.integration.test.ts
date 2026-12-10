@@ -44,7 +44,7 @@ const CONFIG: CorreoConfig = {
   google: { clientId: 'cliente.apps.test', clientSecret: 'secreto', baseUrl: 'https://broker.example.test' },
   tokenKey: randomBytes(32),
 }
-const TODOS = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.labels'
+const TODOS = 'https://www.googleapis.com/auth/gmail.modify'
 
 const principal = (email: string): Principal => ({ sub: `sub-${email}`, email, displayName: null })
 
@@ -79,7 +79,7 @@ const ida = async (tx: postgres.TransactionSql, quien: Principal) => {
 }
 
 describe('conectar Gmail (T-0073)', () => {
-  it('pide a Google sólo leer y etiquetas, con la cuenta de quien está en sesión', async () => {
+  it('pide a Google leer y etiquetar, con la cuenta de quien está en sesión', async () => {
     await descartable(async (tx) => {
       await sembrar(tx, 'vgv@delcamposeguros.com')
       const { url } = await ida(tx, principal('vgv@delcamposeguros.com'))
@@ -103,14 +103,17 @@ describe('conectar Gmail (T-0073)', () => {
       assert.deepEqual(resultado, { ok: true, email: 'vgv@delcamposeguros.com' })
       assert.deepEqual(gmail.labels, [{ id: 'Label_1', name: 'Broker OS' }])
 
-      const [casilla] = await tx<{ token: Buffer; label: string; history: string; status: string; ultima: Date | null }[]>`
-        select refresh_token as token, label_id as label, history_id as history, status, last_sync_at as ultima
+      const [casilla] = await tx<{ token: Buffer; label: string; history: string; status: string; ultima: Date | null; scopes: string[] }[]>`
+        select refresh_token as token, label_id as label, history_id as history, status, last_sync_at as ultima, scopes
         from communication.mailbox where user_id = ${id}`
       assert.equal(casilla === undefined ? null : descifrar(casilla.token, CONFIG.tokenKey), '1//permiso-nuevo')
-      assert.deepEqual({ ...casilla, token: null }, { token: null, label: 'Label_1', history: '777', status: 'ACTIVE', ultima: null })
+      assert.deepEqual(
+        { ...casilla, token: null },
+        { token: null, label: 'Label_1', history: '777', status: 'ACTIVE', ultima: null, scopes: [TODOS] },
+      )
 
       const vista = await miCasillaCon(tx, quien, true)
-      assert.deepEqual(vista, { configurado: true, estado: 'ACTIVE', email: 'vgv@delcamposeguros.com', ultimaSincronizacion: null })
+      assert.deepEqual(vista, { configurado: true, estado: 'ACTIVE', email: 'vgv@delcamposeguros.com', ultimaSincronizacion: null, puedeEtiquetar: true })
 
       // Volver a conectar reutiliza la etiqueta que ya existe.
       const otra = await ida(tx, quien)
@@ -130,7 +133,7 @@ describe('conectar Gmail (T-0073)', () => {
       assert.deepEqual(otraCuenta, { ok: false, motivo: 'OTRA_CUENTA' })
 
       const b = await ida(tx, quien)
-      const sinPermisos = await completarConexion(tx, quien, CONFIG, SECRETO, b.cookie, b.vuelta, google('https://www.googleapis.com/auth/gmail.labels', revocados), () => new GmailDePrueba('vgv@delcamposeguros.com'))
+      const sinPermisos = await completarConexion(tx, quien, CONFIG, SECRETO, b.cookie, b.vuelta, google('https://www.googleapis.com/auth/gmail.readonly', revocados), () => new GmailDePrueba('vgv@delcamposeguros.com'))
       assert.deepEqual(sinPermisos, { ok: false, motivo: 'SIN_PERMISOS' })
 
       assert.deepEqual(revocados, ['1//permiso-nuevo', '1//permiso-nuevo'])

@@ -17,7 +17,9 @@ export const dynamic = 'force-dynamic'
 
 const AVISOS: Readonly<Record<string, string>> = {
   tema: 'Guardado.',
-  guardado: 'Guardado en Broker OS. Revisá el cliente y el tema.',
+  guardado: 'Guardado en Broker OS y con la etiqueta en Gmail. Revisá el cliente y el tema.',
+  'guardado-sin-etiqueta':
+    'Guardado en Broker OS, pero sin la etiqueta en Gmail: reconectá tu Gmail desde Comunicación para que la próxima vez quede. Revisá el cliente y el tema.',
   error: 'No se pudo guardar el tema. Probá de nuevo en un momento.',
 }
 
@@ -71,8 +73,8 @@ export default async function HiloDeCorreoPage({
         <div className="fila">
           <EliminarConDialogo boton="Quitar de Broker OS" titulo="¿Quitar este hilo de Broker OS?" accion={quitar} ocultos={{ id: hilo.id }}>
             <p>
-              Para un hilo marcado por error. Se borran de Broker OS sus correos y adjuntos, y no se vuelve a copiar aunque siga con la
-              etiqueta en Gmail. En Gmail no cambia nada.
+              Para un hilo marcado por error. Se borran de Broker OS sus correos y no se vuelve a copiar. En Gmail se le saca la etiqueta «Broker
+              OS» a quien lo marcó; el correo no se borra.
             </p>
           </EliminarConDialogo>
         </div>

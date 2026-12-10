@@ -1,5 +1,5 @@
 // «Conectar mi Gmail» (T-0073). Cada persona del equipo autoriza su propia casilla una vez,
-// con permiso de lectura, desde Broker OS. El permiso se guarda cifrado; la persona puede
+// desde Broker OS, con permiso para leer y para poner o sacar la etiqueta. El permiso se guarda cifrado; la persona puede
 // desconectarla cuando quiera, y entonces se revoca en Google y se borra de la base.
 //
 // El ida y vuelta con Google lleva `state` y el verifier de PKCE en una cookie cifrada de
@@ -14,7 +14,7 @@ import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { cifrar, descifrar } from './cifrado.ts'
-import { ETIQUETA, GMAIL_SCOPES, type CorreoConfig } from './config.ts'
+import { ETIQUETA, GMAIL_SCOPES, puedeEtiquetar, type CorreoConfig } from './config.ts'
 import { canjearCodigo, gmailCon, revocar, urlDeAutorizacion, type Fetch, type Gmail } from './gmail.ts'
 
 export const CORREO_COOKIE = 'correo_oauth'
@@ -125,11 +125,13 @@ export const completarConexion = async (
 
   // `last_sync_at` vuelve a nulo: la primera sincronización trae lo que ya estaba marcado.
   await conexion`
-    insert into communication.mailbox (user_id, email_address, refresh_token, label_id, history_id, status, connected_at, last_sync_at, last_error)
-    values (${userId}, ${email}, ${cifrar(permiso.refreshToken, config.tokenKey)}, ${etiqueta.id}, ${perfil.historyId}, 'ACTIVE', now(), null, null)
+    insert into communication.mailbox (user_id, email_address, refresh_token, label_id, history_id, status, connected_at, last_sync_at, last_error, scopes)
+    values (${userId}, ${email}, ${cifrar(permiso.refreshToken, config.tokenKey)}, ${etiqueta.id}, ${perfil.historyId}, 'ACTIVE', now(), null, null,
+      ${[...permiso.scopes]}::text[])
     on conflict (user_id) do update set
       email_address = excluded.email_address, refresh_token = excluded.refresh_token, label_id = excluded.label_id,
-      history_id = excluded.history_id, status = 'ACTIVE', connected_at = now(), last_sync_at = null, last_error = null`
+      history_id = excluded.history_id, status = 'ACTIVE', connected_at = now(), last_sync_at = null, last_error = null,
+      scopes = excluded.scopes`
   return { ok: true, email }
 }
 
@@ -159,15 +161,17 @@ export interface MiCasilla {
   readonly estado: 'SIN_CONECTAR' | 'ACTIVE' | 'RECONNECT' | 'DISCONNECTED'
   readonly email: string | null
   readonly ultimaSincronizacion: Date | null
+  /** Falso si conectó antes de que Broker OS pusiera la etiqueta: tiene que reconectar una vez. */
+  readonly puedeEtiquetar: boolean
 }
 
 /** La casilla de quien mira, como la ve `broker_app`: sin el permiso. */
 export const miCasillaCon = (conexion: Conexion, principal: Principal, configurado: boolean): Promise<MiCasilla> =>
   conDatos(conexion, principal, async (tx) => {
-    const [fila] = await tx<{ estado: MiCasilla['estado']; email: string; ultima: Date | null }[]>`
-      select status as estado, email_address as email, last_sync_at as ultima
+    const [fila] = await tx<{ estado: MiCasilla['estado']; email: string; ultima: Date | null; scopes: string[] }[]>`
+      select status as estado, email_address as email, last_sync_at as ultima, scopes
       from communication.mailbox where user_id = authz.usuario()`
     return fila === undefined
-      ? { configurado, estado: 'SIN_CONECTAR', email: null, ultimaSincronizacion: null }
-      : { configurado, estado: fila.estado, email: fila.email, ultimaSincronizacion: fila.ultima }
+      ? { configurado, estado: 'SIN_CONECTAR', email: null, ultimaSincronizacion: null, puedeEtiquetar: false }
+      : { configurado, estado: fila.estado, email: fila.email, ultimaSincronizacion: fila.ultima, puedeEtiquetar: puedeEtiquetar(fila.scopes) }
   })

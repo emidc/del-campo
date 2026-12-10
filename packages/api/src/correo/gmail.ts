@@ -191,6 +191,8 @@ export interface Gmail {
   buscarHilos(consulta: string, limite: number): Promise<readonly string[]>
   /** El hilo con sólo los encabezados de cada correo: para listar, sin leer el texto. */
   resumenDeHilo(id: string): Promise<GmailThread>
+  /** Pone y saca etiquetas en todos los correos del hilo. */
+  etiquetarHilo(id: string, poner: readonly string[], sacar: readonly string[]): Promise<void>
 }
 
 /** Los encabezados que pide `resumenDeHilo`. */
@@ -245,6 +247,12 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
       const q = new URLSearchParams({ format: 'metadata' })
       for (const encabezado of ENCABEZADOS_DE_RESUMEN) q.append('metadataHeaders', encabezado)
       return llamar('resumen de hilo', `/threads/${encodeURIComponent(id)}?${q.toString()}`)
+    },
+    etiquetarHilo: async (id, poner, sacar) => {
+      await llamar('etiquetar hilo', `/threads/${encodeURIComponent(id)}/modify`, {
+        method: 'POST',
+        body: JSON.stringify({ addLabelIds: poner, removeLabelIds: sacar }),
+      })
     },
   }
 }

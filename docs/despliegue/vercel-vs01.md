@@ -364,8 +364,9 @@ para que el historial de Gmail no venza si nadie entra. El plan Hobby sólo admi
 diarios; con Pro, el cron podría correr cada pocos minutos.
 
 - **Proyecto de Google Cloud aparte, con audiencia Interna**, dentro de la organización de
-  delcamposeguros.com: API de Gmail habilitada, permisos `gmail.readonly` y
-  `gmail.labels`, y un cliente OAuth web con estas URI de redirección:
+  delcamposeguros.com: API de Gmail habilitada, permiso `gmail.modify` (leer y poner o
+  sacar la etiqueta; desde el 10/12/2026 reemplaza a `gmail.readonly` y `gmail.labels`), y
+  un cliente OAuth web con estas URI de redirección:
 
   ```
   https://<dominio-de-vercel>/api/correo/google/callback
@@ -376,6 +377,8 @@ diarios; con Pro, el cron podría correr cada pocos minutos.
   portal) y Google exige una verificación de seguridad para leer correo con una app
   External. En la consola de Workspace (Seguridad > Controles de API), marcar el cliente
   como «De confianza».
-- **Migraciones `0042_correo.sql` y `0043_correo_temas.sql`** antes del despliegue que las
-  usa: la 0042 con la conexión de Gmail y la 0043 con la ficha por temas.
+- **Migraciones `0042_correo.sql`, `0043_correo_temas.sql` y
+  `0044_correo_permiso_para_etiquetar.sql`** antes del despliegue que las usa: la 0042 con
+  la conexión de Gmail, la 0043 con la ficha por temas y la 0044 con el permiso para
+  etiquetar.
 

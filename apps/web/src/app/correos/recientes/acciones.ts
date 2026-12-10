@@ -20,7 +20,7 @@ export async function guardarReciente(form: FormData): Promise<void> {
   if (resultado.estado === 'GUARDADO') {
     revalidatePath('/comunicacion')
     // A la página del hilo, para revisar el cliente y el tema.
-    redirect(`/correos/${resultado.hiloId}?aviso=guardado`)
+    redirect(`/correos/${resultado.hiloId}?aviso=${resultado.etiquetado ? 'guardado' : 'guardado-sin-etiqueta'}`)
   }
   const busqueda = texto(form, 'q')
   const volver = new URLSearchParams({ aviso: resultado.estado.toLowerCase().replace('_', '-') })

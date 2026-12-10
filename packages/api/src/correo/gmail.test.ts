@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { HistorialVencido, PermisoRevocado, gmailCon, tokenDeAcceso, type Fetch } from './gmail.ts'
-import { destinoDe } from './testing.ts'
+import { cuerpoDe, destinoDe } from './testing.ts'
 
 interface Llamada {
   readonly url: string
@@ -52,5 +52,14 @@ describe('clientes HTTP del correo (T-0073)', () => {
     assert.equal(resumen.pathname, '/gmail/v1/users/me/threads/a1')
     assert.equal(resumen.searchParams.get('format'), 'metadata')
     assert.deepEqual(resumen.searchParams.getAll('metadataHeaders'), ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID'])
+  })
+
+  it('poner y sacar la etiqueta modifica el hilo entero', async () => {
+    const llamadas: Llamada[] = []
+    const gmail = gmailCon('at', fetchDePrueba([Response.json({ id: 'a1' })], llamadas))
+    await gmail.etiquetarHilo('a1', [], ['Label_7'])
+    assert.equal(llamadas[0]?.url, 'https://gmail.googleapis.com/gmail/v1/users/me/threads/a1/modify')
+    assert.equal(llamadas[0].init?.method, 'POST')
+    assert.deepEqual(JSON.parse(cuerpoDe(llamadas[0].init)), { addLabelIds: [], removeLabelIds: ['Label_7'] })
   })
 })

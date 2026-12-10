@@ -48,3 +48,6 @@ Responder desde Broker OS, el panel dentro de Gmail y las sugerencias del agente
   con búsqueda, el cliente destacado y lo ya guardado; «Guardar» copia el hilo como la
   etiqueta y lleva a su página. No pone la etiqueta en Gmail: el permiso es de lectura.
   Sin migración ni variables nuevas.
+- 10/12/2026, PR 4: el permiso pasa a `gmail.modify` (Emiliano). «Guardar» en «Mis correos
+  recientes» pone la etiqueta en Gmail y «Quitar de Broker OS» la saca en cada casilla que
+  marcó el hilo. Quien conectó antes ve «Reconectá tu Gmail» (migración `0044`).

@@ -400,4 +400,3 @@ export const vincularHilo = (principal: Principal, id: string, partyId: string):
   vincularHiloCon(baseDeLaApp(), principal, id, partyId)
 export const agruparHilo = (principal: Principal, id: string, gestionId: string | null): Promise<ResultadoDeHilo> =>
   agruparHiloCon(baseDeLaApp(), principal, id, gestionId)
-export const quitarHilo = (principal: Principal, id: string) => quitarHiloCon(baseDeLaApp(), principal, id)
