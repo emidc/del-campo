@@ -27,6 +27,8 @@ create table communication.mailbox (
   status        text not null default 'ACTIVE' check (status in ('ACTIVE', 'RECONNECT', 'DISCONNECTED')),
   connected_at  timestamptz not null default now(),
   last_sync_at  timestamptz,
+  -- Quién la está copiando: una corrida la reclama y nadie más la toma por un minuto.
+  sync_claimed_at timestamptz,
   last_error    text,
   check ((status = 'ACTIVE') = (refresh_token is not null)),
   check (status <> 'ACTIVE' or (label_id is not null and history_id is not null))

@@ -20,12 +20,14 @@ import {
   type MiCasilla,
 } from './conexion.ts'
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
-import { sincronizarTodas } from './sincronizar.ts'
+import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
 
 /** Ruta de la cookie del ida y vuelta: sólo la ven las dos rutas de la conexión. */
 const RUTA_COOKIE = '/api/correo/google'
-/** La sincronización no empieza otra casilla pasado este tiempo: el cron corre cada 2 minutos. */
+/** La corrida diaria no empieza otra casilla pasado este tiempo. */
 const PRESUPUESTO_MS = 45_000
+/** Al abrir Broker OS, la copia corre después de mostrar la página y se corta antes. */
+const PRESUPUESTO_AL_USAR_MS = 20_000
 
 /** Sin configuración válida, `null`: la página muestra el correo como no disponible. */
 const configSegura = (env: Env): CorreoConfig | null => {
@@ -90,21 +92,16 @@ export const volverDeGoogle = async (request: Request, env: Env = process.env, c
   return redirigir(`${config.google.baseUrl}/comunicacion?correo=${destino}`, cookie('', 0, session.secureCookies))
 }
 
-/** La sincronización programada. Fuera de la sesión del equipo: exige `CRON_SECRET`. */
-export const tareaDeCorreo = async (request: Request, env: Env = process.env, conexion: () => Conexion = baseDeLaApp): Promise<Response> => {
-  const denegado = jobDenial(request, env)
-  if (denegado !== null) return denegado
-  const config = correoConfig(env)
-  if (config === null) return json({ error: 'el correo no está configurado' }, 503)
+const copiar = async (config: CorreoConfig, sql: Conexion, presupuesto: number) => {
   const resultados = await sincronizarTodas(
     {
-      sql: conexion(),
+      sql,
       clave: config.tokenKey,
       almacen: almacenSupabase(config.storage),
       tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
       gmail: (token) => gmailCon(token),
     },
-    Date.now() + PRESUPUESTO_MS,
+    Date.now() + presupuesto,
   )
   const resumen = {
     casillas: resultados.length,
@@ -114,8 +111,42 @@ export const tareaDeCorreo = async (request: Request, env: Env = process.env, co
     errores: resultados.filter((r) => r.estado === 'error').length,
   }
   // Sólo cantidades: nunca direcciones ni contenido.
-  console.info(`[correo] ${JSON.stringify(resumen)}`)
-  return json(resumen)
+  if (resumen.casillas > 0) console.info(`[correo] ${JSON.stringify(resumen)}`)
+  return resumen
+}
+
+/**
+ * La corrida diaria, por si nadie abrió Broker OS. Fuera de la sesión del equipo: exige
+ * `CRON_SECRET`.
+ */
+export const tareaDeCorreo = async (request: Request, env: Env = process.env, conexion: () => Conexion = baseDeLaApp): Promise<Response> => {
+  const denegado = jobDenial(request, env)
+  if (denegado !== null) return denegado
+  const config = correoConfig(env)
+  if (config === null) return json({ error: 'el correo no está configurado' }, 503)
+  return json(await copiar(config, conexion(), PRESUPUESTO_MS))
+}
+
+/** En esta instancia, cuándo se intentó la última copia al abrir Broker OS. */
+let ultimoIntento = 0
+
+/**
+ * La copia habitual: cada vez que alguien del equipo abre una pantalla, después de
+ * mostrarla. Cada casilla se copia como mucho una vez por minuto (`reclamarCasillas`), y
+ * esta instancia ni consulta la base si lo intentó hace menos de un minuto. Nunca lanza:
+ * una falla no puede romper la pantalla de nadie.
+ */
+export const copiarCorreoAlUsar = async (env: Env = process.env, conexion: () => Conexion = baseDeLaApp): Promise<void> => {
+  const ahora = Date.now()
+  if (ahora - ultimoIntento < SEGUNDOS_ENTRE_COPIAS * 1000) return
+  ultimoIntento = ahora
+  const config = configSegura(env)
+  if (config === null) return
+  try {
+    await copiar(config, conexion(), PRESUPUESTO_AL_USAR_MS)
+  } catch (error) {
+    console.error(`[correo] copia fallida: ${error instanceof Error ? error.name : 'error'}`)
+  }
 }
 
 export const miCasilla = (principal: Principal, env: Env = process.env): Promise<MiCasilla> =>

@@ -181,8 +181,11 @@ describe('sincronización del correo (T-0073)', () => {
       jimena.agregar({ ...correo, id: 'j1', threadId: 'hj' })
       jimena.marcar('hj', ETIQUETA)
 
-      const resultados = await sincronizarTodas(dependencias(tx, { 'vgv@delcamposeguros.com': victoria, 'jgv@delcamposeguros.com': jimena }))
+      const deps = dependencias(tx, { 'vgv@delcamposeguros.com': victoria, 'jgv@delcamposeguros.com': jimena })
+      const resultados = await sincronizarTodas(deps)
       assert.equal(resultados.length, 2)
+      // En el mismo minuto, otro pedido no las vuelve a copiar.
+      assert.deepEqual(await sincronizarTodas(deps), [])
       const [hilo, ...resto] = await hilos(tx)
       assert.ok(hilo)
       assert.equal(resto.length, 0)
@@ -190,6 +193,15 @@ describe('sincronización del correo (T-0073)', () => {
       assert.equal(hilo.fuentes, 2)
       const marcas = await tx<{ id: string }[]>`select marked_by_user_id as id from communication.email_thread_source order by marked_by_user_id`
       assert.deepEqual(marcas.map((r) => r.id).sort(), [m.vgv, m.jgv].sort())
+    })
+  })
+
+  it('las casillas que no entraron en el tiempo quedan libres para el próximo pedido', async () => {
+    await descartable(async (tx) => {
+      await sembrar(tx)
+      assert.deepEqual(await sincronizarTodas(dependencias(tx, {}), 0), [])
+      const [reclamadas] = await tx<{ n: number }[]>`select count(*)::int as n from communication.mailbox where sync_claimed_at is not null`
+      assert.equal(reclamadas?.n, 0)
     })
   })
 

@@ -359,8 +359,11 @@ Cada cambio (por ejemplo, vínculos verificados) se hace en local y se replica e
 ## Correo (T-0073)
 
 El correo queda apagado mientras falte cualquiera de las cinco variables de arriba; con
-ellas, Comunicación muestra «Conectar mi Gmail» y el cron `/api/jobs/correo` sincroniza
-cada 2 minutos (usa el mismo `CRON_SECRET`).
+ellas, Comunicación muestra «Conectar mi Gmail». El correo marcado se copia cada vez que
+alguien del equipo abre una pantalla, como mucho una vez por minuto, y además el cron
+`/api/jobs/correo` corre una vez por día (06:00 de Argentina, con el mismo `CRON_SECRET`)
+para que el historial de Gmail no venza si nadie entra. El plan Hobby sólo admite crons
+diarios; con Pro, el cron podría correr cada pocos minutos.
 
 - **Proyecto de Google Cloud aparte, con audiencia Interna**, dentro de la organización de
   delcamposeguros.com: API de Gmail habilitada, permisos `gmail.readonly` y

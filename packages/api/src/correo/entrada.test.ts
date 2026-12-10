@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { describe, it } from 'node:test'
 
 import { correoConfig } from './config.ts'
-import { tareaDeCorreo } from './entrada.ts'
+import { copiarCorreoAlUsar, tareaDeCorreo } from './entrada.ts'
 
 const SECRETO = 'x'.repeat(40)
 const COMPLETO = {
@@ -36,5 +36,17 @@ describe('entradas del correo (T-0073)', () => {
     assert.equal((await tareaDeCorreo(pedido(), COMPLETO, sinBase)).status, 401)
     assert.equal((await tareaDeCorreo(pedido('otro'.repeat(10)), COMPLETO, sinBase)).status, 401)
     assert.equal((await tareaDeCorreo(pedido(SECRETO), { CRON_SECRET: SECRETO }, sinBase)).status, 503)
+  })
+
+  it('la copia al abrir Broker OS nunca rompe la pantalla y no se repite en el mismo minuto', async (t) => {
+    t.mock.method(console, 'error', () => undefined)
+    let usos = 0
+    const caida = () => {
+      usos += 1
+      throw new Error('base caída')
+    }
+    await copiarCorreoAlUsar(COMPLETO, caida)
+    await copiarCorreoAlUsar(COMPLETO, caida)
+    assert.equal(usos, 1)
   })
 })

@@ -7,7 +7,7 @@ import { instante } from '@/lib/formato'
 import { desconectarGmail } from './acciones'
 
 const AVISOS: Readonly<Record<string, string>> = {
-  conectado: 'Tu Gmail quedó conectado. En unos minutos aparecen los correos que ya tenían la etiqueta.',
+  conectado: 'Tu Gmail quedó conectado. En un momento aparecen los correos que ya tenían la etiqueta: recargá la página.',
   desconectado: 'Tu Gmail quedó desconectado. Lo que ya estaba guardado sigue en Broker OS.',
   cancelado: 'No se conectó: cancelaste el permiso en Google.',
   vencido: 'No se conectó: el pedido venció. Probá de nuevo.',
@@ -35,7 +35,7 @@ export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; reado
         <div className="fila">
           <p className="meta">
             Tu Gmail ({casilla.email}) está conectado. Lo que marques con la etiqueta «{ETIQUETA_DE_CORREO}» se guarda en
-            Broker OS y lo ve todo el equipo.
+            Broker OS cuando alguien del equipo lo abre, y lo ve todo el equipo.
             {casilla.ultimaSincronizacion === null ? ' Todavía no se sincronizó.' : ` Última revisión: ${instante(casilla.ultimaSincronizacion)}.`}
           </p>
           <form action={desconectarGmail}>

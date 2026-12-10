@@ -1,4 +1,4 @@
-// La sincronización del correo (T-0073): cada pocos minutos, por cada casilla conectada,
+// La sincronización del correo (T-0073): al abrir Broker OS y una vez por día, por cada casilla conectada,
 // lee los cambios de Gmail desde la última vez y guarda los hilos que alguien marcó con la
 // etiqueta «Broker OS», más los correos nuevos de los hilos ya guardados. Corre con la
 // conexión dueña, sin persona detrás, como el receptor de WhatsApp.
@@ -20,6 +20,8 @@ import { enTransaccion, type Conexion } from '../comunicacion/persistence/databa
 export const LIMITE_INICIAL = 200
 /** Si se perdió el historial, se revisan los hilos de estos últimos días. */
 export const DIAS_DE_RESINCRONIZACION = 30
+/** Una casilla se copia como mucho una vez en este lapso, la pida quien la pida. */
+export const SEGUNDOS_ENTRE_COPIAS = 60
 
 export interface Casilla {
   readonly id: string
@@ -55,6 +57,21 @@ export const casillasActivas = async (sql: Conexion): Promise<Casilla[]> =>
     from communication.mailbox
     where status = 'ACTIVE'
     order by last_sync_at nulls first, id`
+
+/**
+ * Reclama las casillas activas que nadie copió en el último minuto. El `update` es atómico:
+ * si dos pedidos llegan juntos, cada casilla queda para uno solo.
+ */
+export const reclamarCasillas = async (sql: Conexion): Promise<Casilla[]> => {
+  const casillas = await sql<Casilla[]>`
+    update communication.mailbox set sync_claimed_at = now()
+    where status = 'ACTIVE'
+      and (sync_claimed_at is null or sync_claimed_at <= now() - make_interval(secs => ${SEGUNDOS_ENTRE_COPIAS}))
+    returning id, user_id as "userId", email_address as "emailAddress", refresh_token as "refreshToken",
+              label_id as "labelId", history_id as "historyId", last_sync_at as "lastSyncAt"`
+  // Primero las que nunca se copiaron y después las más atrasadas.
+  return casillas.sort((a, b) => (a.lastSyncAt?.getTime() ?? 0) - (b.lastSyncAt?.getTime() ?? 0) || a.id.localeCompare(b.id))
+}
 
 const hilosGuardados = async (sql: Conexion, casilla: string, ids: readonly string[]): Promise<Set<string>> =>
   new Set(
@@ -316,9 +333,15 @@ export const sincronizarCasilla = async (deps: Dependencias, casilla: Casilla): 
 /** Todas las casillas, de a una. `hasta`: no empieza otra casilla después de ese momento. */
 export const sincronizarTodas = async (deps: Dependencias, hasta: number = Number.POSITIVE_INFINITY): Promise<ResultadoDeCasilla[]> => {
   const resultados: ResultadoDeCasilla[] = []
-  for (const casilla of await casillasActivas(deps.sql)) {
+  const casillas = await reclamarCasillas(deps.sql)
+  for (const casilla of casillas) {
     if (Date.now() > hasta) break
     resultados.push(await sincronizarCasilla(deps, casilla))
+  }
+  // Las que no entraron en el tiempo quedan libres para el próximo pedido.
+  const pendientes = casillas.slice(resultados.length).map((c) => c.id)
+  if (pendientes.length > 0) {
+    await deps.sql`update communication.mailbox set sync_claimed_at = null where id = any(${pendientes}::uuid[])`
   }
   return resultados
 }
