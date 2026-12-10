@@ -5,7 +5,8 @@
 
 create table communication.policy_delivery (
   id                 uuid primary key default gen_random_uuid(),
-  policy_id          uuid not null references public.policy (id),
+  -- Si se elimina la póliza (una carga equivocada), sus envíos se van con ella.
+  policy_id          uuid not null references public.policy (id) on delete cascade,
   reason             text not null check (reason in ('RENOVACION', 'PAGO')),
   installment_number integer check (installment_number > 0),
   channel            text not null check (channel in ('EMAIL', 'WHATSAPP')),
@@ -18,6 +19,8 @@ create table communication.policy_delivery (
 );
 
 create index policy_delivery_policy on communication.policy_delivery (policy_id, sent_at desc);
+-- La pestaña Comunicación marca el mail de un envío buscando por su hilo.
+create index policy_delivery_hilo on communication.policy_delivery (email_thread_id) where email_thread_id is not null;
 
 alter table communication.policy_delivery enable row level security;
 grant select on communication.policy_delivery to broker_app;

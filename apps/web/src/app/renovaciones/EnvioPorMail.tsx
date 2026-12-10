@@ -15,6 +15,11 @@ import { Campo } from '../poliza/FormularioDePoliza'
 import type { MailPreparado, ResultadoDeEnvioPorMail } from './acciones'
 import { enviarPorMail, prepararEnvioPorMail } from './acciones'
 
+// Los mismos topes que valida el servidor (`envios/renovacion.ts`); el componente es de
+// cliente y no importa el paquete de la API.
+const ASUNTO_MAXIMO = 200
+const CUERPO_MAXIMO = 10_000
+
 const IMPEDIMENTOS: Readonly<Record<Exclude<MailPreparado['estado'], 'LISTO'>, string>> = {
   SIN_CONFIGURAR: 'El envío por mail no está disponible.',
   SIN_CONECTAR: 'El mail sale desde tu Gmail: primero conectalo en Comunicación.',
@@ -87,8 +92,9 @@ export function EnvioPorMail({
             </p>
           ) : mail.destinatarios.length === 0 ? (
             <p className="estado estado--aviso" role="alert">
-              {mail.cliente.nombre} no tiene un mail cargado. <Link href={`/parte/${mail.cliente.id}`}>Cargalo en su ficha</Link> y volvé
-              a intentar.
+              {mail.cliente.nombre} no tiene {mail.descartados > 0 ? 'un mail válido' : 'un mail'} cargado.{' '}
+              <Link href={`/parte/${mail.cliente.id}`}>{mail.descartados > 0 ? 'Corregilo en su ficha' : 'Cargalo en su ficha'}</Link> y volvé a
+              intentar.
             </p>
           ) : (
             <>
@@ -116,12 +122,19 @@ export function EnvioPorMail({
                   <input value={`${mail.de} (tu Gmail)`} readOnly aria-readonly="true" />
                 </Campo>
                 <Campo etiqueta="Asunto" ancho>
-                  <input name="asunto" defaultValue={mail.asunto} maxLength={200} required />
+                  <input name="asunto" defaultValue={mail.asunto} maxLength={ASUNTO_MAXIMO} required />
                 </Campo>
                 <Campo etiqueta="Mensaje" ancho>
-                  <textarea name="cuerpo" defaultValue={mail.cuerpo} rows={16} maxLength={10_000} required />
+                  <textarea name="cuerpo" defaultValue={mail.cuerpo} rows={16} maxLength={CUERPO_MAXIMO} required />
                 </Campo>
               </div>
+              {mail.descartados > 0 ? (
+                <p className="meta">
+                  {mail.descartados === 1 ? 'Un mail cargado no se ofrece' : `${String(mail.descartados)} mails cargados no se ofrecen`} porque
+                  no {mail.descartados === 1 ? 'es una dirección válida' : 'son direcciones válidas'}: se corrige en la{' '}
+                  <Link href={`/parte/${mail.cliente.id}`}>ficha del cliente</Link>.
+                </p>
+              ) : null}
               <p className="meta">
                 El enlace lleva a la póliza en Drive:{' '}
                 <a href={mail.poliza.enlace} target="_blank" rel="noreferrer">

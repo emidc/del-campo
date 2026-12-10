@@ -142,10 +142,13 @@ export class GmailDePrueba implements Gmail {
     if (this.falloAlEnviar !== null) return Promise.reject(this.falloAlEnviar)
     const texto = Buffer.from(raw, 'base64url').toString('utf8')
     const [encabezados = '', cuerpo = ''] = texto.split('\r\n\r\n')
+    // Un encabezado puede seguir en el renglón siguiente (empieza con espacio); las palabras
+    // codificadas seguidas se juntan sin el espacio que las separa (RFC 2047).
+    const desplegados = encabezados.replace(/\r\n /g, ' ')
     const encabezado = (nombre: string): string =>
-      (new RegExp(`^${nombre}: (.*)$`, 'm').exec(encabezados)?.[1] ?? '').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b64: string) =>
-        Buffer.from(b64, 'base64').toString('utf8'),
-      )
+      (new RegExp(`^${nombre}: (.*)$`, 'm').exec(desplegados)?.[1] ?? '')
+        .replace(/\?= =\?/g, '?==?')
+        .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b64: string) => Buffer.from(b64, 'base64').toString('utf8'))
     const n = String(this.enviados.length + 1)
     const enviado = { para: encabezado('To').trim(), asunto: encabezado('Subject').trim(), cuerpo: Buffer.from(cuerpo.replace(/\r\n/g, ''), 'base64').toString('utf8') }
     this.enviados.push(enviado)

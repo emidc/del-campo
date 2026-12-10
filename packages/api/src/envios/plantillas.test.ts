@@ -8,6 +8,8 @@ describe('textos para el cliente', () => {
     assert.equal(saludoDe('VICTORIA EUGENIA', 'Victoria Eugenia Gonzalez Villanueva'), 'Victoria')
     assert.equal(saludoDe(null, 'GRUPO COMUNICARTE SRL'), 'Grupo Comunicarte SRL')
     assert.equal(saludoDe(null, 'Bodega Sintética SA'), 'Bodega Sintética SA')
+    assert.equal(saludoDe(null, 'TRANSPORTE DEL SUR S.R.L.'), 'Transporte del Sur S.R.L.')
+    assert.equal(saludoDe(null, 'BODEGA DE LA SIERRA SA'), 'Bodega de la Sierra SA')
     assert.equal(saludoDe(null, null), '')
     assert.equal(fechaCorta('2026-12-01'), '01/12/2026')
   })

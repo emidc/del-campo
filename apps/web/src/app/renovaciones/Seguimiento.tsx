@@ -250,8 +250,9 @@ export function Seguimiento({
         </Modal>
       ) : null}
 
-      {item.successorPolicyId !== null && completa ? (
-        <EnvioPorMail poliza={item.successorPolicyId} numero={item.successorPolicyNumber ?? ''} abierto={modal === 'mail'} onCerrar={cerrar} />
+      {/* Se monta al abrirlo: cada apertura empieza sin el aviso de un envío anterior. */}
+      {item.successorPolicyId !== null && completa && modal === 'mail' ? (
+        <EnvioPorMail poliza={item.successorPolicyId} numero={item.successorPolicyNumber ?? ''} abierto onCerrar={cerrar} />
       ) : null}
 
       <Modal
