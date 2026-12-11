@@ -19,6 +19,7 @@ import { esDireccion, mensajeMime } from '../correo/redactar.ts'
 import { guardarHilo, pedirReconexion, type Casilla, type Dependencias } from '../correo/sincronizar.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
+import { cierre } from './plantillas.ts'
 
 export const ASUNTO_MAXIMO = 200
 export const CUERPO_MAXIMO = 10_000
@@ -77,6 +78,8 @@ export type MailAlCliente =
       readonly de: string
       readonly asunto: string
       readonly cuerpo: string
+      /** La firma de Gmail de quien envía, en HTML, que va debajo del texto; `null` si no tiene o no se pudo leer. */
+      readonly firma: string | null
       /** Lo que ya se envió por el mismo motivo (de un pago, por la misma cuota). */
       readonly envios: readonly Envio[]
     }
@@ -204,23 +207,50 @@ export type Redaccion =
   | { readonly estado: Impedimento }
   | { readonly asunto: string; readonly cuerpo: string; readonly cuota: CuotaAvisada | null }
 
-/** Lo que muestra el modal: destinatarios, el texto precargado y los envíos anteriores. */
+const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
+
+/** La firma de Gmail de la casilla, o `null` si no tiene o no se pudo leer: entonces el texto lleva el nombre. */
+const firmaDeGmail = async (gmail: Gmail, direccion: string): Promise<string | null> => {
+  try {
+    const firma = (await gmail.firma(direccion)).trim()
+    return firma === '' ? null : firma
+  } catch (error) {
+    console.error(`[envios] no se leyó la firma de Gmail: ${motivoDe(error)}`)
+    return null
+  }
+}
+
+/**
+ * Lo que muestra el modal: destinatarios, el texto precargado, la firma de Gmail de quien
+ * envía y los envíos anteriores. `redactar` recibe lo que va después de «Saludos,»: el
+ * nombre de quien envía o, si tiene firma de Gmail, `null`.
+ */
 export const prepararMailCon = async (
-  conexion: Conexion,
+  deps: Dependencias,
   principal: Principal,
   polizaId: string,
   motivo: Motivo,
-  redactar: (leido: Leido) => Redaccion,
+  redactar: (leido: Leido, firma: string | null) => Redaccion,
 ): Promise<MailAlCliente> => {
   if (!esUuid(polizaId)) return { estado: 'INEXISTENTE' }
-  const leido = await leerPoliza(conexion, principal, polizaId, motivo)
+  const leido = await leerPoliza(deps.sql, principal, polizaId, motivo)
   if (leido === null) return { estado: 'INEXISTENTE' }
-  const texto = redactar(leido)
-  if ('estado' in texto) return texto
-  const casilla = await casillaDeUsuario(conexion, leido.userId)
+  const conNombre = redactar(leido, firmaDe(leido.perfil))
+  if ('estado' in conNombre) return conNombre
+  const casilla = await casillaDeUsuario(deps.sql, leido.userId)
   const estado = estadoDe(casilla)
   if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
-  if (!puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
+  if (casilla.refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
+
+  let firma: string | null = null
+  try {
+    firma = await firmaDeGmail(deps.gmail(await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave))), casilla.emailAddress)
+  } catch (error) {
+    // Sin token no se lee la firma; el envío lo vuelve a intentar y, si hace falta, pide reconectar.
+    console.error(`[envios] no se pidió el token para la firma: ${motivoDe(error)}`)
+  }
+  const conFirma = firma === null ? conNombre : redactar(leido, null)
+  const texto = 'estado' in conFirma ? conNombre : conFirma
 
   const { poliza } = leido
   return {
@@ -233,6 +263,7 @@ export const prepararMailCon = async (
     de: casilla.emailAddress,
     asunto: texto.asunto,
     cuerpo: texto.cuerpo,
+    firma: texto === conNombre ? null : firma,
     envios: leido.envios,
   }
 }
@@ -242,9 +273,9 @@ export interface PedidoDeEnvio {
   readonly para: string
   readonly asunto: string
   readonly cuerpo: string
+  /** El texto se preparó para llevar abajo la firma de Gmail de quien envía. */
+  readonly conFirma?: boolean
 }
-
-const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
 
 /**
  * Le pone la etiqueta al hilo enviado y lo guarda en la ficha del tomador; devuelve el hilo.
@@ -306,13 +337,6 @@ export const enviarMailCon = async (
   const { refreshToken } = casilla
   if (refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
 
-  let raw: string
-  try {
-    raw = mensajeMime({ de: { nombre: firmaDe(perfil) || 'Del Campo Broker', direccion: casilla.emailAddress }, para, asunto, cuerpo })
-  } catch {
-    return { estado: 'DESTINATARIO' }
-  }
-
   const fallaDeGmail = async (error: unknown, enviando: boolean): Promise<ResultadoDeEnvio> => {
     if (error instanceof PermisoRevocado) {
       await pedirReconexion(deps.sql, casilla.id)
@@ -331,6 +355,17 @@ export const enviarMailCon = async (
     gmail = deps.gmail(await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave)))
   } catch (error) {
     return fallaDeGmail(error, false)
+  }
+
+  // La firma se lee de nuevo de Gmail: nunca llega del navegador. Si ya no está, el texto
+  // cierra con el nombre, como cuando no hay firma.
+  const firma = pedido.conFirma === true ? await firmaDeGmail(gmail, casilla.emailAddress) : null
+  const texto = pedido.conFirma === true && firma === null ? [cuerpo, ...cierre(firmaDe(perfil))].join('\n') : cuerpo
+  let raw: string
+  try {
+    raw = mensajeMime({ de: { nombre: firmaDe(perfil) || 'Del Campo Broker', direccion: casilla.emailAddress }, para, asunto, cuerpo: texto, firma })
+  } catch {
+    return { estado: 'DESTINATARIO' }
   }
   let enviado: { readonly id: string; readonly threadId: string }
   try {

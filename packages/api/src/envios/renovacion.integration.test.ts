@@ -134,7 +134,7 @@ describe('La póliza renovada por mail', () => {
   it('precarga el texto, sin el premio, para los mails propios del tomador', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
-      const mail = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
+      const mail = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada)
       assert.equal(mail.estado, 'LISTO')
       assert.deepEqual(mail.destinatarios, ['admin@bodega.test'], 'los de la empresa, no los de sus contactos ni uno mal cargado')
       assert.equal(mail.descartados, 1)
@@ -146,9 +146,9 @@ describe('La póliza renovada por mail', () => {
       assert.doesNotMatch(mail.cuerpo, /1000|premio/i)
       assert.deepEqual(mail.envios, [])
 
-      assert.deepEqual(await prepararMailDeRenovacionCon(tx, principal(VGV), m.sinCompletar), { estado: 'INCOMPLETA' })
-      assert.deepEqual(await prepararMailDeRenovacionCon(tx, principal(MJC), m.renovada), { estado: 'SIN_CONECTAR' })
-      assert.deepEqual(await prepararMailDeRenovacionCon(tx, principal(VGV), 'no-es-un-id'), { estado: 'INEXISTENTE' })
+      assert.deepEqual(await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.sinCompletar), { estado: 'INCOMPLETA' })
+      assert.deepEqual(await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(MJC), m.renovada), { estado: 'SIN_CONECTAR' })
+      assert.deepEqual(await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), 'no-es-un-id'), { estado: 'INEXISTENTE' })
     })
   })
 
@@ -186,7 +186,7 @@ describe('La póliza renovada por mail', () => {
       assert.equal(visto.hiloId, envio.email_thread_id)
       assert.equal(porPoliza.has(m.sinCompletar), false)
 
-      const otraVez = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
+      const otraVez = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada)
       assert.equal(otraVez.estado === 'LISTO' ? otraVez.envios.length : -1, 1)
     })
   })
@@ -270,7 +270,7 @@ describe('El recordatorio de pago por mail', () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       await cuotas(tx, m.renovada)
-      const mail = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 3, HOY)
+      const mail = await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, 3, HOY)
       assert.equal(mail.estado, 'LISTO')
       assert.equal(mail.asunto, 'Recordatorio de pago: cuota 3 de tu póliza n.º SIN-2027')
       assert.match(mail.cuerpo, /^Hola, Bodega Sintética SA:\n/)
@@ -285,13 +285,13 @@ describe('El recordatorio de pago por mail', () => {
       })
       assert.deepEqual(mail.destinatarios, ['admin@bodega.test'])
 
-      const vencida = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 2, HOY)
+      const vencida = await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, 2, HOY)
       assert.match(vencida.estado === 'LISTO' ? vencida.cuerpo : '', /la cuota pendiente de tu seguro/)
-      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 1, HOY), { estado: 'PAGADA' })
-      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 7, HOY), { estado: 'INEXISTENTE' })
-      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 0, HOY), { estado: 'INEXISTENTE' })
+      assert.deepEqual(await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, 1, HOY), { estado: 'PAGADA' })
+      assert.deepEqual(await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, 7, HOY), { estado: 'INEXISTENTE' })
+      assert.deepEqual(await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, 0, HOY), { estado: 'INEXISTENTE' })
 
-      const propuesta = await prepararMailDePagoCon(tx, principal(VGV), m.sinCompletar, 1, HOY)
+      const propuesta = await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.sinCompletar, 1, HOY)
       assert.equal(propuesta.estado === 'LISTO' ? propuesta.cuota?.estimada : null, true, 'sin cuotas guardadas, el importe es estimado')
     })
   })
@@ -313,17 +313,67 @@ describe('El recordatorio de pago por mail', () => {
       assert.equal(visto.cuota, 3)
 
       const envios = async (cuota: number) => {
-        const mail = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, cuota, HOY)
+        const mail = await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada, cuota, HOY)
         return mail.estado === 'LISTO' ? mail.envios.length : -1
       }
       assert.equal(await envios(3), 1)
       assert.equal(await envios(2), 0, 'cada cuota con sus recordatorios')
-      const renovacion = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
+      const renovacion = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV)), principal(VGV), m.renovada)
       assert.equal(renovacion.estado === 'LISTO' ? renovacion.envios.length : -1, 0)
 
       assert.deepEqual(await enviarMailDePagoCon(dependencias(tx, gmail), principal(VGV), { ...pedido, cuota: 1 }), { estado: 'PAGADA' })
       assert.deepEqual(await enviarMailDePagoCon(dependencias(tx, gmail), principal(VGV), { ...pedido, cuota: 9 }), { estado: 'INEXISTENTE' })
       assert.equal(gmail.enviados.length, 1)
+    })
+  })
+})
+
+const FIRMA = '<div><img src="https://ci3.googleusercontent.com/logo.png" alt="Del Campo"><br>Victoria González<br>Cel: 2610000000<br><a href="http://www.delcamposeguros.com">www.delcamposeguros.com</a></div>'
+
+describe('La firma de Gmail de quien envía', () => {
+  it('va debajo del texto, que cierra con «Saludos,», y el mail sale en texto y en HTML', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      gmail.firmaDeGmail = FIRMA
+      const mail = await prepararMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), m.renovada)
+      assert.equal(mail.estado, 'LISTO')
+      assert.equal(mail.firma, FIRMA)
+      assert.match(mail.cuerpo, /respondé este correo\.\n\nSaludos,$/, 'sin el nombre: lo trae la firma')
+
+      const resultado = await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), {
+        polizaId: m.renovada,
+        para: 'admin@bodega.test',
+        asunto: 'Tu póliza renovada',
+        cuerpo: 'Hola <Bodega> & cía:\nhttps://drive.google.com/file/d/sintetico/view\n\nSaludos,',
+        conFirma: true,
+      })
+      assert.equal(resultado.estado, 'ENVIADO')
+      const [enviado] = gmail.enviados
+      assert.equal(
+        enviado?.cuerpo,
+        'Hola <Bodega> & cía:\r\nhttps://drive.google.com/file/d/sintetico/view\r\n\r\nSaludos,\r\n\r\nVictoria González\r\nCel: 2610000000\r\nwww.delcamposeguros.com',
+      )
+      assert.match(enviado.html ?? '', /^<div dir="ltr">Hola &lt;Bodega&gt; &amp; cía:<br>/, 'lo escrito no se toma como HTML')
+      assert.match(enviado.html ?? '', /<a href="https:\/\/drive\.google\.com\/file\/d\/sintetico\/view">/)
+      assert.ok((enviado.html ?? '').includes(`<div dir="ltr" class="gmail_signature">${FIRMA}</div>`))
+    })
+  })
+
+  it('sin firma de Gmail, o si no se puede leer, el texto cierra con el nombre', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      gmail.falloAlLeerFirma = new ErrorDeGoogle('firma', 503)
+      const mail = await prepararMailDePagoCon(dependencias(tx, gmail), principal(VGV), m.sinCompletar, 1)
+      assert.equal(mail.estado === 'LISTO' ? mail.firma : 'no', null)
+      assert.match(mail.estado === 'LISTO' ? mail.cuerpo : '', /Saludos,\nVictoria González\nDel Campo Broker$/)
+
+      // Preparado con firma, que después se borró en Gmail: el nombre va igual.
+      gmail.falloAlLeerFirma = null
+      const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\n\nSaludos,', conFirma: true }
+      assert.equal((await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido)).estado, 'ENVIADO')
+      assert.deepEqual(gmail.enviados, [{ para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\r\n\r\nSaludos,\r\nVictoria González\r\nDel Campo Broker' }])
     })
   })
 })

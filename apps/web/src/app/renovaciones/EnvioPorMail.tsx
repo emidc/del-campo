@@ -104,6 +104,7 @@ export function EnvioPorMail({
             <>
               <input type="hidden" name="poliza" value={mail.poliza.id} />
               <input type="hidden" name="cuota" value={mail.cuota === null ? '' : String(mail.cuota.numero)} />
+              <input type="hidden" name="firma" value={mail.firma === null ? '' : 'gmail'} />
               {mail.envios.length > 0 ? (
                 <p className="meta">
                   Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
@@ -132,6 +133,18 @@ export function EnvioPorMail({
                 <Campo etiqueta="Mensaje" ancho>
                   <textarea name="cuerpo" defaultValue={mail.cuerpo} rows={16} maxLength={CUERPO_MAXIMO} required />
                 </Campo>
+                {mail.firma === null ? null : (
+                  <div className="campo campo--ancho">
+                    <span>Firma (la de tu Gmail, va debajo del mensaje)</span>
+                    {/* Sin permisos: sólo muestra la firma, como la guarda Gmail, sin correr nada. */}
+                    <iframe
+                      className="firma-de-gmail"
+                      title="Tu firma de Gmail"
+                      sandbox=""
+                      srcDoc={`<body style="margin:8px;font-family:Arial,sans-serif;font-size:13px">${mail.firma}</body>`}
+                    />
+                  </div>
+                )}
               </div>
               {mail.descartados > 0 ? (
                 <p className="meta">

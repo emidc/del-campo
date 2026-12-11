@@ -192,10 +192,11 @@ export const quitarHilo = async (
 }
 
 /** El mail de la póliza renovada, con el texto precargado, para revisarlo antes de enviar. */
-export const prepararMailDeRenovacion = (principal: Principal, polizaId: string, env: Env = process.env): Promise<MailAlCliente> =>
-  configSegura(env) === null
-    ? Promise.resolve({ estado: 'SIN_CONFIGURAR' })
-    : prepararMailDeRenovacionCon(baseDeLaApp(), principal, polizaId)
+export const prepararMailDeRenovacion = (principal: Principal, polizaId: string, env: Env = process.env): Promise<MailAlCliente> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, polizaId)
+}
 
 /** Envía la póliza renovada desde el Gmail de quien está en sesión. */
 export const enviarMailDeRenovacion = (principal: Principal, pedido: PedidoDeEnvio, env: Env = process.env): Promise<ResultadoDeEnvio> => {
@@ -205,10 +206,11 @@ export const enviarMailDeRenovacion = (principal: Principal, pedido: PedidoDeEnv
 }
 
 /** El recordatorio de una cuota, con el texto precargado, para revisarlo antes de enviar. */
-export const prepararMailDePago = (principal: Principal, polizaId: string, cuota: number, env: Env = process.env): Promise<MailAlCliente> =>
-  configSegura(env) === null
-    ? Promise.resolve({ estado: 'SIN_CONFIGURAR' })
-    : prepararMailDePagoCon(baseDeLaApp(), principal, polizaId, cuota)
+export const prepararMailDePago = (principal: Principal, polizaId: string, cuota: number, env: Env = process.env): Promise<MailAlCliente> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDePagoCon(dependencias(config, baseDeLaApp()), principal, polizaId, cuota)
+}
 
 /** Envía el recordatorio de una cuota desde el Gmail de quien está en sesión. */
 export const enviarMailDePago = (

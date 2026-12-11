@@ -195,6 +195,8 @@ export interface Gmail {
   etiquetarHilo(id: string, poner: readonly string[], sacar: readonly string[]): Promise<void>
   /** Envía un mail ya armado (`mensajeMime`) desde la casilla. */
   enviar(raw: string): Promise<{ readonly id: string; readonly threadId: string }>
+  /** La firma en HTML que Gmail agrega a los mails de `direccion`; vacía si no tiene. */
+  firma(direccion: string): Promise<string>
 }
 
 /** Los encabezados que pide `resumenDeHilo`. */
@@ -257,5 +259,7 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
       })
     },
     enviar: (raw) => llamar('enviar', '/messages/send', { method: 'POST', body: JSON.stringify({ raw }) }),
+    firma: async (direccion) =>
+      (await llamar<{ signature?: string }>('firma', `/settings/sendAs/${encodeURIComponent(direccion)}`)).signature ?? '',
   }
 }

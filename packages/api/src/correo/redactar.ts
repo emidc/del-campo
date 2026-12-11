@@ -1,12 +1,19 @@
-// Un mail de texto, como lo pide `users.messages.send` de Gmail: el mensaje RFC 2822 entero en
+// Un mail, como lo pide `users.messages.send` de Gmail: el mensaje RFC 2822 entero en
 // base64url. Los encabezados con acentos van en RFC 2047 y el cuerpo en base64, así que nada
-// del texto puede cortar un encabezado ni agregar otro.
+// del texto puede cortar un encabezado ni agregar otro. Con la firma de Gmail de quien envía
+// va en texto y en HTML, como lo arma Gmail: el texto escrito y, abajo, la firma.
+
+import { randomBytes } from 'node:crypto'
+
+import { textoDeHtml } from './mime.ts'
 
 export interface MailNuevo {
   readonly de: { readonly nombre: string; readonly direccion: string }
   readonly para: string
   readonly asunto: string
   readonly cuerpo: string
+  /** La firma de Gmail de quien envía, en HTML, tal como la guarda Gmail. */
+  readonly firma?: string | null
 }
 
 /** Un nombre que va tal cual en `From`: sin acentos ni los signos que separan direcciones. */
@@ -43,22 +50,45 @@ const llano = (texto: string, forma: RegExp): boolean => forma.test(texto) && !t
 
 const enLineas = (base64: string): string => base64.replace(/.{1,76}/g, '$&\r\n')
 
+const enBase64 = (texto: string): string => enLineas(Buffer.from(texto.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8').toString('base64'))
+
+const escapar = (texto: string): string =>
+  texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** El texto escrito en HTML: cada renglón como en el texto y los enlaces, como enlaces. */
+export const htmlDeTexto = (texto: string): string =>
+  texto
+    .split('\n')
+    .map((renglon) => escapar(renglon).replace(/https?:\/\/[^\s<>"]+/g, (url) => `<a href="${url}">${url}</a>`))
+    .join('<br>\n')
+
 /** El mensaje en base64url, o un error si algún dato podría alterar los encabezados. */
 export const mensajeMime = (mail: MailNuevo): string => {
   if (!esDireccion(mail.de.direccion) || !esDireccion(mail.para)) throw new Error('dirección inválida')
   if (/[\r\n]/.test(mail.asunto) || /[\r\n]/.test(mail.de.nombre)) throw new Error('el asunto y el nombre van en una línea')
-  const cuerpo = mail.cuerpo.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n')
+  const cuerpo = mail.cuerpo.replace(/\r\n/g, '\n')
   const nombre = llano(mail.de.nombre, NOMBRE_LLANO) ? mail.de.nombre : codificado(mail.de.nombre)
   const asunto = llano(mail.asunto, ASUNTO_LLANO) ? mail.asunto : codificado(mail.asunto)
+  const encabezados = [`From: ${nombre} <${mail.de.direccion}>`, `To: ${mail.para}`, `Subject: ${asunto}`, 'MIME-Version: 1.0']
+  const firma = (mail.firma ?? '').trim()
+  if (firma === '') {
+    const mensaje = [...encabezados, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', enBase64(cuerpo)]
+    return Buffer.from(mensaje.join('\r\n'), 'utf8').toString('base64url')
+  }
+  // Como lo arma Gmail: el texto y, separada por un renglón, la firma en su propio bloque.
+  const html = `<div dir="ltr">${htmlDeTexto(cuerpo)}<br>\n<br>\n<div dir="ltr" class="gmail_signature">${firma}</div></div>`
+  const texto = `${cuerpo}\n\n${textoDeHtml(firma)}`
+  const limite = `limite-${randomBytes(12).toString('hex')}`
+  const parte = (tipo: string, contenido: string): string[] =>
+    [`--${limite}`, `Content-Type: ${tipo}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', enBase64(contenido)]
   const mensaje = [
-    `From: ${nombre} <${mail.de.direccion}>`,
-    `To: ${mail.para}`,
-    `Subject: ${asunto}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
+    ...encabezados,
+    `Content-Type: multipart/alternative; boundary="${limite}"`,
     '',
-    enLineas(Buffer.from(cuerpo, 'utf8').toString('base64')),
-  ].join('\r\n')
-  return Buffer.from(mensaje, 'utf8').toString('base64url')
+    ...parte('text/plain', texto),
+    ...parte('text/html', html),
+    `--${limite}--`,
+    '',
+  ]
+  return Buffer.from(mensaje.join('\r\n'), 'utf8').toString('base64url')
 }
