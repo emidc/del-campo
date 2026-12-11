@@ -1,10 +1,11 @@
 'use server'
 
-// Comentario de renovación y envío de la póliza nueva por mail, desde la tabla. Pasan por el
-// guard de sesión y por `conDatos`.
+// Comentario de renovación y mails al cliente desde la tabla: la póliza nueva, desde
+// Renovaciones, y el recordatorio de una cuota, desde Pagos. Pasan por el guard de sesión y
+// por `conDatos`.
 
-import type { MailDeRenovacion, ResultadoDeEnvio } from '@del-campo/api'
-import { comentarRenovacion, enviarMailDeRenovacion, prepararMailDeRenovacion } from '@del-campo/api'
+import type { MailAlCliente, ResultadoDeEnvio } from '@del-campo/api'
+import { comentarRenovacion, enviarMailDePago, enviarMailDeRenovacion, prepararMailDePago, prepararMailDeRenovacion } from '@del-campo/api'
 
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -24,13 +25,13 @@ export async function comentar(poliza: string, texto: string): Promise<Resultado
   }
 }
 
-export type MailPreparado = MailDeRenovacion | { readonly estado: 'ERROR' }
+export type MailPreparado = MailAlCliente | { readonly estado: 'ERROR' }
 
-/** El mail de la póliza nueva, con el texto precargado, para mostrarlo en el modal. */
-export async function prepararEnvioPorMail(poliza: string): Promise<MailPreparado> {
+/** El mail con el texto precargado, para mostrarlo en el modal: la póliza nueva o, con `cuota`, su recordatorio. */
+export async function prepararEnvioPorMail(poliza: string, cuota: number | null): Promise<MailPreparado> {
   const principal = await requireAdmitted()
   try {
-    return await consultar(prepararMailDeRenovacion(principal, poliza))
+    return await consultar(cuota === null ? prepararMailDeRenovacion(principal, poliza) : prepararMailDePago(principal, poliza, cuota))
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('renovaciones: no se pudo preparar el mail', error instanceof Error ? error.name : 'error')
@@ -44,6 +45,7 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeEnvio['estado'], 'ENVIADO'>, st
   RECONECTAR: 'Reconectá tu Gmail en Comunicación y aceptá el permiso para enviar.',
   INEXISTENTE: 'No se encontró la póliza.',
   INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
+  PAGADA: 'La cuota ya está marcada como pagada.',
   DESTINATARIO: 'Elegí uno de los mails del cliente.',
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
   ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
@@ -58,9 +60,12 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     const valor = form.get(campo)
     return typeof valor === 'string' ? valor : ''
   }
+  const pedido = { polizaId: texto('poliza'), para: texto('para'), asunto: texto('asunto'), cuerpo: texto('cuerpo') }
+  // Con cuota es el recordatorio de pago; sin ella, la póliza renovada.
+  const cuota = texto('cuota')
   try {
     const resultado = await consultar(
-      enviarMailDeRenovacion(principal, { polizaId: texto('poliza'), para: texto('para'), asunto: texto('asunto'), cuerpo: texto('cuerpo') }),
+      cuota === '' ? enviarMailDeRenovacion(principal, pedido) : enviarMailDePago(principal, { ...pedido, cuota: Number(cuota) }),
     )
     return resultado.estado === 'ENVIADO' ? { ok: true } : { ok: false, error: AVISOS[resultado.estado] }
   } catch (error) {

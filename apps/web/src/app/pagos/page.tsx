@@ -1,11 +1,11 @@
-import type { Pago } from '@del-campo/api'
-import { latestBatch, pagosDelMes, todayInMendoza } from '@del-campo/api'
+import type { Envio, Pago } from '@del-campo/api'
+import { enviosDePolizas, latestBatch, pagosDelMes, todayInMendoza } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
-import { IconoTarea } from '@/app/_componentes/Iconos'
+import { IconoCorreo, IconoTarea } from '@/app/_componentes/Iconos'
 import { CasillaDePago } from '@/app/_cuotas/Cuotas'
-import { fecha, importe } from '@/lib/formato'
+import { fecha, importe, instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { Comentario } from '../renovaciones/Comentario'
@@ -13,6 +13,7 @@ import { Filtro } from '../renovaciones/Filtro'
 import { etiquetaDeMes, normalizar } from '../renovaciones/filtros'
 import { AccionEnlace } from '../renovaciones/Seguimiento'
 
+import { AvisoDePago } from './AvisoDePago'
 import type { EstadoDePago, FiltrosDePagos } from './filtros'
 import { enlace as enlaceCon, filtrar, hayFiltros, leerFiltros, opcionesDe, proximoMes } from './filtros'
 
@@ -23,6 +24,25 @@ const SEGMENTOS: readonly { readonly estado: EstadoDePago | undefined; readonly 
   { estado: 'impagas', nombre: 'Impagas' },
   { estado: 'pagadas', nombre: 'Pagadas' },
 ]
+
+/** El último recordatorio enviado de la cuota: el ícono con la fecha, que lleva al mail. */
+const Avisado = ({ envio }: { readonly envio: Envio }) => {
+  const nombre = `Recordatorio enviado por mail a ${envio.para} · ${envio.por} · ${instante(envio.en)}`
+  const contenido = (
+    <>
+      <IconoCorreo /> {instante(envio.en).slice(0, 5)}
+    </>
+  )
+  return envio.hiloId === null ? (
+    <span className="enviada" aria-label={nombre} title={nombre}>
+      {contenido}
+    </span>
+  ) : (
+    <Link href={`/correos/${envio.hiloId}`} className="enviada" aria-label={nombre} title={nombre}>
+      {contenido}
+    </Link>
+  )
+}
 
 export default async function PagosPage({
   searchParams,
@@ -35,6 +55,9 @@ export default async function PagosPage({
   const mesSiguiente = proximoMes(hoy)
   const [lote, pagos] = await consultar(Promise.all([latestBatch(principal), pagosDelMes(principal, hoy)]))
   const lista = filtrar(pagos, f)
+  const envios = await consultar(enviosDePolizas(principal, [...new Set(lista.map((p) => p.poliza.policyId))]))
+  const avisoDe = (p: Pago) =>
+    (envios.get(p.poliza.policyId) ?? []).find((e) => e.canal === 'EMAIL' && e.motivo === 'PAGO' && e.cuota === p.cuota.number)
   const enlace = (cambios: Partial<FiltrosDePagos>) => enlaceCon(f, cambios)
 
   // Cada desplegable cuenta cuántos quedarían al elegir una opción, con los demás filtros puestos.
@@ -152,52 +175,59 @@ export default async function PagosPage({
               </tr>
             </thead>
             <tbody>
-              {lista.map((p) => (
-                <tr key={`${p.poliza.policyId}-${String(p.cuota.number)}`}>
-                  <td className={p.atrasada ? 'pendiente' : undefined}>
-                    {fecha(p.cuota.dueDate)}
-                    {p.atrasada ? (
-                      <>
-                        {' '}
-                        <span className="etiqueta-atrasada">Atrasada</span>
-                      </>
-                    ) : null}
-                  </td>
-                  <td>
-                    {p.cuota.number} de {p.total}
-                    <br />
-                    <span className="meta">{importe(p.cuota.amount, p.poliza.currency)}</span>
-                  </td>
-                  <td>
-                    <Link href={`/poliza/${p.poliza.policyId}#cuotas`}>{p.poliza.policyNumber}</Link> · {p.poliza.insurerName}
-                  </td>
-                  <td>
-                    <Link href={`/parte/${p.poliza.holderPartyId}`}>{p.poliza.holderName ?? 'sin nombre'}</Link>
-                  </td>
-                  <td>{p.poliza.producer ?? '—'}</td>
-                  <td>{p.poliza.productReference ?? '—'}</td>
-                  <td className="celda-comentario">
-                    <Comentario poliza={p.poliza.policyId} numero={p.poliza.policyNumber} inicial={p.poliza.comment} />
-                  </td>
-                  <td>
-                    <div className="acciones-seguimiento">
-                      <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
-                        <IconoTarea />
-                      </AccionEnlace>
-                      <label className="casilla-con-texto">
-                        <CasillaDePago
-                          key={String(p.cuota.paid)}
-                          poliza={p.poliza.policyId}
-                          numero={p.cuota.number}
-                          pagada={p.cuota.paid}
-                          etiqueta={`Cuota ${String(p.cuota.number)} de la póliza ${p.poliza.policyNumber} pagada`}
-                        />
-                        Pagada
-                      </label>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {lista.map((p) => {
+                const aviso = avisoDe(p)
+                return (
+                  <tr key={`${p.poliza.policyId}-${String(p.cuota.number)}`}>
+                    <td className={p.atrasada ? 'pendiente' : undefined}>
+                      {fecha(p.cuota.dueDate)}
+                      {p.atrasada ? (
+                        <>
+                          {' '}
+                          <span className="etiqueta-atrasada">Atrasada</span>
+                        </>
+                      ) : null}
+                    </td>
+                    <td>
+                      {p.cuota.number} de {p.total}
+                      <br />
+                      <span className="meta">{importe(p.cuota.amount, p.poliza.currency)}</span>
+                    </td>
+                    <td>
+                      <Link href={`/poliza/${p.poliza.policyId}#cuotas`}>{p.poliza.policyNumber}</Link> · {p.poliza.insurerName}
+                    </td>
+                    <td>
+                      <Link href={`/parte/${p.poliza.holderPartyId}`}>{p.poliza.holderName ?? 'sin nombre'}</Link>
+                    </td>
+                    <td>{p.poliza.producer ?? '—'}</td>
+                    <td>{p.poliza.productReference ?? '—'}</td>
+                    <td className="celda-comentario">
+                      <Comentario poliza={p.poliza.policyId} numero={p.poliza.policyNumber} inicial={p.poliza.comment} />
+                    </td>
+                    <td>
+                      <div className="acciones-seguimiento">
+                        {aviso === undefined ? null : <Avisado envio={aviso} />}
+                        {p.cuota.paid ? null : (
+                          <AvisoDePago poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} enviado={aviso !== undefined} />
+                        )}
+                        <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
+                          <IconoTarea />
+                        </AccionEnlace>
+                        <label className="casilla-con-texto">
+                          <CasillaDePago
+                            key={String(p.cuota.paid)}
+                            poliza={p.poliza.policyId}
+                            numero={p.cuota.number}
+                            pagada={p.cuota.paid}
+                            etiqueta={`Cuota ${String(p.cuota.number)} de la póliza ${p.poliza.policyNumber} pagada`}
+                          />
+                          Pagada
+                        </label>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
