@@ -37,6 +37,9 @@ export const fechaCorta = (iso: string): string => {
   return `${dia}/${mes}/${anio}`
 }
 
+/** Lo que va después de «Saludos,»: el nombre y Del Campo Broker, o nada si sigue la firma de Gmail. */
+export const cierre = (firma: string | null): string[] => (firma === null ? [] : [...(firma === '' ? [] : [firma]), 'Del Campo Broker'])
+
 export interface DatosDePolizaRenovada {
   readonly saludo: string
   readonly riesgo: string | null
@@ -46,8 +49,8 @@ export interface DatosDePolizaRenovada {
   readonly fin: string
   readonly formaDePago: string | null
   readonly enlace: string
-  /** Nombre y apellido de quien envía; vacío si no cargó su nombre. */
-  readonly firma: string
+  /** Nombre y apellido de quien envía, vacío si no cargó su nombre; `null` si abajo va su firma de Gmail. */
+  readonly firma: string | null
 }
 
 export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunto: string; readonly cuerpo: string } => {
@@ -70,8 +73,7 @@ export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunt
       'Te recomendamos tenerla a mano. Cualquier duda o cambio que necesites, respondé este correo.',
       '',
       'Saludos,',
-      ...(d.firma === '' ? [] : [d.firma]),
-      'Del Campo Broker',
+      ...cierre(d.firma),
     ].join('\n'),
   }
 }
@@ -98,8 +100,8 @@ export interface DatosDeRecordatorioDePago {
   readonly importe: string | null
   /** La cuota ya venció: no es «la próxima». */
   readonly vencida: boolean
-  /** Nombre y apellido de quien envía; vacío si no cargó su nombre. */
-  readonly firma: string
+  /** Nombre y apellido de quien envía, vacío si no cargó su nombre; `null` si abajo va su firma de Gmail. */
+  readonly firma: string | null
 }
 
 /** El recordatorio de una cuota, con el texto que usa el equipo por WhatsApp. */
@@ -121,8 +123,7 @@ export const mailDeRecordatorioDePago = (d: DatosDeRecordatorioDePago): { readon
       'Quedo a disposición por cualquier consulta.',
       '',
       'Saludos,',
-      ...(d.firma === '' ? [] : [d.firma]),
-      'Del Campo Broker',
+      ...cierre(d.firma),
     ].join('\n'),
   }
 }

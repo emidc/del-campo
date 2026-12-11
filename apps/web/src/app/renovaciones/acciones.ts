@@ -60,7 +60,13 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     const valor = form.get(campo)
     return typeof valor === 'string' ? valor : ''
   }
-  const pedido = { polizaId: texto('poliza'), para: texto('para'), asunto: texto('asunto'), cuerpo: texto('cuerpo') }
+  const pedido = {
+    polizaId: texto('poliza'),
+    para: texto('para'),
+    asunto: texto('asunto'),
+    cuerpo: texto('cuerpo'),
+    conFirma: texto('firma') === 'gmail',
+  }
   // Con cuota es el recordatorio de pago; sin ella, la póliza renovada.
   const cuota = texto('cuota')
   try {

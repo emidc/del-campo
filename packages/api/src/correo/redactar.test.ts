@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { mensajeMime } from './redactar.ts'
+import { htmlDeTexto, mensajeMime } from './redactar.ts'
 
 const leer = (raw: string): string => Buffer.from(raw, 'base64url').toString('utf8')
 
@@ -44,5 +44,33 @@ describe('mail de texto para Gmail', () => {
     assert.throws(() => mensajeMime({ ...base, para: 'ana@bodega.test, otro@x.test' }))
     assert.throws(() => mensajeMime({ ...base, para: 'Ana <ana@bodega.test>' }))
     assert.throws(() => mensajeMime({ ...base, para: 'ana@bodega.test; otro@x.test' }))
+  })
+
+  it('con firma va en texto y en HTML, con un límite que no aparece en el texto', () => {
+    const raw = mensajeMime({
+      de: { nombre: 'Victoria', direccion: 'vgv@delcamposeguros.com' },
+      para: 'ana@bodega.test',
+      asunto: 'Hola',
+      cuerpo: 'Hola.',
+      firma: '<div>Victoria<br>Del Campo</div>',
+    })
+    const texto = leer(raw)
+    const limite = /\r\nContent-Type: multipart\/alternative; boundary="(limite-[0-9a-f]{24})"\r\n/.exec(texto)?.[1] ?? ''
+    assert.notEqual(limite, '')
+    const partes = texto.split(`--${limite}`)
+    assert.equal(partes.length, 4, 'texto, HTML y el cierre')
+    assert.match(partes[1] ?? '', /^\r\nContent-Type: text\/plain; charset=UTF-8\r\n/)
+    assert.match(partes[2] ?? '', /^\r\nContent-Type: text\/html; charset=UTF-8\r\n/)
+    assert.match(partes[3] ?? '', /^--\r\n/)
+    const decodificar = (parte: string): string => Buffer.from(parte.split('\r\n\r\n')[1]?.replace(/\r\n/g, '') ?? '', 'base64').toString('utf8')
+    assert.equal(decodificar(partes[1] ?? ''), 'Hola.\r\n\r\nVictoria\r\nDel Campo')
+    assert.equal(decodificar(partes[2] ?? ''), '<div dir="ltr">Hola.<br>\r\n<br>\r\n<div dir="ltr" class="gmail_signature"><div>Victoria<br>Del Campo</div></div></div>')
+  })
+
+  it('el texto escrito pasa a HTML sin poder meter etiquetas, y los enlaces se pueden tocar', () => {
+    assert.equal(
+      htmlDeTexto('Hola <b>Ana</b> & "cía":\nhttps://drive.google.com/file/d/x/view'),
+      'Hola &lt;b&gt;Ana&lt;/b&gt; &amp; &quot;cía&quot;:<br>\n<a href="https://drive.google.com/file/d/x/view">https://drive.google.com/file/d/x/view</a>',
+    )
   })
 })

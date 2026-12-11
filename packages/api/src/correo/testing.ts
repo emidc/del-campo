@@ -134,14 +134,15 @@ export class GmailDePrueba implements Gmail {
     return Promise.resolve()
   }
 
-  /** Los mails que se enviaron, ya leídos: para, asunto y cuerpo. */
-  readonly enviados: { readonly para: string; readonly asunto: string; readonly cuerpo: string }[] = []
+  /** Los mails que se enviaron, ya leídos: para, asunto, el texto y, si lo llevan, el HTML. */
+  readonly enviados: { readonly para: string; readonly asunto: string; readonly cuerpo: string; readonly html?: string }[] = []
   /** Si se pone, `enviar` falla con este error. */
   falloAlEnviar: Error | null = null
   enviar(raw: string): Promise<{ id: string; threadId: string }> {
     if (this.falloAlEnviar !== null) return Promise.reject(this.falloAlEnviar)
     const texto = Buffer.from(raw, 'base64url').toString('utf8')
-    const [encabezados = '', cuerpo = ''] = texto.split('\r\n\r\n')
+    const [encabezados = '', ...resto] = texto.split('\r\n\r\n')
+    const cuerpo = resto.join('\r\n\r\n')
     // Un encabezado puede seguir en el renglón siguiente (empieza con espacio); las palabras
     // codificadas seguidas se juntan sin el espacio que las separa (RFC 2047).
     const desplegados = encabezados.replace(/\r\n /g, ' ')
@@ -150,7 +151,21 @@ export class GmailDePrueba implements Gmail {
         .replace(/\?= =\?/g, '?==?')
         .replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b64: string) => Buffer.from(b64, 'base64').toString('utf8'))
     const n = String(this.enviados.length + 1)
-    const enviado = { para: encabezado('To').trim(), asunto: encabezado('Subject').trim(), cuerpo: Buffer.from(cuerpo.replace(/\r\n/g, ''), 'base64').toString('utf8') }
+    const decodificar = (base64: string): string => Buffer.from(base64.replace(/\r\n/g, ''), 'base64').toString('utf8')
+    // Con firma llega en dos partes, texto y HTML; sin firma, el texto solo.
+    const limite = /boundary="([^"]+)"/.exec(encabezados)?.[1]
+    const partes = limite === undefined ? [] : cuerpo.split(`--${limite}`).slice(1, -1)
+    const parte = (tipo: string): string | undefined => {
+      const encontrada = partes.find((p) => p.includes(`Content-Type: ${tipo};`))
+      return encontrada === undefined ? undefined : decodificar(encontrada.split('\r\n\r\n').slice(1).join(''))
+    }
+    const html = parte('text/html')
+    const enviado = {
+      para: encabezado('To').trim(),
+      asunto: encabezado('Subject').trim(),
+      cuerpo: limite === undefined ? decodificar(cuerpo) : (parte('text/plain') ?? ''),
+      ...(html === undefined ? {} : { html }),
+    }
     this.enviados.push(enviado)
     this.agregar({
       id: `enviado-${n}`,
@@ -163,6 +178,14 @@ export class GmailDePrueba implements Gmail {
       labelIds: ['SENT'],
     })
     return Promise.resolve({ id: `enviado-${n}`, threadId: `hilo-enviado-${n}` })
+  }
+
+  /** La firma de Gmail de la casilla; vacía, como la de quien no cargó una. */
+  firmaDeGmail = ''
+  /** Si se pone, `firma` falla con este error. */
+  falloAlLeerFirma: Error | null = null
+  firma(): Promise<string> {
+    return this.falloAlLeerFirma === null ? Promise.resolve(this.firmaDeGmail) : Promise.reject(this.falloAlLeerFirma)
   }
 
   /** Registra en el historial que se puso la etiqueta a un hilo. */

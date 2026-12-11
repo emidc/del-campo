@@ -1569,6 +1569,15 @@ a.enviada:hover {
   color: var(--marca-profunda);
 }
 
+/* La firma de Gmail de quien envía, en el modal: se ve como en el mail, sin poder editarla. */
+.firma-de-gmail {
+  width: 100%;
+  height: 150px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: #fff;
+}
+
 /* Drive y la casilla de información completa, en la misma fila del modal. */
 .formulario-modal .fila-drive-completa {
   grid-column: 1 / -1;

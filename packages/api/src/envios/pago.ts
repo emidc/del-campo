@@ -4,11 +4,10 @@
 
 import { MAX_INSTALLMENTS, todayInMendoza } from '@del-campo/db'
 
-import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Dependencias } from '../correo/sincronizar.ts'
 import type { Principal } from '../session/admission.ts'
 import type { Impedimento, Leido, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio } from './mail.ts'
-import { enviarMailCon, firmaDe, prepararMailCon } from './mail.ts'
+import { enviarMailCon, prepararMailCon } from './mail.ts'
 import { importeEnTexto, mailDeRecordatorioDePago, saludoDe } from './plantillas.ts'
 
 const esCuota = (numero: number): boolean => Number.isInteger(numero) && numero >= 1 && numero <= MAX_INSTALLMENTS
@@ -23,14 +22,14 @@ const impedimento =
 
 /** Lo que muestra el modal: destinatarios, el texto precargado y los recordatorios anteriores de la cuota. */
 export const prepararMailDePagoCon = (
-  conexion: Conexion,
+  deps: Dependencias,
   principal: Principal,
   polizaId: string,
   numero: number,
   hoy: string = todayInMendoza(),
 ): Promise<MailAlCliente> => {
   if (!esCuota(numero)) return Promise.resolve({ estado: 'INEXISTENTE' })
-  return prepararMailCon(conexion, principal, polizaId, { tipo: 'PAGO', cuota: numero }, (leido) => {
+  return prepararMailCon(deps, principal, polizaId, { tipo: 'PAGO', cuota: numero }, (leido, firma) => {
     const { poliza } = leido
     const cuotas = leido.cuotas?.lista ?? []
     const cuota = cuotas.find((c) => c.number === numero)
@@ -46,7 +45,7 @@ export const prepararMailDePagoCon = (
       vencimiento: cuota.dueDate,
       importe: importeEnTexto(cuota.amount, poliza.moneda),
       vencida: cuota.dueDate < hoy,
-      firma: firmaDe(leido.perfil),
+      firma,
     })
     return {
       ...texto,
