@@ -269,6 +269,8 @@ export interface ThreadMessage {
   readonly status: OutboundStatus | null
   readonly errorCode: number | null
   readonly errorTitle: string | null
+  /** Quién del equipo lo mandó desde Broker OS; `null` en los entrantes y en lo mandado desde otro lado. */
+  readonly sentBy: string | null
 }
 
 /**
@@ -277,15 +279,28 @@ export interface ThreadMessage {
  */
 export const listThread = async (sql: Conexion, participant: Participant): Promise<ThreadMessage[]> => {
   if (participant.waId === null && participant.bsuid === null) return []
+  // El intento se busca por `wamid`, que tiene índice; el nombre, una vez por integrante.
   const rows = await sql<(Omit<ThreadMessage, 'id'> & { id: string })[]>`
-    select m.id, m.wamid, m.direction, m.body,
-           m.wa_timestamp as "waTimestamp", m.received_at as "receivedAt",
-           s.status, s.error_code as "errorCode", s.error_title as "errorTitle"
-    from communication.message m
-    left join communication.outbound_status s
-      on m.direction = 'outbound' and s.wamid = m.wamid
-    where (${participant.waId}::text is not null and m.wa_id = ${participant.waId})
-       or (${participant.bsuid}::text is not null and m.bsuid = ${participant.bsuid})
-    order by m.wa_timestamp, m.id`
+    with mensajes as (
+      select m.id, m.wamid, m.direction, m.body,
+             m.wa_timestamp as "waTimestamp", m.received_at as "receivedAt",
+             s.status, s.error_code as "errorCode", s.error_title as "errorTitle",
+             a.sent_by_user_id
+      from communication.message m
+      left join communication.outbound_status s
+        on m.direction = 'outbound' and s.wamid = m.wamid
+      left join communication.outbound_attempt a
+        on m.direction = 'outbound' and a.wamid = m.wamid
+      where (${participant.waId}::text is not null and m.wa_id = ${participant.waId})
+         or (${participant.bsuid}::text is not null and m.bsuid = ${participant.bsuid})
+    ), nombres as (
+      select u.id, authz.nombre_integrante(u.id) as nombre
+      from (select distinct sent_by_user_id as id from mensajes where sent_by_user_id is not null) u
+    )
+    select mensajes.id, mensajes.wamid, mensajes.direction, mensajes.body, mensajes."waTimestamp", mensajes."receivedAt",
+           mensajes.status, mensajes."errorCode", mensajes."errorTitle", nombres.nombre as "sentBy"
+    from mensajes
+    left join nombres on nombres.id = mensajes.sent_by_user_id
+    order by mensajes."waTimestamp", mensajes.id`
   return rows.map((r) => ({ ...r, id: Number(r.id) }))
 }
