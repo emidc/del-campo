@@ -64,4 +64,29 @@ describe('refacturaciones de Zoho', () => {
       assert.equal(otra.versiones, 0)
     })
   })
+  it('con soloEndosos aplica sólo esas refacturaciones', async () => {
+    await descartable(async (tx) => {
+      const [{ id: tomador } = { id: '' }] = await tx<{ id: string }[]>`insert into party (kind) values ('ORGANIZATION') returning id`
+      const [{ id: org } = { id: '' }] = await tx<{ id: string }[]>`insert into party (kind) values ('ORGANIZATION') returning id`
+      const [{ id: aseg } = { id: '' }] = await tx<{ id: string }[]>`insert into insurer (organization_party_id, canonical_name) values (${org}, 'Sintética') returning id`
+      const polizas: string[] = []
+      for (const numero of ['S-1', 'S-2']) {
+        const [{ id: pol } = { id: '' }] = await tx<{ id: string }[]>`insert into policy (insurer_id, policy_number) values (${aseg}, ${numero}) returning id`
+        await tx`
+          insert into policy_version (policy_id, version_number, effective_from, holder_party_id, term_start_date, term_end_date, renewal_mode, status, source_event_type, source_event_id)
+          values (${pol}, 1, '2026-07-01', ${tomador}, '2026-07-01', '2026-10-01', 'MANUAL', 'EXPIRED', 'Polizas', ${`z-${numero}`})`
+        await tx`
+          insert into endorsement (policy_id, number, kind, effective_from, effective_to, source_reference)
+          values (${pol}, '1', 'Refacturacion', '2099-01-01', '2099-02-01', ${`z-e-${numero}`})`
+        polizas.push(pol)
+      }
+
+      const r = await aplicarRefacturaciones(tx, new Map(), ['z-e-S-1'])
+      assert.equal(r.versiones, 1)
+      const abiertas = await tx<{ policy_id: string; term_end_date: string }[]>`
+        select policy_id::text, term_end_date::text from policy_version
+        where policy_id = any(${polizas}::uuid[]) and effective_to is null order by term_end_date`
+      assert.deepEqual(abiertas.map((v) => v.term_end_date), ['2026-10-01', '2099-02-01'])
+    })
+  })
 })
