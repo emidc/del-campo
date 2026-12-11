@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { LoteZoho } from './nuevos-zoho.ts'
+import { elegirRepetida, unAnioAntes } from './nuevos-zoho.ts'
 import { vigentesPorRefacturacion } from './vigentes-por-refacturacion.ts'
 
 const poliza = (id: string, estado: string, fin: string, cuenta: string) => ({
@@ -38,5 +39,22 @@ describe('vigentes por refacturación', () => {
     assert.deepEqual(r.endosos.map((e) => e['ID de registro']), ['e1', 'e2'])
     assert.deepEqual(r.cuentas.map((c) => c['ID de registro']), ['c1'])
     assert.equal(r.automotores.length, 1)
+  })
+})
+
+describe('pólizas de Zoho incompletas o repetidas', () => {
+  it('sin inicio de vigencia, toma un año antes del fin', () => {
+    assert.equal(unAnioAntes('2026-10-13'), '2025-10-13')
+    assert.equal(unAnioAntes('2028-02-29'), '2027-02-28')
+  })
+
+  it('de dos con el mismo número queda la más completa, y si empatan la del riesgo preferido', () => {
+    const rc = { Riesgo: 'Responsabilidad civil', Prima: '100', Premio: '' }
+    const maquinaria = { Riesgo: 'Responsabilidad Civil Maquinaria', Prima: '100', Premio: '' }
+    const completa = { Riesgo: 'Responsabilidad civil', Prima: '100', Premio: '120' }
+    assert.equal(elegirRepetida([rc, maquinaria]), maquinaria)
+    assert.equal(elegirRepetida([completa, maquinaria]), completa)
+    assert.equal(elegirRepetida([{ Riesgo: 'Vida colectivo' }, { Riesgo: 'Vida obligatorio' }])?.Riesgo, 'Vida obligatorio')
+    assert.equal(elegirRepetida([{ Riesgo: 'Incendio' }, { Riesgo: 'Robo' }]), null)
   })
 })

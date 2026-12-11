@@ -46,6 +46,7 @@ export type MotivoRevision =
   | 'poliza_compania_desconocida'
   | 'poliza_sin_numero'
   | 'poliza_numero_repetido_en_zoho'
+  | 'poliza_repetida_descartada'
   | 'poliza_sin_tomador'
   | 'poliza_sin_vigencia'
   | 'renovacion_sin_anterior'
@@ -92,6 +93,29 @@ const valor = (fila: Fila, columna: string): string | null => {
 const digitos = (texto: string | null): string => (texto ?? '').replace(/\D/g, '')
 
 const fecha = (texto: string | null): string | null => (texto !== null && FECHA.test(texto) ? texto : null)
+
+/** La misma fecha un año antes; el 29/02 pasa al 28/02. */
+export const unAnioAntes = (iso: string): string => {
+  const [a, m, d] = iso.split('-').map(Number) as [number, number, number]
+  const dia = m === 2 && d === 29 ? 28 : d
+  return `${String(a - 1).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
+}
+
+/** Ante un empate de datos completos, el riesgo más específico o más probable (Emiliano, 2026-12-11). */
+const RIESGOS_PREFERIDOS = ['responsabilidad civil maquinaria', 'vida obligatorio']
+
+/** De varias pólizas de Zoho con la misma compañía y número, la que queda; `null` si no se puede decidir. */
+export const elegirRepetida = (grupo: readonly Fila[]): Fila | null => {
+  const completos = (f: Fila): number => Object.values(f).filter((v) => (v?.trim() ?? '') !== '').length
+  const max = Math.max(...grupo.map(completos))
+  const mejores = grupo.filter((f) => completos(f) === max)
+  if (mejores.length === 1) return mejores[0] ?? null
+  for (const riesgo of RIESGOS_PREFERIDOS) {
+    const preferidas = mejores.filter((f) => (valor(f, CAMPOS_POLIZA.riesgo) ?? '').toLowerCase() === riesgo)
+    if (preferidas.length === 1) return preferidas[0] ?? null
+  }
+  return null
+}
 
 /** Las columnas que el script lee de cada módulo. Si el export no trae alguna, se detiene. */
 export const COLUMNAS_REQUERIDAS: Readonly<Record<keyof LoteZoho, readonly string[]>> = {
@@ -299,11 +323,20 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
   /** ID de registro de Zoho → póliza de Broker OS, para endosos y automotores. */
   const polizaDeZoho = new Map(yaImportadas)
 
-  const repetidas = new Map<string, number>()
+  // Zoho tiene a veces dos pólizas con la misma compañía y número. Queda la que tiene más
+  // datos completos; si empatan, la del riesgo preferido. Si sigue el empate, van a revisar.
+  const porNumero = new Map<string, Fila[]>()
   for (const fila of lote.polizas) {
     const aseguradora = compania(fila)
-    const numero = valor(fila, CAMPOS_POLIZA.numeroDePoliza)
-    if (aseguradora !== undefined && numero !== null) repetidas.set(`${aseguradora}::${numero}`, (repetidas.get(`${aseguradora}::${numero}`) ?? 0) + 1)
+    const numero = valor(fila, CAMPOS_POLIZA.numeroDePoliza)?.slice(0, 60) ?? null
+    if (aseguradora !== undefined && numero !== null) porNumero.set(`${aseguradora}::${numero}`, [...(porNumero.get(`${aseguradora}::${numero}`) ?? []), fila])
+  }
+  const descartadas = new Set<Fila>()
+  const empatadas = new Set<Fila>()
+  for (const grupo of porNumero.values()) {
+    if (grupo.length < 2) continue
+    const elegida = elegirRepetida(grupo)
+    for (const f of grupo) if (f !== elegida) (elegida === null ? empatadas : descartadas).add(f)
   }
 
   let polizasYaEstaban = 0
@@ -332,8 +365,12 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       aRevision('Polizas', zohoId, 'poliza_sin_numero')
       continue
     }
-    if ((repetidas.get(`${insurerId}::${numero}`) ?? 0) > 1) {
+    if (empatadas.has(fila)) {
       aRevision('Polizas', zohoId, 'poliza_numero_repetido_en_zoho')
+      continue
+    }
+    if (descartadas.has(fila)) {
+      aRevision('Polizas', zohoId, 'poliza_repetida_descartada')
       continue
     }
     const [cargada] = await sql<{ id: string }[]>`
@@ -350,8 +387,9 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       aRevision('Polizas', zohoId, 'poliza_sin_tomador')
       continue
     }
-    const inicio = fecha(valor(fila, CAMPOS_POLIZA.vigenciaInicio))
     const fin = fecha(valor(fila, CAMPOS_POLIZA.vigenciaFin))
+    // Sin inicio en Zoho, se toma un año antes del fin (Emiliano, 2026-12-11).
+    const inicio = fecha(valor(fila, CAMPOS_POLIZA.vigenciaInicio)) ?? (fin === null ? null : unAnioAntes(fin))
     if (inicio === null || fin === null || fin < inicio) {
       aRevision('Polizas', zohoId, 'poliza_sin_vigencia')
       continue
