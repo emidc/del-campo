@@ -1,15 +1,16 @@
 'use client'
 
-// El modal para enviar la póliza nueva por mail. Al abrirse pide el texto precargado y los
-// mails del cliente; la persona lo revisa, puede cambiarlo, y lo envía desde su Gmail. Si el
-// envío falla, el modal sigue abierto con el aviso y nada queda registrado.
+// El modal para enviarle un mail al cliente: la póliza nueva, desde Renovaciones, o el
+// recordatorio de una cuota, desde Pagos. Al abrirse pide el texto precargado y los mails del
+// cliente; la persona lo revisa, puede cambiarlo, y lo envía desde su Gmail. Si el envío
+// falla, el modal sigue abierto con el aviso y nada queda registrado.
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
-import { instante } from '@/lib/formato'
+import { fecha, instante } from '@/lib/formato'
 
 import { Campo } from '../poliza/FormularioDePoliza'
 import type { MailPreparado, ResultadoDeEnvioPorMail } from './acciones'
@@ -26,17 +27,21 @@ const IMPEDIMENTOS: Readonly<Record<Exclude<MailPreparado['estado'], 'LISTO'>, s
   RECONECTAR: 'Para enviar desde Broker OS, reconectá tu Gmail en Comunicación y aceptá el permiso nuevo.',
   INEXISTENTE: 'No se encontró la póliza.',
   INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
+  PAGADA: 'La cuota ya está marcada como pagada.',
   ERROR: 'No se pudo preparar el mail. Probá de nuevo.',
 }
 
 export function EnvioPorMail({
   poliza,
-  numero,
+  cuota = null,
+  titulo,
   abierto,
   onCerrar,
 }: {
   readonly poliza: string
-  readonly numero: string
+  /** La cuota del recordatorio de pago; sin ella, la póliza renovada. */
+  readonly cuota?: number | null
+  readonly titulo: string
   readonly abierto: boolean
   readonly onCerrar: () => void
 }) {
@@ -54,7 +59,7 @@ export function EnvioPorMail({
     dialogo.current?.showModal()
     let vigente = true
     setMail(null)
-    prepararEnvioPorMail(poliza).then(
+    prepararEnvioPorMail(poliza, cuota).then(
       (preparado) => {
         if (vigente) setMail(preparado)
       },
@@ -65,7 +70,7 @@ export function EnvioPorMail({
     return () => {
       vigente = false
     }
-  }, [abierto, poliza])
+  }, [abierto, poliza, cuota])
 
   useEffect(() => {
     if (estado !== ultimo.current && estado?.ok === true) {
@@ -75,7 +80,6 @@ export function EnvioPorMail({
     ultimo.current = estado
   }, [estado, onCerrar, router])
 
-  const titulo = `Enviar la póliza ${numero} por mail`
   return (
     <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
       {abierto ? (
@@ -99,6 +103,7 @@ export function EnvioPorMail({
           ) : (
             <>
               <input type="hidden" name="poliza" value={mail.poliza.id} />
+              <input type="hidden" name="cuota" value={mail.cuota === null ? '' : String(mail.cuota.numero)} />
               {mail.envios.length > 0 ? (
                 <p className="meta">
                   Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
@@ -135,12 +140,28 @@ export function EnvioPorMail({
                   <Link href={`/parte/${mail.cliente.id}`}>ficha del cliente</Link>.
                 </p>
               ) : null}
+              {mail.cuota?.estimada === true ? (
+                <p className="estado estado--aviso">
+                  Las cuotas de esta póliza no están cargadas: el importe es el premio dividido en cuotas. Revisalo en el texto o{' '}
+                  <Link href={`/poliza/${mail.poliza.id}#cuotas`}>cargá las cuotas en la póliza</Link>.
+                </p>
+              ) : null}
+              {mail.cuota !== null && mail.cuota.atrasadas.length > 0 ? (
+                <p className="meta">
+                  También debe {mail.cuota.atrasadas.map((c) => `la cuota ${String(c.numero)}, vencida el ${fecha(c.vencimiento)}`).join('; ')}.
+                </p>
+              ) : null}
               <p className="meta">
-                El enlace lleva a la póliza en Drive:{' '}
-                <a href={mail.poliza.enlace} target="_blank" rel="noreferrer">
-                  abrir la póliza ↗
-                </a>
-                . El mail queda guardado en la ficha de {mail.cliente.nombre}.
+                {mail.poliza.enlace !== null && mail.cuota === null ? (
+                  <>
+                    El enlace lleva a la póliza en Drive:{' '}
+                    <a href={mail.poliza.enlace} target="_blank" rel="noreferrer">
+                      abrir la póliza ↗
+                    </a>
+                    .{' '}
+                  </>
+                ) : null}
+                El mail queda guardado en la ficha de {mail.cliente.nombre}.
               </p>
             </>
           )}

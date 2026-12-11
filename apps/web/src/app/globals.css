@@ -1557,10 +1557,11 @@ button.enlace-nueva:hover {
   gap: 4px;
 }
 
-/* Enviada al cliente: el ícono del canal, en el lugar del tic. */
+/* Enviada al cliente: el ícono del canal, en el lugar del tic; en Pagos, con la fecha del aviso. */
 .enviada {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   color: #1f7a4d;
 }
 

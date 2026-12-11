@@ -1,4 +1,4 @@
-// La póliza renovada por mail contra Postgres real, con datos sintéticos y un Gmail de
+// La póliza renovada y el recordatorio de pago por mail contra Postgres real, con datos sintéticos y un Gmail de
 // mentira. Cada caso corre en una transacción revertida. Requiere DATABASE_URL.
 
 import assert from 'node:assert/strict'
@@ -13,7 +13,9 @@ import { ErrorDeGoogle, PermisoRevocado } from '../correo/gmail.ts'
 import type { Dependencias } from '../correo/sincronizar.ts'
 import { GmailDePrueba } from '../correo/testing.ts'
 import type { Principal } from '../session/admission.ts'
-import { enviarMailDeRenovacionCon, enviosDePolizasCon, prepararMailDeRenovacionCon } from './renovacion.ts'
+import { enviosDePolizasCon } from './mail.ts'
+import { enviarMailDePagoCon, prepararMailDePagoCon } from './pago.ts'
+import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from './renovacion.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -247,6 +249,81 @@ describe('La póliza renovada por mail', () => {
       assert.deepEqual(await envios(tx), [])
       const [casilla] = await tx<{ status: string }[]>`select status from communication.mailbox where email_address = ${VGV}`
       assert.equal(casilla?.status, 'RECONNECT')
+    })
+  })
+})
+
+/** La póliza renovada en tres cuotas: la 1 pagada, la 2 vencida y la 3 por vencer. */
+const cuotas = async (tx: postgres.TransactionSql, poliza: string): Promise<void> => {
+  const [vgv] = await tx<{ id: string }[]>`select id from app_user where email = ${VGV}`
+  await tx`
+    insert into policy_installment (policy_id, number, due_date, amount, paid_at, paid_by_user_id, updated_by_user_id)
+    values (${poliza}, 1, '2026-11-10', 60022, now(), ${vgv?.id ?? null}, ${vgv?.id ?? null}),
+           (${poliza}, 2, '2026-12-10', 60022, null, null, ${vgv?.id ?? null}),
+           (${poliza}, 3, '2027-01-10', 60022, null, null, ${vgv?.id ?? null})`
+}
+
+const HOY = '2026-12-11'
+
+describe('El recordatorio de pago por mail', () => {
+  it('precarga el texto de la cuota y avisa de las otras vencidas', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await cuotas(tx, m.renovada)
+      const mail = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 3, HOY)
+      assert.equal(mail.estado, 'LISTO')
+      assert.equal(mail.asunto, 'Recordatorio de pago: cuota 3 de tu póliza n.º SIN-2027')
+      assert.match(mail.cuerpo, /^Hola, Bodega Sintética SA:\n/)
+      assert.match(mail.cuerpo, /la próxima cuota de tu seguro de Integral de comercio \(póliza SIN-2027 - Aseguradora Sintética\):/)
+      assert.match(mail.cuerpo, /• Cuota: 3 de 3\n• Vencimiento: 10\/01\/2027\n• Importe: \$ 60\.022,00\n/)
+      assert.deepEqual(mail.cuota, {
+        numero: 3,
+        total: 3,
+        vencimiento: '2027-01-10',
+        estimada: false,
+        atrasadas: [{ numero: 2, vencimiento: '2026-12-10' }],
+      })
+      assert.deepEqual(mail.destinatarios, ['admin@bodega.test'])
+
+      const vencida = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 2, HOY)
+      assert.match(vencida.estado === 'LISTO' ? vencida.cuerpo : '', /la cuota pendiente de tu seguro/)
+      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 1, HOY), { estado: 'PAGADA' })
+      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 7, HOY), { estado: 'INEXISTENTE' })
+      assert.deepEqual(await prepararMailDePagoCon(tx, principal(VGV), m.renovada, 0, HOY), { estado: 'INEXISTENTE' })
+
+      const propuesta = await prepararMailDePagoCon(tx, principal(VGV), m.sinCompletar, 1, HOY)
+      assert.equal(propuesta.estado === 'LISTO' ? propuesta.cuota?.estimada : null, true, 'sin cuotas guardadas, el importe es estimado')
+    })
+  })
+
+  it('envía el recordatorio, lo registra por cuota y no lo mezcla con la renovación', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await cuotas(tx, m.renovada)
+      const gmail = new GmailDePrueba(VGV)
+      const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Recordatorio de pago', cuerpo: 'Hola.', cuota: 3 }
+      const resultado = await enviarMailDePagoCon(dependencias(tx, gmail), principal(VGV), pedido)
+      assert.equal(resultado.estado, 'ENVIADO')
+
+      const filas = await tx<{ reason: string; installment_number: number | null; email_thread_id: string | null }[]>`
+        select reason, installment_number, email_thread_id from communication.policy_delivery`
+      assert.deepEqual([...filas], [{ reason: 'PAGO', installment_number: 3, email_thread_id: resultado.hiloId }])
+      const [visto] = (await enviosDePolizasCon(tx, principal(MJC), [m.renovada])).get(m.renovada) ?? []
+      assert.equal(visto?.motivo, 'PAGO')
+      assert.equal(visto.cuota, 3)
+
+      const envios = async (cuota: number) => {
+        const mail = await prepararMailDePagoCon(tx, principal(VGV), m.renovada, cuota, HOY)
+        return mail.estado === 'LISTO' ? mail.envios.length : -1
+      }
+      assert.equal(await envios(3), 1)
+      assert.equal(await envios(2), 0, 'cada cuota con sus recordatorios')
+      const renovacion = await prepararMailDeRenovacionCon(tx, principal(VGV), m.renovada)
+      assert.equal(renovacion.estado === 'LISTO' ? renovacion.envios.length : -1, 0)
+
+      assert.deepEqual(await enviarMailDePagoCon(dependencias(tx, gmail), principal(VGV), { ...pedido, cuota: 1 }), { estado: 'PAGADA' })
+      assert.deepEqual(await enviarMailDePagoCon(dependencias(tx, gmail), principal(VGV), { ...pedido, cuota: 9 }), { estado: 'INEXISTENTE' })
+      assert.equal(gmail.enviados.length, 1)
     })
   })
 })

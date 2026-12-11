@@ -28,7 +28,7 @@ export const AccionEnlace = ({ href, nombre, children }: { readonly href: string
   </Link>
 )
 
-const AccionBoton = ({ nombre, onClick, children }: { readonly nombre: string; readonly onClick: () => void; readonly children: ReactNode }) => (
+export const AccionBoton = ({ nombre, onClick, children }: { readonly nombre: string; readonly onClick: () => void; readonly children: ReactNode }) => (
   <button type="button" className="accion-icono" aria-label={nombre} data-nombre={nombre} onClick={onClick}>
     {children}
   </button>
@@ -252,7 +252,12 @@ export function Seguimiento({
 
       {/* Se monta al abrirlo: cada apertura empieza sin el aviso de un envío anterior. */}
       {item.successorPolicyId !== null && completa && modal === 'mail' ? (
-        <EnvioPorMail poliza={item.successorPolicyId} numero={item.successorPolicyNumber ?? ''} abierto onCerrar={cerrar} />
+        <EnvioPorMail
+          poliza={item.successorPolicyId}
+          titulo={`Enviar la póliza ${item.successorPolicyNumber ?? ''} por mail`}
+          abierto
+          onCerrar={cerrar}
+        />
       ) : null}
 
       <Modal

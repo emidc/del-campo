@@ -75,3 +75,54 @@ export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunt
     ].join('\n'),
   }
 }
+
+const IMPORTE = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Un importe guardado («60022») como se escribe al cliente: `$ 60.022,00`, o `US$` en dólares. `null` sin importe. */
+export const importeEnTexto = (valor: string | null, moneda: string | null): string | null => {
+  const n = valor === null || valor.trim() === '' ? Number.NaN : Number(valor)
+  if (!Number.isFinite(n)) return null
+  const signo = moneda === 'USD' ? 'US$' : moneda === null || moneda === '' || moneda === 'ARS' ? '$' : moneda
+  return `${signo} ${IMPORTE.format(n)}`
+}
+
+export interface DatosDeRecordatorioDePago {
+  readonly saludo: string
+  readonly riesgo: string | null
+  readonly compania: string
+  readonly numero: string
+  readonly cuota: number
+  readonly total: number
+  readonly vencimiento: string
+  /** Ya escrito, con su moneda; `null` si la cuota no tiene importe. */
+  readonly importe: string | null
+  /** La cuota ya venció: no es «la próxima». */
+  readonly vencida: boolean
+  /** Nombre y apellido de quien envía; vacío si no cargó su nombre. */
+  readonly firma: string
+}
+
+/** El recordatorio de una cuota, con el texto que usa el equipo por WhatsApp. */
+export const mailDeRecordatorioDePago = (d: DatosDeRecordatorioDePago): { readonly asunto: string; readonly cuerpo: string } => {
+  const riesgo = (d.riesgo ?? '').trim()
+  return {
+    asunto: `Recordatorio de pago: cuota ${String(d.cuota)} de tu póliza n.º ${d.numero}`,
+    cuerpo: [
+      d.saludo === '' ? 'Hola:' : `Hola, ${d.saludo}:`,
+      '',
+      `Te escribo para dejarte el detalle de la ${d.vencida ? 'cuota pendiente' : 'próxima cuota'} de tu seguro${riesgo === '' ? '' : ` de ${riesgo}`} (póliza ${d.numero} - ${d.compania}):`,
+      '',
+      `• Cuota: ${String(d.cuota)} de ${String(d.total)}`,
+      `• Vencimiento: ${fechaCorta(d.vencimiento)}`,
+      ...(d.importe === null ? [] : [`• Importe: ${d.importe}`]),
+      '',
+      'Una vez realizado el pago, por favor respondé este correo con el comprobante para que podamos aplicarlo a tu póliza.',
+      '',
+      'Quedo a disposición por cualquier consulta.',
+      '',
+      'Saludos,',
+      ...(d.firma === '' ? [] : [d.firma]),
+      'Del Campo Broker',
+    ].join('\n'),
+  }
+}
