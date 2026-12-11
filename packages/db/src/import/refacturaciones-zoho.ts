@@ -62,7 +62,15 @@ interface Version {
 
 const CONSERVAN_ESTADO = new Set<string>([POLICY_STATUS.renovada, POLICY_STATUS.anulada])
 
-export const aplicarRefacturaciones = async (sql: Ejecutor, importes: ImportesDeEndoso): Promise<ResumenRefacturaciones> => {
+/**
+ * @param soloEndosos si se pasa, sólo aplica las refacturaciones con esos «ID de registro»
+ *   de Zoho (por ejemplo, las de las pólizas que se acaban de cargar).
+ */
+export const aplicarRefacturaciones = async (
+  sql: Ejecutor,
+  importes: ImportesDeEndoso,
+  soloEndosos?: readonly string[],
+): Promise<ResumenRefacturaciones> => {
   const hoy = todayInMendoza()
   const endosos = await sql<Endoso[]>`
     select e.id::text as id, e.policy_id::text as policy_id, e.source_reference,
@@ -71,6 +79,7 @@ export const aplicarRefacturaciones = async (sql: Ejecutor, importes: ImportesDe
     where e.source_reference not like 'broker-os:%'
       and lower(btrim(e.kind)) like 'refacturaci%'
       and not exists (select 1 from policy_version pv where pv.endorsement_id = e.id)
+      and (${soloEndosos === undefined}::boolean or e.source_reference = any(${soloEndosos ?? []}::text[]))
     order by e.policy_id, e.effective_from, e.source_reference`
 
   const porPoliza = new Map<string, Endoso[]>()

@@ -25,7 +25,8 @@ const RIESGOS = mapa({
 })
 
 const COMPANIAS = mapa({
-  Galicia: [],
+  // RUS (Río Uruguay) quedó en Zoho por Royal, que hoy es Galicia (Emiliano, 2026-12-11).
+  Galicia: ['RUS'],
 })
 
 const canonico =

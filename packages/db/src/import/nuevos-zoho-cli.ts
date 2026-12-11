@@ -2,7 +2,13 @@
 //
 //   NUEVOS_DATABASE_URL=<base de destino> \
 //   [NUEVOS_VINCULOS_URL=<base con party_source_link, si el destino no lo tiene>] \
-//   node packages/db/src/import/nuevos-zoho-cli.ts <carpeta del export> [--aplicar]
+//   node packages/db/src/import/nuevos-zoho-cli.ts <carpeta del export> [<otra carpeta>...] \
+//   [--vigentes-por-refacturacion] [--aplicar]
+//
+// Con `--vigentes-por-refacturacion` sólo carga las pólizas no anuladas que siguen
+// vigentes gracias a sus refacturaciones (ver vigentes-por-refacturacion.ts), y después
+// les aplica esas refacturaciones como en refacturaciones-zoho.ts. Para eso conviene
+// pasar el export completo y los parciales posteriores: Pólizas y Endosos de todos.
 //
 // La carpeta tiene los ZIP o los CSV que exporta Zoho: Cuentas_*, Contactos_*, Polizas_*,
 // Endosos_* y Automotores_*, uno o varios por módulo (por ejemplo, dos rangos de fechas).
@@ -23,19 +29,23 @@ import postgres from 'postgres'
 import { leerCsv } from './csv.ts'
 import { COLUMNAS_REQUERIDAS, cargarNuevos } from './nuevos-zoho.ts'
 import type { Fila, LoteZoho } from './nuevos-zoho.ts'
+import { todayInMendoza } from '../policy-edit.ts'
+import { aplicarRefacturaciones, importesDeEndosos } from './refacturaciones-zoho.ts'
+import type { ResumenRefacturaciones } from './refacturaciones-zoho.ts'
+import { vigentesPorRefacturacion } from './vigentes-por-refacturacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
   process.exit(1)
 }
 
-const [carpetaArg] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+const carpetas = process.argv.slice(2).filter((a) => !a.startsWith('--')).map((c) => resolve(c))
 const aplicar = process.argv.includes('--aplicar')
+const soloRefacturadas = process.argv.includes('--vigentes-por-refacturacion')
 const url = process.env.NUEVOS_DATABASE_URL
-if (carpetaArg === undefined || url === undefined || url === '') {
-  morir('uso: NUEVOS_DATABASE_URL=... node packages/db/src/import/nuevos-zoho-cli.ts <carpeta del export> [--aplicar]')
+if (carpetas.length === 0 || url === undefined || url === '') {
+  morir('uso: NUEVOS_DATABASE_URL=... node packages/db/src/import/nuevos-zoho-cli.ts <carpeta del export> [<otra carpeta>...] [--vigentes-por-refacturacion] [--aplicar]')
 }
-const carpeta = resolve(carpetaArg ?? '')
 
 const MODULOS: Readonly<Record<keyof LoteZoho, string>> = {
   cuentas: 'Cuentas_',
@@ -70,7 +80,7 @@ const leerModulo = async (modulo: keyof LoteZoho, prefijo: string): Promise<{ fi
   const porId = new Map<string, Fila>()
   const sinId: Fila[] = []
   let repetidas = 0
-  const encontrados = archivos(carpeta, prefijo)
+  const encontrados = carpetas.flatMap((carpeta) => archivos(carpeta, prefijo))
   for (const archivo of encontrados) {
     for (const csv of csvsDe(archivo, prefijo)) {
       let primera = true
@@ -101,15 +111,16 @@ const leidos = Object.fromEntries(
   await Promise.all(Object.entries(MODULOS).map(async ([m, p]) => [m, await leerModulo(m as keyof LoteZoho, p)] as const)),
 ) as Record<keyof LoteZoho, Awaited<ReturnType<typeof leerModulo>>>
 const faltan = Object.entries(leidos).filter(([, r]) => r.archivos === 0).map(([m]) => m)
-if (faltan.length === Object.keys(MODULOS).length) morir(`${carpeta} no tiene ningún export de Zoho`)
+if (faltan.length === Object.keys(MODULOS).length) morir(`${carpetas.join(', ')} no tiene ningún export de Zoho`)
 
-const lote: LoteZoho = {
+const completo: LoteZoho = {
   cuentas: leidos.cuentas.filas,
   contactos: leidos.contactos.filas,
   polizas: leidos.polizas.filas,
   endosos: leidos.endosos.filas,
   automotores: leidos.automotores.filas,
 }
+const lote = soloRefacturadas ? vigentesPorRefacturacion(completo, todayInMendoza()) : completo
 
 const conectarA = (u: string): postgres.Sql => {
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(u) || !u.includes('@')
@@ -135,9 +146,14 @@ try {
         )
 
   let resumen: Awaited<ReturnType<typeof cargarNuevos>> | undefined
+  let refacturaciones: ResumenRefacturaciones | undefined
   try {
     await sql.begin(async (tx) => {
       resumen = await cargarNuevos(tx, lote, vinculosExternos)
+      if (soloRefacturadas) {
+        const ids = lote.endosos.map((f) => f['ID de registro']?.trim() ?? '').filter((id) => id !== '')
+        refacturaciones = await aplicarRefacturaciones(tx, importesDeEndosos(lote.endosos), ids)
+      }
       if (!aplicar) throw new Revertir()
     })
   } catch (error) {
@@ -159,6 +175,7 @@ try {
       `archivos leídos: ${Object.entries(leidos).map(([m, x]) => `${m} ${n(x.archivos)}`).join(', ')}`,
       `registros repetidos entre archivos (queda el más reciente): ${n(Object.values(leidos).reduce((t, x) => t + x.repetidas, 0))}`,
       `vínculos con Zoho leídos de otra base: ${n(vinculosExternos.size)}`,
+      ...(soloRefacturadas ? [`sólo vigentes por refacturación: ${n(lote.polizas.length)} de ${n(completo.polizas.length)} pólizas`] : []),
       '',
       `clientes ya cargados: ${n(r.clientes.yaEstaban)}`,
       `clientes reconocidos por CUIT o DNI: ${n(r.clientes.reconocidosPorIdentificador)} (prospectos que pasan a cliente: ${n(r.clientes.prospectosConvertidos)})`,
@@ -173,6 +190,11 @@ try {
       `endosos leídos: ${n(r.endosos.leidos)}, nuevos: ${n(r.endosos.nuevos)}, ya estaban: ${n(r.endosos.yaEstaban)}, de pólizas que no están en Broker OS: ${n(r.endosos.sinPoliza)}`,
       `teléfonos y mails: ${n(r.contactos.altas)} altas, ${n(r.contactos.aFormato)} a formato +54, ${n(r.contactos.bajasPorRepetidos)} bajas por repetidos, ${n(r.contactos.aRevisar)} a revisar`,
       `carpetas de Drive: ${n(r.carpetas.nuevas)} nuevas, ${n(r.carpetas.yaTenian)} ya tenían`,
+      ...(refacturaciones === undefined
+        ? []
+        : [
+            `refacturaciones aplicadas: ${n(refacturaciones.versiones)} en ${n(refacturaciones.polizas)} pólizas (pasan a Vigente: ${n(refacturaciones.pasanAVigente)}, no se aplican: ${n(refacturaciones.omitidas)})`,
+          ]),
       `automotores: ${n(r.automotores.nuevos)} nuevos, ${n(r.automotores.vinculos)} vínculos con póliza, ${n(r.automotores.yaCargados)} ya cargados, ${n(r.automotores.aRevisar)} a revisar`,
       '',
       `a revisar: ${n(r.revisar.length)}`,
