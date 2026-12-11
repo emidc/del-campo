@@ -61,6 +61,8 @@ export const CAMPOS_CUENTA = {
   nombreDeCuenta: 'Nombre de Cuenta',
   cuit: 'CUIT',
   telefono: 'Teléfono',
+  // Mail de quien atiende los seguros en la empresa. Puede faltar en exports viejos.
+  emailEncargado: 'Email encargado',
   // T-0022 / D-0064: enlace de Drive informado por Zoho para la carpeta del cliente.
   driveUrl: 'Drive URL',
 } as const

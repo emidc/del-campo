@@ -485,6 +485,7 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
     { entidad: 'Contactos', canal: 'PHONE', columna: CAMPOS_CONTACTO.otroTelefono },
     { entidad: 'Contactos', canal: 'PHONE', columna: CAMPOS_CONTACTO.movil },
     { entidad: 'Cuentas', canal: 'PHONE', columna: CAMPOS_CUENTA.telefono },
+    { entidad: 'Cuentas', canal: 'EMAIL', columna: CAMPOS_CUENTA.emailEncargado },
   ]
   const valores: ValorZoho[] = []
   for (const [entidad, filas] of [['Contactos', lote.contactos], ['Cuentas', lote.cuentas]] as const) {

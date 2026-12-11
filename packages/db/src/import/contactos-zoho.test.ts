@@ -89,14 +89,40 @@ describe('planificar', () => {
     assert.deepEqual(plan.revisar, [])
   })
 
-  it('no carga un número que tienen dos personas y lo manda a revisión', () => {
+  it('no carga un teléfono que tienen dos personas y lo manda a revisión', () => {
     const plan = planificar(
-      [valor('Contactos', 'c1', 'Correo electrónico', 'casa@sintetico.test'), valor('Contactos', 'c2', 'Correo electrónico', 'Casa@sintetico.test')],
+      [valor('Contactos', 'c1', 'Teléfono', '261 4250101'), valor('Contactos', 'c2', 'Móvil', '261 4250101')],
       clientes,
       [],
     )
     assert.deepEqual(plan.altas, [])
     assert.deepEqual(plan.revisar.map((r) => [r.zohoId, r.motivo]), [['c1', 'compartido'], ['c2', 'compartido']])
+  })
+
+  it('carga un mail compartido en cada persona que lo tiene, salvo los de Del Campo', () => {
+    const plan = planificar(
+      [
+        valor('Contactos', 'c1', 'Correo electrónico', 'casa@sintetico.test'),
+        valor('Contactos', 'c2', 'Correo electrónico', 'Casa@sintetico.test'),
+        valor('Contactos', 'c1', 'Correo electrónico secundario', 'info@delcamposeguros.com'),
+        valor('Contactos', 'c2', 'Correo electrónico secundario', 'info@delcamposeguros.com'),
+      ],
+      clientes,
+      [existente('x1', 'p2', 'casa@sintetico.test', 'zoho:Contactos:c2')],
+    )
+    assert.deepEqual(plan.altas.map((a) => [a.partyId, a.value]), [['p1', 'casa@sintetico.test']])
+    assert.equal(plan.sinCambios, 1)
+    assert.deepEqual(plan.bajas, [])
+    assert.deepEqual(plan.revisar.map((r) => [r.zohoId, r.motivo]), [['c1', 'compartido'], ['c2', 'compartido']])
+  })
+
+  it('carga el mail del encargado de la empresa', () => {
+    const plan = planificar(
+      [{ entidad: 'Cuentas', zohoId: 'a1', canal: 'EMAIL', columna: 'Email encargado', valor: 'Seguros@Empresa.test ' }],
+      clientes,
+      [],
+    )
+    assert.deepEqual(plan.altas.map((a) => [a.partyId, a.channel, a.value, a.source]), [['e1', 'EMAIL', 'seguros@empresa.test', 'zoho:Cuentas:a1']])
   })
 
   it('no repite en la ficha un número que está en dos columnas, y lo guarda como celular', () => {
