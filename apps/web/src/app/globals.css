@@ -1154,6 +1154,62 @@ a.chip:hover {
   font-size: 0.86rem;
 }
 
+/* La pestaña Comunicación de la ficha: días, y en cada día bloques de WhatsApp o de correo. */
+.dia-de-comunicacion {
+  margin-top: 18px;
+}
+
+.dia-de-comunicacion h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  color: var(--tinta-suave);
+}
+
+.bloque-de-comunicacion {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--borde);
+}
+
+.bloque-de-comunicacion__canal {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--marca-profunda);
+}
+
+.lista-correos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.linea-correo p {
+  margin: 0 0 2px;
+}
+
+.linea-correo__asunto {
+  font-weight: 600;
+}
+
+.linea-correo__extracto {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chip--envio {
+  display: inline-block;
+  margin-bottom: 4px;
+  color: #1f7a4d;
+  border-color: #1f7a4d;
+}
+
 /* T-0073 — Correos guardados: una conversación de arriba abajo, con lo citado plegado. */
 .correos {
   list-style: none;

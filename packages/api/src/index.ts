@@ -277,6 +277,8 @@ export type {
   ResultadoDeVinculo,
   ThreadItem,
 } from './comunicacion/seccion.ts'
+export { CORREOS_MAXIMOS as CORREOS_EN_LA_FICHA, DIAS_DE_COMUNICACION, comunicacionDeCliente } from './comunicacion/ficha.ts'
+export type { ComunicacionDeCliente, ConversacionDeCliente, CorreoEnLaFicha, EntradaDeComunicacion } from './comunicacion/ficha.ts'
 
 // T-0068: teléfonos y mails del cliente.
 export {

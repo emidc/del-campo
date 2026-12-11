@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-import type { ThreadItem } from '@del-campo/api'
 import {
   MAX_REPLY_LENGTH,
   MENSAJE_DE_RESPUESTA,
@@ -19,25 +18,13 @@ import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Refresco } from '@/app/comunicacion/Refresco'
 import { responder, vincular } from '@/app/comunicacion/acciones'
 import { avisosDeEntregas, contacto } from '@/app/comunicacion/etiquetas'
+import { Mensaje, claveDeMensaje as clave } from '@/app/comunicacion/Mensaje'
 import { instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { NuevoProspecto } from './NuevoProspecto'
 
 export const dynamic = 'force-dynamic'
-
-const ESTADO: Readonly<Record<string, string>> = { sent: 'Enviado', delivered: 'Entregado', read: 'Leído', failed: 'No se entregó' }
-
-const TIPO: Readonly<Record<string, string>> = {
-  image: 'una imagen',
-  audio: 'un audio',
-  video: 'un video',
-  document: 'un documento',
-  sticker: 'un sticker',
-  location: 'una ubicación',
-  contacts: 'un contacto',
-  reaction: 'una reacción',
-}
 
 /** Cuántos clientes se ofrecen para vincular; con más, hay que afinar la búsqueda. */
 const TOPE_DE_CANDIDATOS = 8
@@ -49,41 +36,6 @@ const VINCULO: Readonly<Record<string, string>> = {
   'sin-telefono': 'Este contacto no tiene teléfono visible: no se puede vincular.',
 }
 
-const clave = (item: ThreadItem, n: number): string => (item.kind === 'unsupported' ? `u-${String(n)}` : `${item.kind}-${String(item.id)}`)
-
-function Mensaje({ item }: { readonly item: ThreadItem }) {
-  if (item.kind === 'unsupported') {
-    return (
-      <div className="msg msg--nota">
-        Mandó {TIPO[item.type] ?? `un mensaje de tipo «${item.type}»`}. Broker OS por ahora sólo muestra texto.
-        <span className="msg__meta">{instante(item.at)}</span>
-      </div>
-    )
-  }
-  if (item.kind === 'attempt') {
-    return (
-      <div className="msg msg--sale msg--duda">
-        <strong>{item.state === 'sending' ? 'Enviando…' : 'Sin confirmar: puede haber salido.'}</strong>
-        <div>{item.body ?? '(texto borrado a los 30 días)'}</div>
-        <span className="msg__meta">
-          {instante(item.at)}
-          {item.reason === null ? null : ` · ${item.reason}`}
-        </span>
-      </div>
-    )
-  }
-  const saliente = item.direction === 'outbound'
-  return (
-    <div className={saliente ? 'msg msg--sale' : 'msg msg--entra'}>
-      {item.body}
-      <span className="msg__meta">
-        {instante(item.at)}
-        {saliente ? ` · ${item.status === null ? 'Enviado' : (ESTADO[item.status] ?? item.status)}` : null}
-        {item.status === 'failed' ? ` · ${[item.errorCode === null ? null : String(item.errorCode), item.errorTitle].filter((x) => x !== null).join(' ')}` : null}
-      </span>
-    </div>
-  )
-}
 
 export default async function ConversacionPage({
   params,

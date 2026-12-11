@@ -7,9 +7,10 @@ import {
   DESCRIPTION_MAX,
   RATINGS,
   TIPOS_DE_GESTION,
+  DIAS_DE_COMUNICACION,
   bloqueosDeContacto,
+  comunicacionDeCliente,
   contactosDeCliente,
-  conversacionesDeCliente,
   describirBloqueos,
   enVigencia,
   estadoDeProspecto,
@@ -20,7 +21,6 @@ import {
   party,
   responsableDeMensajes,
   tareas,
-  temasDeCliente,
   todayInMendoza,
   automotoresDeCliente,
 } from '@del-campo/api'
@@ -32,7 +32,6 @@ import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fechaDeHoy } from '@/lib/criterios'
-import { contacto } from '@/app/comunicacion/etiquetas'
 import { fecha, instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -53,6 +52,7 @@ import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 
+import { CANALES, Comunicacion, desdeDeLaVentana, type Canal } from './Comunicacion'
 import { SeccionRiesgos } from './SeccionRiesgos'
 import type { FiltrosDeRiesgos } from './riesgos'
 import { esBanda, esSubseccion } from './riesgos'
@@ -60,11 +60,16 @@ import { AsociarContacto, AsociarEmpresa, ConvertirEnCliente, FilaDeContacto, Nu
 
 export const dynamic = 'force-dynamic'
 
-const SECCIONES = ['resumen', 'polizas', 'riesgos', 'gestiones', 'tareas', 'correos', 'comunicacion', 'notas'] as const
+const SECCIONES = ['resumen', 'polizas', 'riesgos', 'gestiones', 'tareas', 'comunicacion', 'notas'] as const
 type Seccion = (typeof SECCIONES)[number]
 
 const esSeccion = (valor: string | undefined): valor is Seccion =>
   valor !== undefined && (SECCIONES as readonly string[]).includes(valor)
+
+const esCanal = (valor: string | undefined): valor is Canal => valor !== undefined && (CANALES as readonly string[]).includes(valor)
+
+/** Hasta cuántos días atrás se puede pedir con «Ver anteriores». */
+const DIAS_MAXIMOS = 3650
 
 /** La ficha de un cliente, persona o empresa, con sus secciones en pestañas como en el prototipo. */
 export default async function PartePage({
@@ -94,13 +99,20 @@ export default async function PartePage({
     buscar: (unico('q') ?? '').slice(0, 120),
   }
   const asOf = fechaDeHoy()
-  const [lote, vista, susGestiones, susTareas, susConversaciones, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susTemas] = await consultar(
+  // La pestaña Correos pasó a ser parte de Comunicación: sus enlaces viejos llevan ahí, filtrados.
+  const pideComunicacion = pedida === 'comunicacion' || pedida === 'correos'
+  const canalPedido = unico('canal')
+  const canal: Canal = pedida === 'correos' ? 'correo' : esCanal(canalPedido) ? canalPedido : 'todo'
+  const diasPedidos = Number(unico('dias') ?? DIAS_DE_COMUNICACION)
+  const dias = Number.isInteger(diasPedidos) && diasPedidos > 0 ? Math.min(diasPedidos, DIAS_MAXIMOS) : DIAS_DE_COMUNICACION
+  const [lote, vista, susGestiones, susTareas, comunicacion, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
       gestiones(principal, { onlyMine: false, includeClosed: true, partyId: id }),
       tareas(principal, { onlyMine: false, includeDone: true, partyId: id }),
-      conversacionesDeCliente(principal, id),
+      // WhatsApp y los correos sólo se leen para la pestaña Comunicación.
+      pideComunicacion ? comunicacionDeCliente(principal, id, desdeDeLaVentana(dias)) : Promise.resolve(null),
       contactosDeCliente(principal, id),
       bloqueosDeContacto(principal, id),
       estadoDeProspecto(principal, id),
@@ -108,7 +120,6 @@ export default async function PartePage({
       responsableDeMensajes(principal, id),
       notasDeCliente(principal, id),
       automotoresDeCliente(principal, id),
-      temasDeCliente(principal, id),
     ]),
   )
   if (vista === null) notFound()
@@ -118,7 +129,7 @@ export default async function PartePage({
   const esEmpresa = vista.kind === 'ORGANIZATION'
   const esProspecto = prospecto?.active === true
   const origen = prospecto?.origin ?? null
-  const seccion: Seccion = esSeccion(pedida) && (pedida !== 'riesgos' || esEmpresa) ? pedida : 'resumen'
+  const seccion: Seccion = pideComunicacion ? 'comunicacion' : esSeccion(pedida) && (pedida !== 'riesgos' || esEmpresa) ? pedida : 'resumen'
   const gestionesAbiertas = susGestiones.filter((g) => g.status !== 'CERRADA').length
   const tareasPendientes = susTareas.filter((t) => t.status !== 'HECHA').length
   const verArchivadas = unico('archivadas') === '1'
@@ -146,8 +157,7 @@ export default async function PartePage({
     ...(esEmpresa ? ([['riesgos', 'Riesgos']] as const) : []),
     ['gestiones', `Gestiones (${String(gestionesAbiertas)})`],
     ['tareas', `Tareas (${String(tareasPendientes)})`],
-    ['correos', `Correos (${String(susTemas.length)})`],
-    ['comunicacion', `WhatsApp (${String(susConversaciones.length)})`],
+    ['comunicacion', 'Comunicación'],
     ['notas', `Notas (${String(notasActivas.length)})`],
   ]
 
@@ -567,91 +577,16 @@ export default async function PartePage({
         </section>
       ) : null}
 
-      {seccion === 'correos' ? (
-        <section className="tarjeta">
-          <h2>Correos</h2>
-          {parametros.quitado === '1' ? (
-            <p className="estado" role="status">
-              El hilo se quitó de Broker OS.
-            </p>
-          ) : null}
-          {susTemas.length === 0 ? (
-            <p className="meta">
-              No hay correos guardados de este cliente. Para guardar uno, marcalo en Gmail con la etiqueta «Broker OS»: se copia la
-              próxima vez que alguien del equipo abre Broker OS.
-            </p>
-          ) : (
-            <div className="desborde">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Tema</th>
-                    <th>Correos</th>
-                    <th>Último</th>
-                    <th>Marcado por</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {susTemas.map((t) => (
-                    <tr key={`${t.tipo}-${t.id}`}>
-                      <td>
-                        <Link href={t.tipo === 'GESTION' ? `/gestiones/${t.id}#correos` : `/correos/${t.id}`}>{t.titulo}</Link>
-                        {t.tipo === 'GESTION' ? <span className="meta"> · gestión, {t.hilos === 1 ? '1 hilo' : `${String(t.hilos)} hilos`}</span> : null}
-                      </td>
-                      <td>{t.correos}</td>
-                      <td>{instante(t.ultimo)}</td>
-                      <td>
-                        {t.marcadoPor
-                          .map((u) => {
-                            const integrante = integrantes.find((i) => i.userId === u)
-                            return integrante === undefined ? 'alguien del equipo' : (etiquetasEquipo.get(integrante) ?? integrante.name)
-                          })
-                          .join(', ')}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {seccion === 'comunicacion' ? (
-        <section className="tarjeta">
-          <h2>WhatsApp</h2>
-          {susConversaciones.length === 0 ? (
-            <p className="meta">
-              No hay conversaciones de WhatsApp con los teléfonos cargados de este cliente. Las de un teléfono que no está cargado quedan en
-              Comunicación, como «Sin identificar».
-            </p>
-          ) : (
-            <div className="desborde">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Contacto</th>
-                    <th>Último mensaje</th>
-                    <th>Respuesta</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {susConversaciones.map((c) => (
-                    <tr key={c.id}>
-                      <td className="nombre">
-                        <Link href={`/comunicacion/${String(c.id)}`}>{contacto(c)}</Link>
-                      </td>
-                      <td>{instante(c.lastMessageAt)}</td>
-                      <td>
-                        {c.window.open && c.window.closesAt !== null ? `Hasta ${instante(c.window.closesAt)}` : <span className="meta">Ventana cerrada</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+      {seccion === 'comunicacion' && comunicacion !== null ? (
+        <Comunicacion
+          parte={vista.partyId}
+          comunicacion={comunicacion}
+          canal={canal}
+          dias={dias}
+          diasMaximos={DIAS_MAXIMOS}
+          mail={susContactos.find((c) => c.channel === 'EMAIL')?.value ?? null}
+          quitado={parametros.quitado === '1'}
+        />
       ) : null}
 
       {seccion === 'notas' ? (
