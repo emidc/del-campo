@@ -37,6 +37,7 @@ const COLUMNAS: readonly { entidad: Entidad; canal: Canal; columna: string }[] =
   { entidad: 'Contactos', canal: 'PHONE', columna: CAMPOS_CONTACTO.otroTelefono },
   { entidad: 'Contactos', canal: 'PHONE', columna: CAMPOS_CONTACTO.movil },
   { entidad: 'Cuentas', canal: 'PHONE', columna: CAMPOS_CUENTA.telefono },
+  { entidad: 'Cuentas', canal: 'EMAIL', columna: CAMPOS_CUENTA.emailEncargado },
 ]
 
 const valores: ValorZoho[] = []
@@ -45,7 +46,8 @@ for (const [entidad, ruta] of [['Contactos', rutaContactos], ['Cuentas', rutaCue
   for await (const fila of leerCsv(ruta)) {
     const zohoId = fila['ID de registro'] ?? ''
     for (const c of columnas) {
-      if (!(c.columna in fila)) throw new Error(`${ruta} no tiene la columna «${c.columna}»`)
+      // «Email encargado» puede no venir en exports viejos: sin ella, no hay mails de empresa.
+      if (!(c.columna in fila) && c.columna !== CAMPOS_CUENTA.emailEncargado) throw new Error(`${ruta} no tiene la columna «${c.columna}»`)
       const valor = fila[c.columna]?.trim() ?? ''
       if (valor !== '') valores.push({ entidad, zohoId, canal: c.canal, columna: c.columna, valor })
     }

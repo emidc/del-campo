@@ -6,8 +6,10 @@
 // Reglas (Emiliano, 2026-11-19):
 // - Un número sin característica no se completa: va a revisión.
 // - Si el mismo teléfono o mail está en una persona y en una empresa, queda en la persona.
-// - Si está en más de una persona (o en más de una empresa sin persona), no se carga de
-//   nuevo y va a revisión: lo que ya estaba cargado queda como estaba.
+// - Si un teléfono está en más de una persona (o en más de una empresa sin persona), no se
+//   carga de nuevo y va a revisión: lo que ya estaba cargado queda como estaba.
+// - Un mail compartido sí se carga en cada persona que lo tiene, salvo los
+//   @delcamposeguros.com (Emiliano, 2026-12-11).
 //
 // `planificar` es puro: decide qué cambiar sin tocar la base. `aplicar` ejecuta el plan
 // en una transacción.
@@ -106,6 +108,9 @@ const claveExistente = (e: Existente): string | null => {
   return d.length >= 10 ? d.slice(-10) : null
 }
 
+/** Los mails del propio broker, que en Zoho se usaban cuando el cliente no tenía uno. */
+export const esMailDelCampo = (mail: string): boolean => mail.endsWith('@delcamposeguros.com')
+
 const canalDe = (e: Existente): Canal => (e.channel === 'EMAIL' ? 'EMAIL' : 'PHONE')
 const esDeZoho = (e: Existente): boolean => e.source?.startsWith('zoho:') === true
 
@@ -177,15 +182,33 @@ export const planificar = (
     const duenos = personas.length > 0 ? personas : candidatos
     const partiesDuenas = new Set(duenos.map((c) => c.partyId))
     // Si el número figura como celular en alguna columna, se guarda como celular.
-    if (partiesDuenas.size > 1) {
+    // Un mail compartido (una familia, un estudio contable) queda en cada dueño, salvo los
+    // de Del Campo, que el equipo usaba de comodín. Un teléfono compartido va a revisión.
+    const compartible = canal === 'EMAIL' && !esMailDelCampo(kk)
+    if (partiesDuenas.size > 1 && !compartible) {
       for (const c of candidatos) aRevision(c.v, 'compartido')
       continue
     }
-    const [partyId] = partiesDuenas
-    const elegido = duenos.find((c) => c.movil) ?? duenos[0]
-    if (partyId === undefined || elegido === undefined) continue
+    for (const partyId of partiesDuenas) {
+      const propios = duenos.filter((c) => c.partyId === partyId)
+      const elegido = propios.find((c) => c.movil) ?? propios[0]
+      if (elegido === undefined) continue
+      consolidar(partyId, elegido)
+    }
 
-    // 3. Lo que ya tiene el dueño: se corrige el formato o se agrega.
+    // 4. Las empresas que repetían el número de su persona lo pierden.
+    for (const c of candidatos) {
+      if (partiesDuenas.has(c.partyId)) continue
+      for (const e of vigentes.get(`${c.partyId}|${canal}|${kk}`) ?? []) if (esDeZoho(e) && !bajas.includes(e.id)) bajas.push(e.id)
+    }
+  }
+
+  return { actualizar, altas, bajas, sinCambios, revisar }
+
+  // 3. Lo que ya tiene el dueño: se corrige el formato o se agrega.
+  function consolidar(partyId: string, elegido: Candidato): void {
+    const canal = elegido.v.canal
+    const kk = clave(canal, elegido.normalized)
     const suyos = vigentes.get(`${partyId}|${canal}|${kk}`) ?? []
     if (suyos.length === 0) {
       altas.push({ partyId, channel: canal, value: elegido.value, normalized: elegido.normalized, source: `zoho:${elegido.v.entidad}:${elegido.v.zohoId}` })
@@ -199,15 +222,7 @@ export const planificar = (
         actualizar.push({ id: queda.id, value: elegido.value, normalized: elegido.normalized })
       } else sinCambios += 1
     }
-
-    // 4. Las empresas que repetían el número de su persona lo pierden.
-    for (const c of candidatos) {
-      if (c.partyId === partyId) continue
-      for (const e of vigentes.get(`${c.partyId}|${canal}|${kk}`) ?? []) if (esDeZoho(e) && !bajas.includes(e.id)) bajas.push(e.id)
-    }
   }
-
-  return { actualizar, altas, bajas, sinCambios, revisar }
 }
 
 export const aplicar = async (sql: Ejecutor, plan: Plan): Promise<void> => {
