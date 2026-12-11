@@ -377,8 +377,9 @@ diarios; con Pro, el cron podría correr cada pocos minutos.
   portal) y Google exige una verificación de seguridad para leer correo con una app
   External. En la consola de Workspace (Seguridad > Controles de API), marcar el cliente
   como «De confianza».
-- **Migraciones `0042_correo.sql`, `0043_correo_temas.sql` y
-  `0044_correo_permiso_para_etiquetar.sql`** antes del despliegue que las usa: la 0042 con
-  la conexión de Gmail, la 0043 con la ficha por temas y la 0044 con el permiso para
-  etiquetar.
+- **Migraciones `0042_correo.sql`, `0043_correo_temas.sql`,
+  `0044_correo_permiso_para_etiquetar.sql` y `0045_envios_a_clientes.sql`** antes del
+  despliegue que las usa: la 0042 con la conexión de Gmail, la 0043 con la ficha por temas,
+  la 0044 con el permiso para etiquetar y enviar, y la 0045 con el registro de lo que se le
+  envía al cliente desde Renovaciones.
 

@@ -1,0 +1,77 @@
+// Los textos que Broker OS precarga para escribirle al cliente (propuesta «Comunicación con
+// clientes», 10/12/2026). Funciones puras: la persona revisa y puede cambiar el texto antes
+// de enviarlo. El aviso de renovación no lleva el premio (Emiliano).
+
+/** Las formas societarias, que en una razón social quedan en mayúsculas. */
+const SIGLAS = new Set(['SA', 'S.A.', 'SAS', 'S.A.S.', 'SRL', 'S.R.L.', 'SH', 'S.H.', 'SAU', 'S.A.U.', 'SC', 'S.C.', 'SCA', 'SE', 'UTE', 'SGR'])
+/** Las palabras que en un nombre van en minúscula, salvo al principio. */
+const CONECTORES = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en'])
+
+const capitalizar = (palabra: string): string =>
+  palabra.length === 0 ? palabra : palabra.charAt(0).toLocaleUpperCase('es') + palabra.slice(1).toLocaleLowerCase('es')
+
+/**
+ * Cómo empieza el saludo. Una persona, por su nombre de pila; una empresa, por su nombre,
+ * sin mayúsculas sostenidas («GRUPO COMUNICARTE SRL» → «Grupo Comunicarte SRL»).
+ */
+export const saludoDe = (nombreDePila: string | null, nombre: string | null): string => {
+  const pila = (nombreDePila ?? '').trim().split(/\s+/)[0] ?? ''
+  if (pila !== '') return capitalizar(pila)
+  const entero = (nombre ?? '').trim().replace(/\s+/g, ' ')
+  if (entero === '') return ''
+  if (entero !== entero.toLocaleUpperCase('es')) return entero
+  return entero
+    .split(' ')
+    .map((p, i) => {
+      if (i === 0) return capitalizar(p)
+      if (SIGLAS.has(p)) return p
+      const minuscula = p.toLocaleLowerCase('es')
+      return CONECTORES.has(minuscula) ? minuscula : capitalizar(p)
+    })
+    .join(' ')
+}
+
+/** `2026-12-01` → `01/12/2026`. */
+export const fechaCorta = (iso: string): string => {
+  const [anio = '', mes = '', dia = ''] = iso.slice(0, 10).split('-')
+  return `${dia}/${mes}/${anio}`
+}
+
+export interface DatosDePolizaRenovada {
+  readonly saludo: string
+  readonly riesgo: string | null
+  readonly compania: string
+  readonly numero: string
+  readonly inicio: string
+  readonly fin: string
+  readonly formaDePago: string | null
+  readonly enlace: string
+  /** Nombre y apellido de quien envía; vacío si no cargó su nombre. */
+  readonly firma: string
+}
+
+export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunto: string; readonly cuerpo: string } => {
+  const riesgo = (d.riesgo ?? '').trim()
+  const pago = (d.formaDePago ?? '').trim()
+  return {
+    asunto: `Tu póliza renovada: ${d.compania} n.º ${d.numero}`,
+    cuerpo: [
+      d.saludo === '' ? 'Hola:' : `Hola, ${d.saludo}:`,
+      '',
+      `¿Cómo estás? Te cuento que ya renovamos tu póliza${riesgo === '' ? '' : ` de ${riesgo.toLocaleLowerCase('es')}`} con ${d.compania}. Estos son los datos de la póliza nueva:`,
+      '',
+      `• Póliza n.º: ${d.numero}`,
+      `• Vigencia: del ${fechaCorta(d.inicio)} al ${fechaCorta(d.fin)}`,
+      ...(pago === '' ? [] : [`• Forma de pago: ${pago}`]),
+      '',
+      'Podés ver y descargar la póliza desde este enlace:',
+      d.enlace,
+      '',
+      'Te recomendamos tenerla a mano. Cualquier duda o cambio que necesites, respondé este correo.',
+      '',
+      'Saludos,',
+      ...(d.firma === '' ? [] : [d.firma]),
+      'Del Campo Broker',
+    ].join('\n'),
+  }
+}

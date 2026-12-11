@@ -1493,6 +1493,25 @@ button.enlace-nueva:hover {
   text-decoration: none;
 }
 
+/* La póliza nueva ocupa su propia línea; los botones para enviarla quedan debajo. */
+.acciones-seguimiento .nueva {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Enviada al cliente: el ícono del canal, en el lugar del tic. */
+.enviada {
+  display: inline-flex;
+  align-items: center;
+  color: #1f7a4d;
+}
+
+a.enviada:hover {
+  color: var(--marca-profunda);
+}
+
 /* Drive y la casilla de información completa, en la misma fila del modal. */
 .formulario-modal .fila-drive-completa {
   grid-column: 1 / -1;

@@ -4,19 +4,22 @@
 // pasar el cursor o al enfocarlos, y los modales de Renovar póliza, Editar póliza y
 // Registrar refacturación (sus piezas están en `poliza/FormularioDePoliza`). Una póliza ya
 // renovada muestra el número de la nueva: abre el mismo formulario de Renovar para
-// completarla, y lleva un tic cuando el equipo la marcó con la información completa.
+// completarla, y lleva un tic cuando el equipo la marcó con la información completa. Con la
+// información completa, debajo aparece el botón para enviarla al cliente por mail; una vez
+// enviada, el tic pasa a ser el ícono del mail, que lleva al mail enviado.
 
-import type { InsurerOption, RenewalItem } from '@del-campo/api'
+import type { Envio, InsurerOption, RenewalItem } from '@del-campo/api'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
-import { IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea } from '@/app/_componentes/Iconos'
-import { importeEditable } from '@/lib/formato'
+import { IconoCorreo, IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea } from '@/app/_componentes/Iconos'
+import { importeEditable, instante } from '@/lib/formato'
 
 import { editarPoliza, registrarRefacturacion, renovar } from '../poliza/acciones'
 import type { Valores } from '../poliza/FormularioDePoliza'
 import { Campo, CampoDrive, CamposDelAlta, ModalDeFormulario as Modal } from '../poliza/FormularioDePoliza'
+import { EnvioPorMail } from './EnvioPorMail'
 
 /** Un enlace con forma de botón chico, ícono y nombre emergente. */
 export const AccionEnlace = ({ href, nombre, children }: { readonly href: string; readonly nombre: string; readonly children: ReactNode }) => (
@@ -96,12 +99,27 @@ const sumarAnio = (fecha: string): string => {
   return d.toISOString().slice(0, 10)
 }
 
+/** El último envío de la póliza nueva, en lugar del tic: lleva al mail enviado. */
+const Enviada = ({ envio }: { readonly envio: Envio }) => {
+  const nombre = `Enviada por mail a ${envio.para} · ${envio.por} · ${instante(envio.en)}`
+  return envio.hiloId === null ? (
+    <span className="enviada" role="img" aria-label={nombre} title={nombre}>
+      <IconoCorreo />
+    </span>
+  ) : (
+    <Link href={`/correos/${envio.hiloId}`} className="enviada" aria-label={nombre} title={nombre}>
+      <IconoCorreo />
+    </Link>
+  )
+}
+
 export function Seguimiento({
   item,
   companias,
   gestionHref,
   tareaHref,
   gestion,
+  envios,
 }: {
   readonly item: RenewalItem
   readonly companias: readonly InsurerOption[]
@@ -109,8 +127,10 @@ export function Seguimiento({
   readonly tareaHref: string
   /** El enlace a la gestión abierta, si la hay. */
   readonly gestion: ReactNode
+  /** Lo que ya se le envió al cliente de la póliza nueva, del más nuevo al más viejo. */
+  readonly envios: readonly Envio[]
 }) {
-  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | null>(null)
+  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | 'mail' | null>(null)
   const cerrar = () => { setModal(null); }
   const actuales: Valores = {
     inicio: item.termStartDate,
@@ -126,23 +146,33 @@ export function Seguimiento({
   }
   const sucesora = item.successor
   const hoy = new Date().toISOString().slice(0, 10)
+  const porMail = envios.find((e) => e.canal === 'EMAIL' && e.motivo === 'RENOVACION')
+  const completa = sucesora?.complete === true
 
   return (
     <div className="acciones-seguimiento">
       {item.successorPolicyId !== null ? (
-        <button
-          type="button"
-          className="enlace-nueva"
-          onClick={() => { setModal('editar'); }}
-          aria-label={`Editar la póliza nueva ${item.successorPolicyNumber ?? ''}${sucesora?.complete === true ? ', información completa' : ''}`}
-        >
-          Nueva: {item.successorPolicyNumber}
-          {sucesora?.complete === true ? (
-            <span className="tic-completa" aria-hidden="true" title="Información completa">
-              ✓
-            </span>
-          ) : null}
-        </button>
+        <div className="nueva">
+          <button
+            type="button"
+            className="enlace-nueva"
+            onClick={() => { setModal('editar'); }}
+            aria-label={`Editar la póliza nueva ${item.successorPolicyNumber ?? ''}${completa ? ', información completa' : ''}`}
+          >
+            Nueva: {item.successorPolicyNumber}
+            {completa && porMail === undefined ? (
+              <span className="tic-completa" aria-hidden="true" title="Información completa">
+                ✓
+              </span>
+            ) : null}
+          </button>
+          {completa && porMail !== undefined ? <Enviada envio={porMail} /> : null}
+        </div>
+      ) : null}
+      {item.successorPolicyId !== null && completa ? (
+        <AccionBoton nombre={porMail === undefined ? 'Enviar la póliza por mail' : 'Enviar de nuevo por mail'} onClick={() => { setModal('mail'); }}>
+          <IconoCorreo />
+        </AccionBoton>
       ) : null}
       {gestion}
       {item.caseId === null && item.successorPolicyId === null ? (
@@ -218,6 +248,11 @@ export function Seguimiento({
             </>
           )}
         </Modal>
+      ) : null}
+
+      {/* Se monta al abrirlo: cada apertura empieza sin el aviso de un envío anterior. */}
+      {item.successorPolicyId !== null && completa && modal === 'mail' ? (
+        <EnvioPorMail poliza={item.successorPolicyId} numero={item.successorPolicyNumber ?? ''} abierto onCerrar={cerrar} />
       ) : null}
 
       <Modal
