@@ -2,6 +2,7 @@
 // tarea; cada una corre con el usuario dueño del token, por el mismo camino que la app.
 
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
+import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import { party, policy, search } from '../vs01/queries.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
@@ -122,7 +123,9 @@ const leerCliente: Herramienta<ContextoMcp> = {
 const leerPoliza: Herramienta<ContextoMcp> = {
   name: 'leer_poliza',
   description:
-    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos y referencias a documentos.',
+    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos y referencias a documentos. ' +
+    'currentVersion.status es el estado guardado; currentVersion.effectiveStatus es el que muestra la app hoy: una ' +
+    'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
@@ -133,7 +136,12 @@ const leerPoliza: Herramienta<ContextoMcp> = {
   ejecutar: async ({ principal }, argumentos) => {
     const vista = await policy(principal, id(argumentos, 'poliza_id'), hoy())
     if (vista === null) throw new ErrorDeHerramienta('No existe una póliza con ese id.')
-    return vista.detail
+    const actual = vista.detail.currentVersion
+    if (actual === null) return vista.detail
+    return {
+      ...vista.detail,
+      currentVersion: { ...actual, effectiveStatus: effectiveStatus(actual.status, actual.termEndDate, todayInMendoza()) },
+    }
   },
 }
 
