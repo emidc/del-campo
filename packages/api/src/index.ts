@@ -260,6 +260,7 @@ export {
   conversaciones,
   conversacionesDeCliente,
   crearProspectoDeConversacion,
+  enviarSeguimiento,
   esResultadoDeRespuesta,
   responderConversacion,
   vincularConversacion,
@@ -275,6 +276,7 @@ export type {
   ResultadoDeProspecto,
   ResultadoDeRespuesta,
   ResultadoDeVinculo,
+  Seguimiento,
   ThreadItem,
 } from './comunicacion/seccion.ts'
 export { CORREOS_MAXIMOS as CORREOS_EN_LA_FICHA, DIAS_DE_COMUNICACION, comunicacionDeCliente } from './comunicacion/ficha.ts'
