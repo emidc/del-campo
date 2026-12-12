@@ -79,11 +79,11 @@ const ida = async (tx: postgres.TransactionSql, quien: Principal) => {
 }
 
 describe('conectar Gmail (T-0073)', () => {
-  it('pide a Google leer y etiquetar, con la cuenta de quien está en sesión', async () => {
+  it('pide a Google leer y etiquetar, y Drive para adjuntar y compartir pólizas, con la cuenta de quien está en sesión', async () => {
     await descartable(async (tx) => {
       await sembrar(tx, 'vgv@delcamposeguros.com')
       const { url } = await ida(tx, principal('vgv@delcamposeguros.com'))
-      assert.equal(url.searchParams.get('scope'), TODOS)
+      assert.equal(url.searchParams.get('scope'), `${TODOS} https://www.googleapis.com/auth/drive`)
       assert.equal(url.searchParams.get('login_hint'), 'vgv@delcamposeguros.com')
       assert.equal(url.searchParams.get('redirect_uri'), 'https://broker.example.test/api/correo/google/callback')
       assert.equal(url.searchParams.get('access_type'), 'offline')
@@ -113,7 +113,7 @@ describe('conectar Gmail (T-0073)', () => {
       )
 
       const vista = await miCasillaCon(tx, quien, true)
-      assert.deepEqual(vista, { configurado: true, estado: 'ACTIVE', email: 'vgv@delcamposeguros.com', ultimaSincronizacion: null, puedeEtiquetar: true })
+      assert.deepEqual(vista, { configurado: true, estado: 'ACTIVE', email: 'vgv@delcamposeguros.com', ultimaSincronizacion: null, puedeEtiquetar: true, usaDrive: false })
 
       // Volver a conectar reutiliza la etiqueta que ya existe.
       const otra = await ida(tx, quien)

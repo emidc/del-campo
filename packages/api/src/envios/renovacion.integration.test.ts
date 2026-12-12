@@ -10,12 +10,11 @@ import postgres from 'postgres'
 import type { SendOutcome, TemplateMessage } from '../comunicacion/integration/cloud-api.ts'
 import type { EnvioConfigurado } from '../comunicacion/seccion.ts'
 import { cifrar } from '../correo/cifrado.ts'
-import { PERMISO_DE_GMAIL } from '../correo/config.ts'
+import { PERMISO_DE_DRIVE, PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { ErrorDeGoogle, PermisoRevocado } from '../correo/gmail.ts'
-import type { Dependencias } from '../correo/sincronizar.ts'
-import { GmailDePrueba } from '../correo/testing.ts'
+import { DriveDePrueba, GmailDePrueba } from '../correo/testing.ts'
 import type { Principal } from '../session/admission.ts'
-import { enviosDePolizasCon } from './mail.ts'
+import { enviosDePolizasCon, type DependenciasDeEnvio } from './mail.ts'
 import { enviarMailDePagoCon, prepararMailDePagoCon } from './pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from './renovacion.ts'
 import {
@@ -133,11 +132,12 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   return { bodega, ana, renovada, sinCompletar, deAna }
 }
 
-const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): Dependencias => ({
+const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba, drive?: DriveDePrueba): DependenciasDeEnvio => ({
   sql: tx,
   clave: CLAVE,
   tokenDeAcceso: () => Promise.resolve('at'),
   gmail: () => gmail,
+  ...(drive === undefined ? {} : { drive: () => drive }),
 })
 
 const envios = async (tx: postgres.TransactionSql) => [
@@ -264,6 +264,103 @@ describe('La póliza renovada por mail', () => {
       assert.deepEqual(await envios(tx), [])
       const [casilla] = await tx<{ status: string }[]>`select status from communication.mailbox where email_address = ${VGV}`
       assert.equal(casilla?.status, 'RECONNECT')
+    })
+  })
+})
+
+/** El Drive de Victoria: ve la póliza renovada (un PDF que puede compartir) y la de Ana es un documento de Google. */
+const driveDeVictoria = (): DriveDePrueba => {
+  const drive = new DriveDePrueba()
+  drive.archivos.set('sintetico', { nombre: 'Póliza SIN-2027.pdf', tipo: 'application/pdf', tamano: 9, puedeCompartir: true, contenido: '%PDF-1.7' })
+  drive.archivos.set('ana', { nombre: 'Póliza de Ana', tipo: 'application/vnd.google-apps.document', tamano: null, puedeCompartir: false, contenido: '' })
+  return drive
+}
+
+const conPermisoDeDrive = async (tx: postgres.TransactionSql): Promise<void> => {
+  await tx`update communication.mailbox set scopes = ${[PERMISO_DE_GMAIL, PERMISO_DE_DRIVE]}::text[] where email_address = ${VGV}`
+}
+
+describe('La póliza renovada adjunta o compartida en Drive (D-0092)', () => {
+  it('ofrece adjuntarla y compartirla sólo con el permiso de Drive y si es un archivo que la cuenta ve', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const drive = driveDeVictoria()
+      const sinPermiso = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), m.renovada)
+      assert.deepEqual(sinPermiso.estado === 'LISTO' ? [sinPermiso.adjunto, sinPermiso.compartir] : null, [
+        { disponible: false, motivo: 'RECONECTAR' },
+        { disponible: false, motivo: 'RECONECTAR' },
+      ])
+
+      await conPermisoDeDrive(tx)
+      const mail = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), m.renovada)
+      assert.equal(mail.estado, 'LISTO')
+      assert.deepEqual(mail.compartir, { disponible: true })
+      assert.equal(mail.adjunto?.disponible, true)
+      assert.equal(mail.adjunto.nombre, 'Póliza SIN-2027.pdf')
+      assert.equal(mail.adjunto.tamano, 9)
+      assert.ok(mail.cuerpo.includes(mail.adjunto.parrafoDelEnlace), 'el modal encuentra el párrafo del enlace para cambiarlo')
+      assert.equal(mail.adjunto.parrafoDelAdjunto, 'Te enviamos la póliza adjunta a este correo.')
+
+      const documento = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), m.deAna)
+      assert.deepEqual(documento.estado === 'LISTO' ? [documento.adjunto, documento.compartir] : null, [
+        { disponible: false, motivo: 'NO_ES_ARCHIVO' },
+        { disponible: false, motivo: 'NO_PUEDE_COMPARTIR' },
+      ])
+
+      drive.archivos.delete('sintetico')
+      const sinAcceso = await prepararMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), m.renovada)
+      assert.deepEqual(sinAcceso.estado === 'LISTO' ? sinAcceso.adjunto : null, { disponible: false, motivo: 'SIN_ACCESO' })
+
+      const pago = await prepararMailDePagoCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), m.renovada, 1, '2026-12-11')
+      assert.deepEqual(pago.estado === 'LISTO' ? [pago.adjunto, pago.compartir] : null, [null, null], 'el recordatorio de pago no la ofrece')
+    })
+  })
+
+  it('adjunta la póliza bajada de Drive y la comparte con el destinatario', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await conPermisoDeDrive(tx)
+      const gmail = new GmailDePrueba(VGV)
+      const drive = driveDeVictoria()
+      const resultado = await enviarMailDeRenovacionCon(dependencias(tx, gmail, drive), principal(VGV), {
+        polizaId: m.renovada,
+        para: 'admin@bodega.test',
+        asunto: 'Tu póliza renovada',
+        cuerpo: 'Te enviamos la póliza adjunta a este correo.',
+        adjuntar: true,
+        compartir: true,
+      })
+      assert.equal(resultado.estado, 'ENVIADO')
+      assert.deepEqual(gmail.enviados[0]?.adjuntos, [{ nombre: 'Póliza SIN-2027.pdf', tipo: 'application/pdf', contenido: '%PDF-1.7' }])
+      assert.equal(gmail.enviados[0].cuerpo, 'Te enviamos la póliza adjunta a este correo.')
+      assert.deepEqual(drive.compartidos, [{ id: 'sintetico', email: 'admin@bodega.test' }])
+      assert.equal((await envios(tx)).length, 1)
+    })
+  })
+
+  it('si no puede bajarla o compartirla, el mail no sale', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      const drive = driveDeVictoria()
+      const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Cuerpo' }
+      const enviar = (cambios: { adjuntar?: boolean; compartir?: boolean; polizaId?: string }) =>
+        enviarMailDeRenovacionCon(dependencias(tx, gmail, drive), principal(VGV), { ...pedido, ...cambios })
+
+      assert.deepEqual(await enviar({ adjuntar: true }), { estado: 'ADJUNTO' }, 'sin el permiso de Drive')
+      assert.deepEqual(await enviar({ compartir: true }), { estado: 'COMPARTIR' }, 'sin el permiso de Drive')
+      await conPermisoDeDrive(tx)
+      await tx`update policy set drive_url = 'https://drive.google.com/file/d/ana/view' where id = ${m.renovada}`
+      assert.deepEqual(await enviar({ adjuntar: true }), { estado: 'ADJUNTO' }, 'un documento de Google no se adjunta')
+      await tx`update policy set drive_url = 'https://drive.google.com/file/d/sintetico/view' where id = ${m.renovada}`
+      drive.falloAlCompartir = new ErrorDeGoogle('compartir en Drive', 400)
+      assert.deepEqual(await enviar({ adjuntar: true, compartir: true }), { estado: 'COMPARTIR' }, 'el mail no es cuenta de Google')
+      assert.deepEqual(gmail.enviados, [])
+      assert.deepEqual(await envios(tx), [])
+
+      drive.falloAlCompartir = null
+      assert.equal((await enviar({})).estado, 'ENVIADO', 'sin las opciones va con el enlace, como siempre')
+      assert.deepEqual(drive.compartidos, [])
     })
   })
 })

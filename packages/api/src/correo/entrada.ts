@@ -4,7 +4,7 @@
 
 import { sql as baseDeLaApp } from '../db.ts'
 import { jobDenial } from '../comunicacion/entrada.ts'
-import { enviosDePolizasCon, type Envio, type MailAlCliente, type PedidoDeEnvio, type ResultadoDeEnvio } from '../envios/mail.ts'
+import { enviosDePolizasCon, type DependenciasDeEnvio, type Envio, type MailAlCliente, type PedidoDeEnvio, type ResultadoDeEnvio } from '../envios/mail.ts'
 import { enviarMailDePagoCon, prepararMailDePagoCon } from '../envios/pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from '../envios/renovacion.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
@@ -22,9 +22,10 @@ import {
   type MiCasilla,
 } from './conexion.ts'
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
+import { driveCon } from './drive.ts'
 import { sacarEtiquetasCon } from './etiqueta.ts'
 import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
-import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas, type Dependencias } from './sincronizar.ts'
+import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
 import { quitarHiloCon, type ResultadoDeHilo } from './temas.ts'
 
 /** Ruta de la cookie del ida y vuelta: sólo la ven las dos rutas de la conexión. */
@@ -97,11 +98,12 @@ export const volverDeGoogle = async (request: Request, env: Env = process.env, c
   return redirigir(`${config.google.baseUrl}/comunicacion?correo=${destino}`, cookie('', 0, session.secureCookies))
 }
 
-const dependencias = (config: CorreoConfig, sql: Conexion): Dependencias => ({
+const dependencias = (config: CorreoConfig, sql: Conexion): DependenciasDeEnvio => ({
   sql,
   clave: config.tokenKey,
   tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
   gmail: (token) => gmailCon(token),
+  drive: (token) => driveCon(token),
 })
 
 const copiar = async (config: CorreoConfig, sql: Conexion, presupuesto: number) => {

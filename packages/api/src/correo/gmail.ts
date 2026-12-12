@@ -3,7 +3,7 @@
 // inyectable, para probarlo sin red. Ningún log con contenido de correos ni tokens.
 
 import type { GoogleConfig } from './config.ts'
-import { GMAIL_SCOPES, redirectUri } from './config.ts'
+import { PERMISOS_PEDIDOS, redirectUri } from './config.ts'
 
 export type Fetch = typeof fetch
 
@@ -11,6 +11,10 @@ const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth'
 const TOKEN = 'https://oauth2.googleapis.com/token'
 const REVOKE = 'https://oauth2.googleapis.com/revoke'
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me'
+/** Para mandar un mail grande, con adjuntos: Gmail acepta hasta 35 MB por esta vía. */
+const SUBIDA = 'https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media'
+/** Hasta este tamaño el mail va en el cuerpo JSON; más grande, por la subida. */
+const MAIL_EN_JSON = 1024 * 1024
 
 /** Google ya no acepta el permiso: revocado, contraseña cambiada o cuenta suspendida. */
 export class PermisoRevocado extends Error {
@@ -53,7 +57,7 @@ export const urlDeAutorizacion = (google: GoogleConfig, pedido: PedidoDeAutoriza
     client_id: google.clientId,
     redirect_uri: redirectUri(google),
     response_type: 'code',
-    scope: GMAIL_SCOPES.join(' '),
+    scope: PERMISOS_PEDIDOS.join(' '),
     // `offline` y `consent`: Google entrega un permiso renovable cada vez que se conecta.
     access_type: 'offline',
     prompt: 'consent',
@@ -258,7 +262,17 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
         body: JSON.stringify({ addLabelIds: poner, removeLabelIds: sacar }),
       })
     },
-    enviar: (raw) => llamar('enviar', '/messages/send', { method: 'POST', body: JSON.stringify({ raw }) }),
+    enviar: async (raw) => {
+      if (raw.length <= MAIL_EN_JSON) return llamar('enviar', '/messages/send', { method: 'POST', body: JSON.stringify({ raw }) })
+      const respuesta = await fetcher(SUBIDA, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'message/rfc822' },
+        body: Buffer.from(raw, 'base64url'),
+      })
+      if (respuesta.status === 401) throw new PermisoRevocado()
+      if (!respuesta.ok) throw new ErrorDeGoogle('enviar', respuesta.status)
+      return (await respuesta.json()) as { readonly id: string; readonly threadId: string }
+    },
     firma: async (direccion) =>
       (await llamar<{ signature?: string }>('firma', `/settings/sendAs/${encodeURIComponent(direccion)}`)).signature ?? '',
   }

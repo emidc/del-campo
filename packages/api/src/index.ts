@@ -457,7 +457,7 @@ export type { AdjuntoDeCorreo, CorreoDeTema, HiloDeCorreo, HiloPorVincular, Resu
 export { CORREO_REDIRECT_PATH, ETIQUETA as ETIQUETA_DE_CORREO } from './correo/config.ts'
 export type { MiCasilla } from './correo/conexion.ts'
 export { ASUNTO_MAXIMO as ASUNTO_DE_ENVIO_MAXIMO, CUERPO_MAXIMO as CUERPO_DE_ENVIO_MAXIMO } from './envios/mail.ts'
-export type { CuotaAvisada, Envio, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
+export type { AdjuntoOfrecido, CompartirOfrecido, CuotaAvisada, Envio, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
 export {
   enviarWhatsappDePago,
   enviarWhatsappDeRenovacion,

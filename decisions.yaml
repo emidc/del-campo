@@ -643,7 +643,7 @@ decisions:
 
   - id: D-0057
     title: Q-15 — VS01 vincula Drive por enlaces con comprobación humana, sin integración API
-    status: ACCEPTED
+    status: SUPERSEDED
     date: 2026-09-23
     source: >
       Respuesta del owner a Q-15 del 2026-09-23 (sesión de dirección Q4, S0).
@@ -1871,3 +1871,24 @@ decisions:
       direcciones de afuera del equipo llevan a uno solo; si no, queda «Por vincular».
       Los datos bancarios se guardan como llegaron; si un agente de IA lee estos correos,
       se le ocultan antes.
+
+  - id: D-0092
+    title: Broker OS se integra con Google Drive con el permiso de cada integrante
+    status: ACCEPTED
+    date: 2026-12-12
+    supersedes: [D-0057]
+    source: >
+      Owner, 12/12/2026, en el hilo «Adjuntar la póliza al mail de renovación»: reemplazar
+      D-0057 y admitir la integración con Drive, con la posibilidad de sumar otras funciones
+      además de la lectura.
+    statement: >
+      Broker OS puede usar la API de Google Drive con el permiso OAuth que cada integrante
+      da al conectar su Gmail desde la app interna del Workspace (permiso `drive`, junto a
+      `gmail.modify` de D-0091). El permiso de Drive se pide pero no es obligatorio: sin él,
+      todo sigue funcionando con enlaces. Broker OS actúa en Drive sólo cuando la persona lo
+      elige en la pantalla y con su propia cuenta, así que Drive sigue decidiendo el acceso.
+      Primer uso: en el mail de renovación, adjuntar la póliza en lugar del enlace y
+      compartirla como lector con el destinatario; el enlace sigue siendo el valor por
+      defecto. Sin cuenta de servicio ni delegación. Los enlaces que se cargan a mano o
+      vienen de Zoho se siguen mostrando como hasta ahora (D-0064). Nuevas funciones de
+      Drive entran con un PR, sin una decisión nueva.

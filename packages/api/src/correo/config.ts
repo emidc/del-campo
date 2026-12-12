@@ -14,10 +14,24 @@ export const CORREO_REDIRECT_PATH = '/api/correo/google/callback'
  * «leer, redactar y enviar», pero Broker OS no borra nada.
  */
 export const PERMISO_DE_GMAIL = 'https://www.googleapis.com/auth/gmail.modify'
+/** Los permisos sin los que la casilla no se conecta. */
 export const GMAIL_SCOPES = [PERMISO_DE_GMAIL] as const
+
+/**
+ * Drive con la cuenta de quien envía (D-0092): bajar la póliza para adjuntarla al mail de
+ * renovación y compartirla con el destinatario. Se pide al conectar, pero no es
+ * obligatorio: sin él, la póliza va como enlace.
+ */
+export const PERMISO_DE_DRIVE = 'https://www.googleapis.com/auth/drive'
+
+/** Lo que Broker OS le pide a Google al conectar la casilla. */
+export const PERMISOS_PEDIDOS = [...GMAIL_SCOPES, PERMISO_DE_DRIVE] as const
 
 /** Si los permisos que dio una casilla alcanzan para poner y sacar la etiqueta. */
 export const puedeEtiquetar = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_GMAIL)
+
+/** Si los permisos que dio una casilla alcanzan para adjuntar y compartir la póliza de Drive. */
+export const usaDrive = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_DRIVE)
 
 /** La etiqueta que marca en Gmail lo que se guarda en Broker OS. */
 export const ETIQUETA = 'Broker OS'

@@ -1,8 +1,9 @@
 // Correos y una casilla de Gmail de mentira para las pruebas del correo (T-0073). Ningún
 // dato es real: direcciones `.test` y textos inventados.
 
+import type { ArchivoDeDrive, Drive } from './drive.ts'
 import type { Gmail, GmailHistoryRecord, GmailMessage, GmailPart, GmailThread } from './gmail.ts'
-import { HistorialVencido } from './gmail.ts'
+import { ErrorDeGoogle, HistorialVencido } from './gmail.ts'
 
 const b64 = (texto: string | Buffer): string => Buffer.from(texto).toString('base64url')
 
@@ -135,7 +136,13 @@ export class GmailDePrueba implements Gmail {
   }
 
   /** Los mails que se enviaron, ya leídos: para, asunto, el texto y, si lo llevan, el HTML. */
-  readonly enviados: { readonly para: string; readonly asunto: string; readonly cuerpo: string; readonly html?: string }[] = []
+  readonly enviados: {
+    readonly para: string
+    readonly asunto: string
+    readonly cuerpo: string
+    readonly html?: string
+    readonly adjuntos?: readonly { readonly nombre: string; readonly tipo: string; readonly contenido: string }[]
+  }[] = []
   /** Si se pone, `enviar` falla con este error. */
   falloAlEnviar: Error | null = null
   enviar(raw: string): Promise<{ id: string; threadId: string }> {
@@ -160,11 +167,20 @@ export class GmailDePrueba implements Gmail {
       return encontrada === undefined ? undefined : decodificar(encontrada.split('\r\n\r\n').slice(1).join(''))
     }
     const html = parte('text/html')
+    // Con adjuntos, cada uno es una parte con `Content-Disposition: attachment`.
+    const adjuntos = partes
+      .filter((p) => p.includes('Content-Disposition: attachment'))
+      .map((p) => ({
+        nombre: decodeURIComponent(/filename\*?=(?:UTF-8'')?"?([^"\r\n]+)"?/.exec(p)?.[1] ?? ''),
+        tipo: /Content-Type: ([^\r\n;]+)/.exec(p)?.[1] ?? '',
+        contenido: decodificar(p.split('\r\n\r\n').slice(1).join('')),
+      }))
     const enviado = {
       para: encabezado('To').trim(),
       asunto: encabezado('Subject').trim(),
       cuerpo: limite === undefined ? decodificar(cuerpo) : (parte('text/plain') ?? ''),
       ...(html === undefined ? {} : { html }),
+      ...(adjuntos.length === 0 ? {} : { adjuntos }),
     }
     this.enviados.push(enviado)
     this.agregar({
@@ -205,3 +221,29 @@ export const destinoDe = (url: string | URL | Request): string =>
 
 /** El cuerpo de texto de un pedido a `fetch`, o vacío. */
 export const cuerpoDe = (init: RequestInit | undefined): string => (typeof init?.body === 'string' ? init.body : '')
+
+/** Un Drive en memoria: los archivos que la cuenta ve y con quién se compartieron. */
+export class DriveDePrueba implements Drive {
+  readonly archivos = new Map<string, ArchivoDeDrive & { readonly contenido: string }>()
+  readonly compartidos: { readonly id: string; readonly email: string }[] = []
+  /** Si se pone, `compartir` falla con este error, como con un mail que no es cuenta de Google. */
+  falloAlCompartir: Error | null = null
+
+  archivo(id: string): Promise<ArchivoDeDrive> {
+    const archivo = this.archivos.get(id)
+    if (archivo === undefined) return Promise.reject(new ErrorDeGoogle('archivo de Drive', 404))
+    const { contenido: _, ...datos } = archivo
+    return Promise.resolve(datos)
+  }
+
+  contenido(id: string): Promise<Buffer> {
+    const archivo = this.archivos.get(id)
+    return archivo === undefined ? Promise.reject(new ErrorDeGoogle('contenido de Drive', 404)) : Promise.resolve(Buffer.from(archivo.contenido))
+  }
+
+  compartir(id: string, email: string): Promise<void> {
+    if (this.falloAlCompartir !== null) return Promise.reject(this.falloAlCompartir)
+    this.compartidos.push({ id, email })
+    return Promise.resolve()
+  }
+}

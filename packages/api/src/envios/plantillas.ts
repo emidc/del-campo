@@ -59,6 +59,12 @@ export interface DatosDePolizaRenovada {
   readonly firma: string | null
 }
 
+/** Cómo el mail de renovación da la póliza: con el enlace de Drive, como sale por defecto. */
+export const parrafoDelEnlace = (enlace: string): string => `Podés ver y descargar la póliza desde este enlace:\n${enlace}`
+
+/** El mismo párrafo cuando la póliza va adjunta: lo pone el modal al tocar «Adjuntar la póliza». */
+export const PARRAFO_DEL_ADJUNTO = 'Te enviamos la póliza adjunta a este correo.'
+
 export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunto: string; readonly cuerpo: string } => {
   const riesgo = (d.riesgo ?? '').trim()
   const pago = (d.formaDePago ?? '').trim()
@@ -73,8 +79,7 @@ export const mailDePolizaRenovada = (d: DatosDePolizaRenovada): { readonly asunt
       `• Vigencia: del ${fechaCorta(d.inicio)} al ${fechaCorta(d.fin)}`,
       ...(pago === '' ? [] : [`• Forma de pago: ${pago}`]),
       '',
-      'Podés ver y descargar la póliza desde este enlace:',
-      d.enlace,
+      parrafoDelEnlace(d.enlace),
       '',
       'Te recomendamos tenerla a mano. Cualquier duda o cambio que necesites, respondé este correo.',
       '',
