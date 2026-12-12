@@ -45,6 +45,8 @@ export function EnvioPorWhatsapp({
   const dialogo = useRef<HTMLDialogElement>(null)
   const router = useRouter()
   const [mensaje, setMensaje] = useState<WhatsappPreparado | null>(null)
+  // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido.
+  const [para, setPara] = useState('')
   const [valores, setValores] = useState<Readonly<Record<number, string>>>({})
   // Mientras no se sepa que no salió, el mismo modal reintenta con la misma clave: no se envía dos veces.
   const [clave, setClave] = useState(() => crypto.randomUUID())
@@ -58,7 +60,9 @@ export function EnvioPorWhatsapp({
       (preparado) => {
         if (!vigente) return
         setMensaje(preparado)
-        if (preparado.estado === 'LISTO') setValores(Object.fromEntries(preparado.variables.map((v) => [v.numero, v.valor])))
+        if (preparado.estado !== 'LISTO') return
+        setPara(preparado.telefonos[0]?.waId ?? '')
+        setValores(Object.fromEntries(preparado.variables.map((v) => [v.numero, v.valor])))
       },
       () => {
         if (vigente) setMensaje({ estado: 'ERROR' })
@@ -117,7 +121,7 @@ export function EnvioPorWhatsapp({
                     <input type="hidden" name="para" value={listo.telefonos[0]?.waId ?? ''} />
                   </>
                 ) : (
-                  <select name="para" defaultValue={listo.telefonos[0]?.waId} required>
+                  <select name="para" value={para} onChange={(e) => { setPara(e.target.value); }} required>
                     {listo.telefonos.map((t) => (
                       <option key={t.waId} value={t.waId}>
                         {t.mostrado}

@@ -11,6 +11,8 @@ export const bodyDigest = (body: string): Buffer => createHash('sha256').update(
 
 export interface AttemptRow {
   readonly id: number
+  /** A quién iba: la misma clave con otro destinatario no es el mismo intento. */
+  readonly waId: string
   readonly state: AttemptState
   readonly bodySha256: Buffer
   readonly messageId: number | null
@@ -20,7 +22,7 @@ export interface AttemptRow {
 }
 
 const ATTEMPT_COLUMNS = (sql: Conexion) => sql`
-  id, state, body_sha256 as "bodySha256", message_id as "messageId",
+  id, wa_id as "waId", state, body_sha256 as "bodySha256", message_id as "messageId",
   error_code as "errorCode", error_title as "errorTitle", created_at as "createdAt"`
 
 type RawAttempt = Omit<AttemptRow, 'id' | 'messageId'> & { id: string; messageId: string | null }

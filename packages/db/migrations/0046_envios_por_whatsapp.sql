@@ -9,3 +9,7 @@ alter table communication.policy_delivery
 
 create unique index policy_delivery_mensaje on communication.policy_delivery (whatsapp_message_id)
   where whatsapp_message_id is not null;
+
+-- La fila lleva a la conversación, cuyo id es el menor de los mensajes del teléfono; los de tipos
+-- fuera de alcance no tenían índice por teléfono.
+create index unsupported_message_wa_id on communication.unsupported_message (wa_id, id) where wa_id is not null;

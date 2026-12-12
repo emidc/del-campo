@@ -240,9 +240,11 @@ export const sendTemplate = async (deps: TemplateDeps, request: TemplateRequest)
   if (problem !== null) return { kind: 'invalid', reason: problem }
   const body = textoDePlantilla(template, values)
 
+  // La clave no se reusa para otro teléfono: el teléfono no está en el texto que se compara.
+  const again = (attempt: AttemptRow): ReplyResult => (attempt.waId === waId ? fromExisting(attempt, body, now()) : { kind: 'key-reused' })
   const prepared = await phase(async (sql): Promise<Prepared> => {
     const existing = await findAttempt(sql, key)
-    if (existing !== null) return { kind: 'done', result: fromExisting(existing, body, now()) }
+    if (existing !== null) return { kind: 'done', result: again(existing) }
     const attemptId = await insertAttempt(sql, {
       key,
       phoneNumberId: deps.phoneNumberId,
@@ -253,7 +255,7 @@ export const sendTemplate = async (deps: TemplateDeps, request: TemplateRequest)
     })
     if (attemptId === null) {
       const winner = await findAttempt(sql, key)
-      return { kind: 'done', result: winner === null ? { kind: 'in-progress' } : fromExisting(winner, body, now()) }
+      return { kind: 'done', result: winner === null ? { kind: 'in-progress' } : again(winner) }
     }
     return { kind: 'send', attemptId, participant: { waId, bsuid: null } }
   })

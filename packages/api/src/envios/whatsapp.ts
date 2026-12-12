@@ -9,7 +9,7 @@ import { todayInMendoza } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import { sendTemplate, type Phase, type ReplyResult } from '../comunicacion/application/reply.ts'
-import { limpiarVariable, partesDe, problemaDePlantilla, type NombreDePlantilla, type Parte } from '../comunicacion/domain/plantillas.ts'
+import { MAX_VARIABLE, limpiarVariable, partesDe, problemaDePlantilla, type NombreDePlantilla, type Parte } from '../comunicacion/domain/plantillas.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import { envioConfigurado, type EnvioConfigurado } from '../comunicacion/seccion.ts'
 import { sql } from '../db.ts'
@@ -72,8 +72,8 @@ type Redaccion = { readonly estado: Impedimento } | { readonly plantilla: Nombre
 
 const variable = (numero: number, etiqueta: string, valor: string, editable = false): VariableDePlantilla => {
   const limpio = limpiarVariable(valor)
-  // Meta no acepta una variable vacía: lo que falta lo completa quien envía.
-  return { numero, etiqueta, valor: limpio, editable: editable || limpio === '' }
+  // Meta no acepta una variable vacía, y una larga de más no pasa: quien envía la completa o la acorta.
+  return { numero, etiqueta, valor: limpio, editable: editable || limpio === '' || Array.from(limpio).length > MAX_VARIABLE }
 }
 
 const redactarRenovacion = (leido: Leido): Redaccion => {
@@ -209,8 +209,9 @@ const enviarCon = async (
     await conexion`
       insert into communication.policy_delivery
         (policy_id, reason, installment_number, channel, recipient, sent_by_user_id, whatsapp_message_id)
-      values (${leido.poliza.id}, ${motivo.tipo}, ${motivo.tipo === 'PAGO' ? motivo.cuota : null}, 'WHATSAPP', ${`+${pedido.para}`},
-              ${leido.userId}, ${resultado.messageId})
+      select ${leido.poliza.id}, ${motivo.tipo}, ${motivo.tipo === 'PAGO' ? motivo.cuota : null}, 'WHATSAPP', '+' || m.wa_id,
+             ${leido.userId}, m.id
+      from communication.message m where m.id = ${resultado.messageId}
       on conflict (whatsapp_message_id) where whatsapp_message_id is not null do nothing`
   } catch (error) {
     console.error(`[envios] el WhatsApp salió pero no se registró: ${error instanceof Error ? error.name : 'error'}`)

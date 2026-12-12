@@ -117,7 +117,8 @@ const AVISOS_DE_WHATSAPP: Readonly<Record<Exclude<ResultadoDeWhatsapp['estado'],
   INCIERTO:
     'WhatsApp no confirmó el envío y puede haber salido: quedó en la conversación como intento sin confirmar. Revisala antes de volver a enviarlo.',
   EN_CURSO: 'Este envío ya está en curso.',
-  REPETIDO: 'El texto cambió respecto del intento anterior. Volvé a enviarlo.',
+  REPETIDO:
+    'Ya hubo un envío desde esta ventana que no se confirmó y puede haber salido. Revisá la conversación: para mandar otro, cerrá y volvé a abrir.',
 }
 
 /** `nuevaClave`: no salió nada, así que el próximo intento va como un envío nuevo. */
@@ -144,11 +145,9 @@ export async function enviarPorWhatsapp(_previo: ResultadoDeEnvioPorWhatsapp, fo
     if (resultado.estado === 'ENVIADO') return { ok: true }
     if (resultado.estado === 'RECHAZADO')
       return { ok: false, error: `WhatsApp rechazó el envío y no salió (${resultado.detalle}). Probá por mail.`, nuevaClave: true }
-    return {
-      ok: false,
-      error: AVISOS_DE_WHATSAPP[resultado.estado],
-      nuevaClave: resultado.estado !== 'INCIERTO' && resultado.estado !== 'EN_CURSO',
-    }
+    // Con un intento que pudo haber salido, la clave sigue: otro clic no lo manda de nuevo.
+    const pudoSalir = resultado.estado === 'INCIERTO' || resultado.estado === 'EN_CURSO' || resultado.estado === 'REPETIDO'
+    return { ok: false, error: AVISOS_DE_WHATSAPP[resultado.estado], nuevaClave: !pudoSalir }
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('renovaciones: no se pudo enviar el WhatsApp', error instanceof Error ? error.name : 'error')
