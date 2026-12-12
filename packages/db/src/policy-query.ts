@@ -14,6 +14,8 @@ export interface PolicySearchCriteria {
   readonly company?: string
   readonly policyNumber?: string
   readonly insurer?: string
+  /** Patente de un automotor vinculado a la póliza; se compara normalizada, como se guarda (0035). */
+  readonly plate?: string
   readonly asOf: string
 }
 
@@ -272,6 +274,12 @@ const normalizeOptional = (value: string | undefined): string | null => {
   return normalized === undefined || normalized === '' ? null : normalized
 }
 
+/** Como `vehicle.plate`: mayúsculas, sin espacios, guiones ni puntos. */
+const normalizePlate = (value: string | undefined): string | null => {
+  const plate = value?.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return plate === undefined || plate === '' ? null : plate
+}
+
 const assertDate = (value: string): string => {
   const parsed = new Date(`${value}T00:00:00Z`)
   if (
@@ -354,7 +362,8 @@ const candidateFromRow = (row: CandidateRow): PolicyCandidate => ({
 /**
  * Busca todas las coincidencias sin ranking ni selección implícita. Los criterios se
  * combinan con AND. Texto descriptivo usa coincidencia parcial case-insensitive;
- * identificadores (DNI, CUIT y número de póliza) usan igualdad case-insensitive.
+ * identificadores (DNI, CUIT y número de póliza) usan igualdad case-insensitive. La
+ * patente usa igualdad sobre la forma normalizada, que va por el índice único de `vehicle`.
  */
 export const searchPolicies = async (
   sql: QueryExecutor,
@@ -367,9 +376,10 @@ export const searchPolicies = async (
   const company = normalizeOptional(criteria.company)
   const policyNumber = normalizeOptional(criteria.policyNumber)
   const insurer = normalizeOptional(criteria.insurer)
+  const plate = normalizePlate(criteria.plate)
   const asOf = assertDate(criteria.asOf)
 
-  if ([firstName, lastName, dni, cuit, company, policyNumber, insurer].every((value) => value === null)) {
+  if ([firstName, lastName, dni, cuit, company, policyNumber, insurer, plate].every((value) => value === null)) {
     throw new Error('at least one DOMAIN.md §65 search criterion is required')
   }
 
@@ -456,6 +466,15 @@ export const searchPolicies = async (
         or exists (
           select 1 from insurer_alias ia
           where ia.insurer_id = i.id and ia.alias ilike '%' || ${insurer}::text || '%'
+        )
+      )
+      and (
+        ${plate}::text is null
+        or p.id in (
+          select pvh.policy_id
+          from vehicle v
+          join policy_vehicle pvh on pvh.vehicle_id = v.id
+          where v.plate = ${plate}::text
         )
       )
     order by i.canonical_name, p.policy_number, p.id

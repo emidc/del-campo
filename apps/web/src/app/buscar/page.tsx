@@ -152,7 +152,7 @@ export default async function BuscarPage({
       <Formulario valores={valores} />
       {resultado === null ? (
         <p className="estado">
-          Cargá al menos uno de los siete criterios de búsqueda para empezar.
+          Cargá al menos uno de los criterios de búsqueda para empezar.
         </p>
       ) : (
         <Resultados resultado={resultado} />

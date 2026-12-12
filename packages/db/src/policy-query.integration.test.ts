@@ -277,6 +277,29 @@ describe('searchPolicies — campos de DOMAIN.md §65', () => {
     })
   }
 
+  it('busca por patente de un automotor vinculado, normalizando lo que se escribe', async () => {
+    await inRollbackTransaction(async (tx) => {
+      const fixture = await createFixture(tx)
+      const [titular] = await tx<{ holder_party_id: string }[]>`
+        select holder_party_id from policy_version where policy_id = ${fixture.policyTwoId} limit 1
+      `
+      const [auto] = await tx<IdRow[]>`
+        insert into vehicle (party_id, plate, source) values (${titular?.holder_party_id ?? ''}, 'AB123CD', 'Zoho') returning id
+      `
+      await tx`insert into policy_vehicle (policy_id, vehicle_id) values (${fixture.policyTwoId}, ${auto?.id ?? ''})`
+
+      const result = await searchPolicies(tx, { plate: 'ab 123-cd', asOf: AS_OF })
+      assert.equal(result.state, 'CANDIDATES')
+      assert.deepEqual(result.candidates.map((candidate) => candidate.policyNumber), ['POL-SINTETICA-002'])
+
+      assert.deepEqual(await searchPolicies(tx, { plate: 'AB123', asOf: AS_OF }), { state: 'NO_RESULTS', candidates: [] })
+      assert.deepEqual(await searchPolicies(tx, { plate: 'AB123CD', firstName: 'ApellidoUno', asOf: AS_OF }), {
+        state: 'NO_RESULTS',
+        candidates: [],
+      })
+    })
+  })
+
   it('combina criterios con AND sin convertir una coincidencia parcial en inequívoca', async () => {
     await inRollbackTransaction(async (tx) => {
       await createFixture(tx)

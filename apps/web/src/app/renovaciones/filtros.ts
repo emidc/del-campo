@@ -75,6 +75,8 @@ export interface Filtros {
   readonly productor?: string | undefined
   readonly riesgos: readonly string[]
   readonly pago?: string | undefined
+  /** Parte del nombre del tomador, sin distinguir mayúsculas ni tildes. */
+  readonly tomador?: string | undefined
   readonly pagina: number
 }
 
@@ -105,6 +107,7 @@ export const leerFiltros = (parametros: Parametros, hoy: string): Filtros => {
     productor: uno(parametros.productor)?.slice(0, 120),
     riesgos: varios(parametros.riesgo),
     pago: uno(parametros.pago)?.slice(0, 60),
+    tomador: uno(parametros.tomador)?.slice(0, 120),
     pagina: Number.isInteger(pagina) && pagina > 0 ? pagina : 1,
   }
 }
@@ -123,6 +126,7 @@ export const enlace = (filtros: Filtros, cambios: Partial<Filtros>, hoy: string)
   if (f.productor !== undefined) q.set('productor', f.productor)
   for (const r of f.riesgos) q.append('riesgo', r)
   if (f.pago !== undefined) q.set('pago', f.pago)
+  if (f.tomador !== undefined) q.set('tomador', f.tomador)
   if (f.pagina > 1) q.set('pagina', String(f.pagina))
   const s = q.toString()
   return s === '' ? '/renovaciones' : `/renovaciones?${s}`
@@ -132,6 +136,7 @@ export const enlace = (filtros: Filtros, cambios: Partial<Filtros>, hoy: string)
 export const filtrar = (items: readonly RenewalItem[], f: Filtros): RenewalItem[] => {
   const riesgos = new Set(f.riesgos.map(normalizar))
   const pago = f.pago === undefined ? undefined : normalizar(f.pago)
+  const tomador = f.tomador === undefined ? undefined : normalizar(f.tomador)
   return items
     .filter(
       (r) =>
@@ -140,7 +145,8 @@ export const filtrar = (items: readonly RenewalItem[], f: Filtros): RenewalItem[
         (f.compania === undefined || r.insurerId === f.compania) &&
         (f.productor === undefined || r.producer === f.productor) &&
         (riesgos.size === 0 || (r.productReference !== null && riesgos.has(normalizar(r.productReference)))) &&
-        (pago === undefined || (r.paymentMethod !== null && normalizar(r.paymentMethod) === pago)),
+        (pago === undefined || (r.paymentMethod !== null && normalizar(r.paymentMethod) === pago)) &&
+        (tomador === undefined || (r.holderName !== null && normalizar(r.holderName).includes(tomador))),
     )
     .sort(
       (a, b) =>
@@ -226,6 +232,7 @@ export const esConjuntoActivo = (f: Filtros, c: Conjunto): boolean =>
   f.compania === c.filtros.compania &&
   f.productor === c.filtros.productor &&
   mismos(f.riesgos, c.filtros.riesgos) &&
+  f.tomador === c.filtros.tomador &&
   (f.pago === undefined ? c.filtros.pago === undefined : c.filtros.pago !== undefined && normalizar(f.pago) === normalizar(c.filtros.pago))
 
 /** Si hay algún filtro distinto de los de entrada (mes siguiente y nada más). */
@@ -236,4 +243,5 @@ export const hayFiltros = (f: Filtros, hoy: string): boolean =>
   f.compania !== undefined ||
   f.productor !== undefined ||
   f.riesgos.length > 0 ||
-  f.pago !== undefined
+  f.pago !== undefined ||
+  f.tomador !== undefined

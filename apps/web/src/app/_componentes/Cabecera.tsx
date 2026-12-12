@@ -44,6 +44,28 @@ export function AccesoABuscar() {
   )
 }
 
+/** El segundo buscador de la barra: va a Buscar pólizas con el número. Funciona sin JavaScript. */
+export function AccesoABuscarPoliza() {
+  return (
+    <form className="superior__buscar superior__buscar--poliza" method="get" action="/buscar" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="M16 16l4.5 4.5" />
+      </svg>
+      <label className="sr" htmlFor="buscar-poliza">
+        Buscar póliza por número
+      </label>
+      <input
+        id="buscar-poliza"
+        name="poliza"
+        type="search"
+        placeholder="N.º de póliza…"
+        autoComplete="off"
+      />
+    </form>
+  )
+}
+
 /** El nombre y la foto guardados en Equipo; sin perfil, la barra muestra el correo. */
 async function Persona({ email }: { readonly email: string }) {
   const perfil = await perfilPropio()
@@ -91,6 +113,7 @@ export function Cabecera({ lote, email }: { readonly lote: BatchStamp; readonly 
       <header className="superior">
         <Logo />
         <AccesoABuscar />
+        <AccesoABuscarPoliza />
         <div className="superior__sesion">
           <Suspense fallback={<span className="meta">{email}</span>}>
             <Persona email={email} />
