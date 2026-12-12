@@ -142,23 +142,30 @@ type FilaDeEnvio = Omit<Envio, 'conversacionId'> & { readonly polizaId: string; 
 const envios = async (tx: Ejecutor, ids: readonly string[]): Promise<(Envio & { readonly polizaId: string })[]> =>
   (
     await tx<FilaDeEnvio[]>`
-      select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
-             d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId",
-             conversacion.id as "conversacionId", s.status as entrega, s.error_title as "errorDeEntrega"
-      from communication.policy_delivery d
-      left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
-      left join communication.message m on m.id = d.whatsapp_message_id
-      left join communication.outbound_status s on s.wamid = m.wamid
-      -- La conversación es la del participante: su id es el menor de sus mensajes.
-      left join lateral (
-        select min(x.id) as id from (
-          select id from communication.message where wa_id = m.wa_id
+      with envio as (
+        select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
+               d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId",
+               m.wa_id, s.status as entrega, s.error_title as "errorDeEntrega", d.id
+        from communication.policy_delivery d
+        left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
+        left join communication.message m on m.id = d.whatsapp_message_id
+        left join communication.outbound_status s on s.wamid = m.wamid
+        where d.policy_id = any(${[...ids]}::uuid[])
+      ),
+      -- La conversación es la del participante: su id es el menor de sus mensajes. Una vez por teléfono.
+      conversacion as (
+        select x.wa_id, min(x.id) as id from (
+          select wa_id, id from communication.message where wa_id in (select wa_id from envio)
           union all
-          select id from communication.unsupported_message where wa_id = m.wa_id
+          select wa_id, id from communication.unsupported_message where wa_id in (select wa_id from envio)
         ) x
-      ) conversacion on m.id is not null
-      where d.policy_id = any(${[...ids]}::uuid[])
-      order by d.sent_at desc, d.id`
+        group by x.wa_id
+      )
+      select e."polizaId", e.canal, e.motivo, e.cuota, e.para, e.en, e.por, e."hiloId", c.id as "conversacionId", e.entrega,
+             e."errorDeEntrega"
+      from envio e
+      left join conversacion c on c.wa_id = e.wa_id
+      order by e.en desc, e.id`
   ).map((f) => ({ ...f, conversacionId: f.conversacionId === null ? null : Number(f.conversacionId) }))
 
 /**

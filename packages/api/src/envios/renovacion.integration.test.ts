@@ -489,6 +489,9 @@ describe('La póliza renovada por WhatsApp', () => {
       // El mismo pedido otra vez (doble clic): no sale de nuevo ni se registra dos veces.
       assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, pedido), { estado: 'ENVIADO' })
       assert.equal(enviados.length, 1)
+      // La misma clave a otro teléfono no es el mismo envío: no sale ni se registra a nombre de ese teléfono.
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, { ...pedido, para: '5492614250101' }), { estado: 'REPETIDO' })
+      assert.equal(enviados.length, 1)
       const filas = await tx<{ channel: string; recipient: string; reason: string; mensaje: string | null }[]>`
         select channel, recipient, reason, whatsapp_message_id::text as mensaje from communication.policy_delivery`
       assert.deepEqual([...filas], [{ channel: 'WHATSAPP', recipient: '+5492615550101', reason: 'RENOVACION', mensaje: mensaje.id }])
