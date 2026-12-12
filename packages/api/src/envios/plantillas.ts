@@ -37,6 +37,12 @@ export const fechaCorta = (iso: string): string => {
   return `${dia}/${mes}/${anio}`
 }
 
+/** `2026-11-25` → `25-11`, como el equipo escribe el vencimiento por WhatsApp. */
+export const diaYMes = (iso: string): string => {
+  const [, mes = '', dia = ''] = iso.slice(0, 10).split('-')
+  return `${dia}-${mes}`
+}
+
 /** Lo que va después de «Saludos,»: el nombre y Del Campo Broker, o nada si sigue la firma de Gmail. */
 export const cierre = (firma: string | null): string[] => (firma === null ? [] : [...(firma === '' ? [] : [firma]), 'Del Campo Broker'])
 

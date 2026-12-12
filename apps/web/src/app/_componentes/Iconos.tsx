@@ -85,6 +85,14 @@ export const IconoRefacturar = () => (
   </Trazo>
 )
 
+/** Enviar o enviado por WhatsApp: un globo de diálogo con un teléfono, de trazo y sin el logo verde. */
+export const IconoWhatsapp = () => (
+  <Trazo>
+    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+    <path d="M9.5 8.5c0 3.3 2.7 6 6 6l1-1.5-2-1-1 .7a3.5 3.5 0 0 1-2.2-2.2l.7-1-1-2Z" strokeWidth="1.5" />
+  </Trazo>
+)
+
 /** Enviar o enviado por mail: un sobre. */
 export const IconoCorreo = () => (
   <Trazo>

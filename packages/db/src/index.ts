@@ -172,6 +172,8 @@ export {
   listContactPoints,
 } from './contact-point.ts'
 export type { AddContactResult, CleanContact, ContactChannel, ContactPoint } from './contact-point.ts'
+export { normalizarTelefono } from './import/contactos-zoho.ts'
+export type { Telefono } from './import/contactos-zoho.ts'
 
 // Notas de una parte (0032).
 export { addPartyNote, cleanNote, deletePartyNote, listPartyNotes, setPartyNoteArchived, updatePartyNote } from './party-note.ts'

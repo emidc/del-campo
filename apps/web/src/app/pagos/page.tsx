@@ -3,14 +3,15 @@ import { enviosDePolizas, latestBatch, pagosDelMes, todayInMendoza } from '@del-
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
-import { IconoCorreo, IconoTarea } from '@/app/_componentes/Iconos'
+import { IconoTarea } from '@/app/_componentes/Iconos'
 import { CasillaDePago } from '@/app/_cuotas/Cuotas'
-import { fecha, importe, instante } from '@/lib/formato'
+import { fecha, importe } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { Comentario } from '../renovaciones/Comentario'
 import { Filtro } from '../renovaciones/Filtro'
 import { etiquetaDeMes, normalizar } from '../renovaciones/filtros'
+import { IndicadorDeEnvio } from '../renovaciones/IndicadorDeEnvio'
 import { AccionEnlace } from '../renovaciones/Seguimiento'
 
 import { AvisoDePago } from './AvisoDePago'
@@ -25,25 +26,6 @@ const SEGMENTOS: readonly { readonly estado: EstadoDePago | undefined; readonly 
   { estado: 'pagadas', nombre: 'Pagadas' },
 ]
 
-/** El último recordatorio enviado de la cuota: el ícono con la fecha, que lleva al mail. */
-const Avisado = ({ envio }: { readonly envio: Envio }) => {
-  const nombre = `Recordatorio enviado por mail a ${envio.para} · ${envio.por} · ${instante(envio.en)}`
-  const contenido = (
-    <>
-      <IconoCorreo /> {instante(envio.en).slice(0, 5)}
-    </>
-  )
-  return envio.hiloId === null ? (
-    <span className="enviada" aria-label={nombre} title={nombre}>
-      {contenido}
-    </span>
-  ) : (
-    <Link href={`/correos/${envio.hiloId}`} className="enviada" aria-label={nombre} title={nombre}>
-      {contenido}
-    </Link>
-  )
-}
-
 export default async function PagosPage({
   searchParams,
 }: {
@@ -56,8 +38,9 @@ export default async function PagosPage({
   const [lote, pagos] = await consultar(Promise.all([latestBatch(principal), pagosDelMes(principal, hoy)]))
   const lista = filtrar(pagos, f)
   const envios = await consultar(enviosDePolizas(principal, [...new Set(lista.map((p) => p.poliza.policyId))]))
-  const avisoDe = (p: Pago) =>
-    (envios.get(p.poliza.policyId) ?? []).find((e) => e.canal === 'EMAIL' && e.motivo === 'PAGO' && e.cuota === p.cuota.number)
+  // El último recordatorio de la cuota por cada canal: el ícono con la fecha, que lleva a lo enviado.
+  const avisoDe = (p: Pago, canal: Envio['canal']) =>
+    (envios.get(p.poliza.policyId) ?? []).find((e) => e.canal === canal && e.motivo === 'PAGO' && e.cuota === p.cuota.number)
   const enlace = (cambios: Partial<FiltrosDePagos>) => enlaceCon(f, cambios)
 
   // Cada desplegable cuenta cuántos quedarían al elegir una opción, con los demás filtros puestos.
@@ -176,7 +159,8 @@ export default async function PagosPage({
             </thead>
             <tbody>
               {lista.map((p) => {
-                const aviso = avisoDe(p)
+                const porMail = avisoDe(p, 'EMAIL')
+                const porWhatsapp = avisoDe(p, 'WHATSAPP')
                 return (
                   <tr key={`${p.poliza.policyId}-${String(p.cuota.number)}`}>
                     <td className={p.atrasada ? 'pendiente' : undefined}>
@@ -206,9 +190,16 @@ export default async function PagosPage({
                     </td>
                     <td>
                       <div className="acciones-seguimiento">
-                        {aviso === undefined ? null : <Avisado envio={aviso} />}
+                        {porMail === undefined ? null : <IndicadorDeEnvio envio={porMail} que="Recordatorio enviado" conFecha />}
+                        {porWhatsapp === undefined ? null : <IndicadorDeEnvio envio={porWhatsapp} que="Recordatorio enviado" conFecha />}
                         {p.cuota.paid ? null : (
-                          <AvisoDePago poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} enviado={aviso !== undefined} />
+                          <AvisoDePago
+                            poliza={p.poliza.policyId}
+                            numeroDePoliza={p.poliza.policyNumber}
+                            cuota={p.cuota.number}
+                            porMail={porMail !== undefined}
+                            porWhatsapp={porWhatsapp !== undefined}
+                          />
                         )}
                         <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
                           <IconoTarea />

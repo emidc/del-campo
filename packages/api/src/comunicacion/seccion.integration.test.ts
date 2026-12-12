@@ -81,6 +81,10 @@ const envio = (outcome: SendOutcome, enviados: string[]): EnvioConfigurado => ({
     enviados.push(`${to}: ${body}`)
     return Promise.resolve(outcome)
   },
+  sendTemplate: (to, plantilla) => {
+    enviados.push(`${to}: ${plantilla.name} ${plantilla.parameters.join(' | ')}`)
+    return Promise.resolve(outcome)
+  },
 })
 
 describe('sección Comunicación (T-0066)', () => {

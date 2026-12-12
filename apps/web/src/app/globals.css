@@ -1569,6 +1569,24 @@ a.enviada:hover {
   color: var(--marca-profunda);
 }
 
+/* Por WhatsApp y no se entregó: el ícono en ámbar, y la póliza sigue con su tic. */
+.enviada--fallida {
+  color: var(--alerta);
+}
+
+/* La vista previa de la plantilla de WhatsApp, como la va a leer el cliente. */
+.vista-de-whatsapp {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: #f3f7f2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 /* La firma de Gmail de quien envía, en el modal: se ve como en el mail, sin poder editarla. */
 .firma-de-gmail {
   width: 100%;

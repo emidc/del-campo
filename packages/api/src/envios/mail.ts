@@ -6,7 +6,7 @@
 // mail enviado se guarda como hilo en la ficha del cliente, con la etiqueta.
 
 import type { Installment } from '@del-campo/db'
-import { getOwnProfile, policyInstallments } from '@del-campo/db'
+import { getOwnProfile, normalizarTelefono, policyInstallments } from '@del-campo/db'
 
 import type { Ejecutor } from '../acceso/datos.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -37,6 +37,20 @@ export interface Envio {
   readonly por: string
   /** El mail enviado, guardado en Broker OS. */
   readonly hiloId: string | null
+  /** Por WhatsApp: la conversación del mensaje. */
+  readonly conversacionId: number | null
+  /** Por WhatsApp: el último estado que avisó Meta (`sent`, `delivered`, `read` o `failed`), si avisó. */
+  readonly entrega: string | null
+  /** Por WhatsApp, si falló: el motivo que dio Meta. */
+  readonly errorDeEntrega: string | null
+}
+
+/** Un teléfono del tomador, como sale por WhatsApp. */
+export interface TelefonoDelCliente {
+  /** El número completo, como `wa_id`: `5492615550101`. */
+  readonly waId: string
+  /** Cómo se le muestra a quien envía: `+54 9 2615550101`. */
+  readonly mostrado: string
 }
 
 /** Por qué no se puede preparar o enviar el mail. */
@@ -114,20 +128,54 @@ export interface Leido {
   readonly poliza: PolizaDelEnvio
   readonly destinatarios: readonly string[]
   readonly descartados: number
+  /** Los teléfonos del tomador para WhatsApp, y cuántos cargados no son un número argentino completo. */
+  readonly telefonos: readonly TelefonoDelCliente[]
+  readonly telefonosDescartados: number
   readonly perfil: Awaited<ReturnType<typeof getOwnProfile>>
   readonly envios: readonly Envio[]
   /** Sólo para un pago: las cuotas de la póliza y si están guardadas o son las propuestas. */
   readonly cuotas: { readonly lista: readonly Installment[]; readonly guardadas: boolean } | null
 }
 
-const envios = (tx: Ejecutor, ids: readonly string[]) =>
-  tx<(Envio & { readonly polizaId: string })[]>`
-    select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
-           d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId"
-    from communication.policy_delivery d
-    left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
-    where d.policy_id = any(${[...ids]}::uuid[])
-    order by d.sent_at desc, d.id`
+type FilaDeEnvio = Omit<Envio, 'conversacionId'> & { readonly polizaId: string; readonly conversacionId: string | null }
+
+const envios = async (tx: Ejecutor, ids: readonly string[]): Promise<(Envio & { readonly polizaId: string })[]> =>
+  (
+    await tx<FilaDeEnvio[]>`
+      select d.policy_id as "polizaId", d.channel as canal, d.reason as motivo, d.installment_number as cuota,
+             d.recipient as para, d.sent_at as en, authz.nombre_integrante(d.sent_by_user_id) as por, t.id as "hiloId",
+             conversacion.id as "conversacionId", s.status as entrega, s.error_title as "errorDeEntrega"
+      from communication.policy_delivery d
+      left join communication.email_thread t on t.id = d.email_thread_id and t.removed_at is null
+      left join communication.message m on m.id = d.whatsapp_message_id
+      left join communication.outbound_status s on s.wamid = m.wamid
+      -- La conversación es la del participante: su id es el menor de sus mensajes.
+      left join lateral (
+        select min(x.id) as id from (
+          select id from communication.message where wa_id = m.wa_id
+          union all
+          select id from communication.unsupported_message where wa_id = m.wa_id
+        ) x
+      ) conversacion on m.id is not null
+      where d.policy_id = any(${[...ids]}::uuid[])
+      order by d.sent_at desc, d.id`
+  ).map((f) => ({ ...f, conversacionId: f.conversacionId === null ? null : Number(f.conversacionId) }))
+
+/**
+ * Los teléfonos de la ficha como salen por WhatsApp: un número argentino completo, con el 9
+ * de celular. Sin característica, o con más de un número en el campo, no se ofrece.
+ */
+const telefonosDeWhatsapp = (valores: readonly string[]): { telefonos: TelefonoDelCliente[]; descartados: number } => {
+  const telefonos: TelefonoDelCliente[] = []
+  let descartados = 0
+  for (const valor of valores) {
+    const t = normalizarTelefono(valor, true)
+    if (t.kind !== 'ok') descartados += 1
+    else if (!telefonos.some((o) => o.waId === t.normalized))
+      telefonos.push({ waId: t.normalized, mostrado: `+54 9 ${t.normalized.slice(-10)}` })
+  }
+  return { telefonos, descartados }
+}
 
 const delMotivo = (motivo: Motivo) => (e: Envio) =>
   motivo.tipo === 'RENOVACION' ? e.motivo === 'RENOVACION' : e.motivo === 'PAGO' && e.cuota === motivo.cuota
@@ -136,7 +184,7 @@ const delMotivo = (motivo: Motivo) => (e: Envio) =>
  * En una sola transacción, con lo que la persona puede ver: quién es, la póliza, su
  * tomador, sus mails y lo que ya se le envió. `null` si no es del equipo o la póliza no está.
  */
-const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: string, motivo: Motivo): Promise<Leido | null> =>
+export const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: string, motivo: Motivo): Promise<Leido | null> =>
   conDatos(conexion, principal, async (tx) => {
     const [yo] = await tx<{ id: string | null; equipo: boolean }[]>`select authz.usuario() as id, authz.es_admin() as equipo`
     const userId = yo?.equipo === true ? yo.id : null
@@ -173,12 +221,21 @@ const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: string, 
       order by is_primary desc, created_at, direccion`
     // Lo importado de Zoho puede traer dos mails en un campo o texto suelto: no se ofrece.
     const destinatarios = mails.map((m) => m.direccion).filter(esDireccion)
+    // Los de WhatsApp primero, después el principal.
+    const telefonos = await tx<{ valor: string }[]>`
+      select value as valor from public.contact_point
+      where party_id = ${poliza.clienteId} and channel in ('WHATSAPP', 'PHONE') and status = 'ACTIVE'
+        and (valid_to is null or valid_to > now())
+      order by channel = 'WHATSAPP' desc, is_primary desc, created_at, id`
+    const deWhatsapp = telefonosDeWhatsapp(telefonos.map((t) => t.valor))
     const cuotas = motivo.tipo === 'PAGO' ? await policyInstallments(tx, poliza.id) : null
     return {
       userId,
       poliza,
       destinatarios,
       descartados: mails.length - destinatarios.length,
+      telefonos: deWhatsapp.telefonos,
+      telefonosDescartados: deWhatsapp.descartados,
       perfil: await getOwnProfile(tx),
       envios: (await envios(tx, [poliza.id])).map(({ polizaId: _, ...e }) => e).filter(delMotivo(motivo)),
       cuotas: cuotas === null ? null : { lista: cuotas.installments, guardadas: cuotas.saved },

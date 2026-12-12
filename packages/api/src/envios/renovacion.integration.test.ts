@@ -1,5 +1,5 @@
-// La póliza renovada y el recordatorio de pago por mail contra Postgres real, con datos sintéticos y un Gmail de
-// mentira. Cada caso corre en una transacción revertida. Requiere DATABASE_URL.
+// La póliza renovada y el recordatorio de pago por mail y por WhatsApp contra Postgres real, con datos sintéticos,
+// un Gmail y un Meta de mentira. Cada caso corre en una transacción revertida. Requiere DATABASE_URL.
 
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -7,6 +7,8 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import type { SendOutcome, TemplateMessage } from '../comunicacion/integration/cloud-api.ts'
+import type { EnvioConfigurado } from '../comunicacion/seccion.ts'
 import { cifrar } from '../correo/cifrado.ts'
 import { PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { ErrorDeGoogle, PermisoRevocado } from '../correo/gmail.ts'
@@ -16,6 +18,12 @@ import type { Principal } from '../session/admission.ts'
 import { enviosDePolizasCon } from './mail.ts'
 import { enviarMailDePagoCon, prepararMailDePagoCon } from './pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from './renovacion.ts'
+import {
+  enviarWhatsappDePagoCon,
+  enviarWhatsappDeRenovacionCon,
+  prepararWhatsappDePagoCon,
+  prepararWhatsappDeRenovacionCon,
+} from './whatsapp.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -85,7 +93,14 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
            (${bodega}, 'EMAIL', 'pagos@bodega.test; otro@bodega.test', 'pagos@bodega.test; otro@bodega.test', false)`
   const ana = id(await tx<{ id: string }[]>`insert into party (kind) values ('PERSON') returning id`)
   await tx`insert into person_profile (party_id, first_name, last_name) values (${ana}, 'Ana', 'Sintética')`
+  // Teléfonos: el de WhatsApp va primero; uno sin característica no se ofrece.
+  await tx`
+    insert into contact_point (party_id, channel, value, normalized_value, is_primary)
+    values (${bodega}, 'PHONE', '0261 425-0101', '2614250101', true),
+           (${bodega}, 'WHATSAPP', '+54 9 261 555-0101', '5492615550101', false),
+           (${bodega}, 'PHONE', '425-0101', '4250101', false)`
   await tx`insert into contact_point (party_id, channel, value, normalized_value) values (${ana}, 'EMAIL', 'ana@bodega.test', 'ana@bodega.test')`
+  await tx`insert into contact_point (party_id, channel, value, normalized_value) values (${ana}, 'PHONE', '2615550202', '2615550202')`
   await tx`insert into organization_membership (organization_party_id, person_party_id) values (${bodega}, ${ana})`
 
   const org = id(await tx<{ id: string }[]>`insert into party (kind) values ('ORGANIZATION') returning id`)
@@ -374,6 +389,198 @@ describe('La firma de Gmail de quien envía', () => {
       const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\n\nSaludos,', conFirma: true }
       assert.equal((await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido)).estado, 'ENVIADO')
       assert.deepEqual(gmail.enviados, [{ para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\r\n\r\nSaludos,\r\nVictoria González\r\nDel Campo Broker' }])
+    })
+  })
+})
+
+const NUMERO = '800000000000001'
+
+interface Enviado {
+  readonly to: string
+  readonly template: TemplateMessage
+}
+
+const whatsapp = (outcome: SendOutcome, enviados: Enviado[]): EnvioConfigurado => ({
+  phoneNumberId: NUMERO,
+  send: () => Promise.reject(new Error('desde la fila no sale texto libre')),
+  sendTemplate: (to, template) => {
+    enviados.push({ to, template })
+    return Promise.resolve(outcome)
+  },
+})
+
+let wamids = 0
+const aceptado = (): SendOutcome => ({ kind: 'accepted', wamid: `wamid.SINT-PLANTILLA-${String((wamids += 1))}` })
+const CLAVE_DEL_MODAL = '6f0c4a7e-1d2b-4c3d-8e9f-0a1b2c3d4e5f'
+
+describe('La póliza renovada por WhatsApp', () => {
+  it('precarga la plantilla con los datos de la póliza y ofrece los teléfonos del tomador', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const w = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), []), m.renovada)
+      assert.equal(w.estado, 'LISTO')
+      assert.deepEqual(w.telefonos, [
+        { waId: '5492615550101', mostrado: '+54 9 2615550101' },
+        { waId: '5492614250101', mostrado: '+54 9 2614250101' },
+      ], 'el de WhatsApp primero; ni el que no tiene característica ni el de su contacto')
+      assert.equal(w.descartados, 1)
+      assert.deepEqual(
+        w.variables.map((v) => [v.valor, v.editable]),
+        [
+          ['Bodega Sintética SA', true],
+          ['integral de comercio', false],
+          ['Aseguradora Sintética', false],
+          ['SIN-2027', false],
+          ['01/12/2026', false],
+          ['01/12/2027', false],
+          ['https://drive.google.com/file/d/sintetico/view', false],
+          ['Victoria González', false],
+        ],
+      )
+      assert.equal(w.partes[0], 'Hola ')
+      assert.equal(w.partes[1], 1)
+      assert.deepEqual(w.envios, [])
+
+      assert.deepEqual(await prepararWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), []), m.sinCompletar), { estado: 'INCOMPLETA' })
+      assert.deepEqual(await prepararWhatsappDeRenovacionCon(tx, principal(VGV), null, m.renovada), { estado: 'SIN_CONFIGURAR' })
+      // Sin su nombre cargado, quien envía lo escribe.
+      const sinNombre = await prepararWhatsappDeRenovacionCon(tx, principal(MJC), whatsapp(aceptado(), []), m.renovada)
+      assert.deepEqual(sinNombre.estado === 'LISTO' ? sinNombre.variables.at(-1) : null, { numero: 8, etiqueta: 'Quién envía', valor: '', editable: true })
+    })
+  })
+
+  it('envía la plantilla, la deja en la conversación y la registra una sola vez', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const enviados: Enviado[] = []
+      const envio = whatsapp(aceptado(), enviados)
+      // Lo que no es editable se toma de la póliza, aunque el navegador mande otra cosa.
+      const pedido = { polizaId: m.renovada, para: '5492615550101', clave: CLAVE_DEL_MODAL, valores: { 1: '  Equipo de\nBodega ', 3: 'Otra' } }
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, pedido), { estado: 'ENVIADO' })
+      assert.deepEqual(enviados, [
+        {
+          to: '5492615550101',
+          template: {
+            name: 'poliza_renovada',
+            language: 'es_AR',
+            parameters: [
+              'Equipo de Bodega',
+              'integral de comercio',
+              'Aseguradora Sintética',
+              'SIN-2027',
+              '01/12/2026',
+              '01/12/2027',
+              'https://drive.google.com/file/d/sintetico/view',
+              'Victoria González',
+            ],
+          },
+        },
+      ])
+
+      const [mensaje] = await tx<{ id: string; waId: string; body: string; wamid: string }[]>`
+        select id, wa_id as "waId", body, wamid from communication.message where direction = 'outbound'`
+      assert.equal(mensaje?.waId, '5492615550101')
+      assert.ok(mensaje.body.startsWith('Hola Equipo de Bodega 👋 ¡Tu póliza de integral de comercio con Aseguradora Sintética ya está renovada!'))
+      assert.ok(mensaje.body.endsWith('Victoria González, de Del Campo Broker'))
+      const [intento] = await tx<{ autor: string }[]>`
+        select u.email as autor from communication.outbound_attempt a join app_user u on u.id = a.sent_by_user_id`
+      assert.equal(intento?.autor, VGV)
+
+      // El mismo pedido otra vez (doble clic): no sale de nuevo ni se registra dos veces.
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, pedido), { estado: 'ENVIADO' })
+      assert.equal(enviados.length, 1)
+      const filas = await tx<{ channel: string; recipient: string; reason: string; mensaje: string | null }[]>`
+        select channel, recipient, reason, whatsapp_message_id::text as mensaje from communication.policy_delivery`
+      assert.deepEqual([...filas], [{ channel: 'WHATSAPP', recipient: '+5492615550101', reason: 'RENOVACION', mensaje: mensaje.id }])
+
+      const [visto] = (await enviosDePolizasCon(tx, principal(MJC), [m.renovada])).get(m.renovada) ?? []
+      assert.equal(visto?.canal, 'WHATSAPP')
+      assert.equal(visto.por, 'Victoria González')
+      assert.equal(visto.conversacionId, Number(mensaje.id))
+      assert.equal(visto.entrega, null)
+      await tx`
+        insert into communication.outbound_status (wamid, status, status_at)
+        values (${mensaje.wamid}, 'read', now())`
+      const [leido] = (await enviosDePolizasCon(tx, principal(MJC), [m.renovada])).get(m.renovada) ?? []
+      assert.equal(leido?.entrega, 'read')
+
+      const otraVez = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), envio, m.renovada)
+      assert.equal(otraVez.estado === 'LISTO' ? otraVez.envios.length : -1, 1)
+    })
+  })
+
+  it('no envía a un teléfono que no es del tomador, sin saludo ni sin la póliza completa', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const enviados: Enviado[] = []
+      const envio = whatsapp(aceptado(), enviados)
+      const pedido = { polizaId: m.renovada, para: '5492615550101', clave: CLAVE_DEL_MODAL, valores: { 1: 'Bodega' } }
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, { ...pedido, para: '5492615550202' }), { estado: 'DESTINATARIO' })
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, { ...pedido, valores: { 1: '  ' } }), { estado: 'TEXTO' })
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, { ...pedido, clave: 'otra' }), { estado: 'TEXTO' })
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), envio, { ...pedido, polizaId: m.sinCompletar }), { estado: 'INCOMPLETA' })
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), null, pedido), { estado: 'SIN_CONFIGURAR' })
+      assert.deepEqual(enviados, [])
+      assert.deepEqual(await envios(tx), [])
+    })
+  })
+
+  it('si Meta lo rechaza o no confirma, no queda registrado como enviado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const pedido = { polizaId: m.renovada, para: '5492615550101', clave: CLAVE_DEL_MODAL, valores: { 1: 'Bodega' } }
+      const rechazado = await enviarWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp({ kind: 'rejected', code: 132001, title: 'Template name does not exist' }, []), pedido)
+      assert.deepEqual(rechazado, { estado: 'RECHAZADO', detalle: 'Template name does not exist' })
+      const incierto = await enviarWhatsappDeRenovacionCon(
+        tx,
+        principal(VGV),
+        whatsapp({ kind: 'unconfirmed', reason: 'la API no respondió a tiempo' }, []),
+        { ...pedido, clave: '7a1d5b8f-2e3c-4d4e-9f0a-1b2c3d4e5f60' },
+      )
+      assert.deepEqual(incierto, { estado: 'INCIERTO' })
+      assert.deepEqual(await envios(tx), [])
+      const estados = await tx<{ state: string }[]>`select state from communication.outbound_attempt order by id`
+      assert.deepEqual(estados.map((e) => e.state), ['rejected', 'unconfirmed'])
+    })
+  })
+})
+
+describe('El recordatorio de pago por WhatsApp', () => {
+  it('precarga la cuota con el importe editable y la envía a nombre de quien la manda', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await cuotas(tx, m.renovada)
+      const enviados: Enviado[] = []
+      const envio = whatsapp(aceptado(), enviados)
+      const w = await prepararWhatsappDePagoCon(tx, principal(MJC), envio, m.renovada, 3, HOY)
+      assert.equal(w.estado, 'LISTO')
+      assert.deepEqual(
+        w.variables.map((v) => [v.valor, v.editable]),
+        [
+          ['Bodega Sintética SA', true],
+          ['Integral de comercio', false],
+          ['SIN-2027', false],
+          ['Aseguradora Sintética', false],
+          ['3', false],
+          ['3', false],
+          ['10-01', false],
+          ['$ 60.022,00', true],
+        ],
+      )
+      assert.deepEqual(w.cuota?.atrasadas, [{ numero: 2, vencimiento: '2026-12-10' }])
+      assert.deepEqual(await prepararWhatsappDePagoCon(tx, principal(MJC), envio, m.renovada, 1, HOY), { estado: 'PAGADA' })
+      assert.deepEqual(await prepararWhatsappDePagoCon(tx, principal(MJC), envio, m.renovada, 7, HOY), { estado: 'INEXISTENTE' })
+
+      const pedido = { polizaId: m.renovada, para: '5492614250101', clave: CLAVE_DEL_MODAL, valores: { 1: 'Bodega', 8: '$ 61.000,00' }, cuota: 3 }
+      assert.deepEqual(await enviarWhatsappDePagoCon(tx, principal(MJC), envio, pedido, HOY), { estado: 'ENVIADO' })
+      assert.deepEqual(enviados.map((e) => [e.template.name, e.template.parameters.at(-1)]), [['recordatorio_de_pago', '$ 61.000,00']])
+      const [fila] = await tx<{ reason: string; installment_number: number; recipient: string }[]>`
+        select reason, installment_number, recipient from communication.policy_delivery`
+      assert.deepEqual({ ...fila }, { reason: 'PAGO', installment_number: 3, recipient: '+5492614250101' })
+      assert.deepEqual(
+        await enviarWhatsappDePagoCon(tx, principal(MJC), envio, { ...pedido, cuota: 1, clave: '7a1d5b8f-2e3c-4d4e-9f0a-1b2c3d4e5f60' }, HOY),
+        { estado: 'PAGADA' },
+      )
     })
   })
 })
