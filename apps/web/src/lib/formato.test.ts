@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { estadoDePoliza, importe, tipoDeEndoso } from './formato.ts'
+import { estadoDePoliza, importe, pagoDeEndoso, tipoDeEndoso } from './formato.ts'
 
 describe('formato de póliza', () => {
   it('muestra el tipo de endoso sin importar cómo lo escribió el origen', () => {
@@ -10,6 +10,15 @@ describe('formato de póliza', () => {
     assert.equal(tipoDeEndoso('Cambio de cobertura'), 'Cambio de cobertura')
     assert.equal(tipoDeEndoso(null), '—')
     assert.equal(tipoDeEndoso('DESCONOCIDO'), '—')
+    assert.equal(tipoDeEndoso('Actualizacion SA'), 'Actualización de suma asegurada')
+    assert.equal(tipoDeEndoso('Inclusion de Ubicacion'), 'Inclusión de ubicación')
+    assert.equal(tipoDeEndoso('EXCLUSION_DE_UNIDAD'), 'Exclusión de unidad')
+  })
+
+  it('muestra el pago de un endoso', () => {
+    assert.equal(pagoDeEndoso('PENDIENTE'), 'Pendiente')
+    assert.equal(pagoDeEndoso('CANCELADO'), 'Cancelado')
+    assert.equal(pagoDeEndoso(null), '—')
   })
 
   it('importes en formato argentino y estado Renovada', () => {

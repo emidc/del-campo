@@ -317,6 +317,7 @@ export type { PartyNote, ResultadoDeNota } from './clientes/notas.ts'
 // Pólizas y contactos editables desde la app (0023).
 export {
   BLOQUEOS,
+  ENDORSEMENT_KINDS,
   POLICY_FIELDS,
   anularPoliza,
   cancelOption,
@@ -329,6 +330,7 @@ export {
   enVigencia,
   esUuid,
   isPolicyField,
+  pagoDeEndoso,
   refacturar,
   renovarPoliza,
   siguienteEndoso,

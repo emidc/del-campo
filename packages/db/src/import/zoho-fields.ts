@@ -37,6 +37,8 @@ export const CAMPOS_ENDOSO = {
   finVigencia: 'Fin vigencia',
   tipoEndoso: 'Tipo Endoso',
   companiasId: 'Compañías.id',
+  nroDeFactura: 'Nro de Factura',
+  pago: 'Pago',
 } as const
 
 export const CAMPOS_CONTACTO = {
@@ -66,3 +68,15 @@ export const CAMPOS_CUENTA = {
   // T-0022 / D-0064: enlace de Drive informado por Zoho para la carpeta del cliente.
   driveUrl: 'Drive URL',
 } as const
+
+/** El pago de un endoso como lo escribe Zoho («Pendiente», «Cancelado») a como lo guarda Broker OS. */
+export const pagoDeEndoso = (valor: string | null | undefined): 'PENDIENTE' | 'CANCELADO' | null => {
+  const v = (valor ?? '').trim().toLowerCase()
+  return v === 'pendiente' ? 'PENDIENTE' : v === 'cancelado' ? 'CANCELADO' : null
+}
+
+/** El número de factura de un endoso: sin espacios de más, vacío como `null`, hasta 40 caracteres. */
+export const facturaDeEndoso = (valor: string | null | undefined): string | null => {
+  const v = (valor ?? '').trim().slice(0, 40).trim()
+  return v === '' ? null : v
+}

@@ -17,7 +17,7 @@ import { useState } from 'react'
 import { IconoCorreo, IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea, IconoWhatsapp } from '@/app/_componentes/Iconos'
 import { importeEditable } from '@/lib/formato'
 
-import { editarPoliza, registrarRefacturacion, renovar } from '../poliza/acciones'
+import { editarPoliza, registrarEndoso, renovar } from '../poliza/acciones'
 import type { Valores } from '../poliza/FormularioDePoliza'
 import { Campo, CampoDrive, CamposDelAlta, ModalDeFormulario as Modal } from '../poliza/FormularioDePoliza'
 import { EnvioPorMail } from './EnvioPorMail'
@@ -267,7 +267,7 @@ export function Seguimiento({
         titulo={`Registrar refacturación de la póliza ${item.policyNumber}`}
         abierto={modal === 'refacturar'}
         onCerrar={cerrar}
-        accion={registrarRefacturacion}
+        accion={registrarEndoso}
       >
         {(estado) => {
           const numero = estado?.ok === false && estado.siguiente !== undefined ? estado.siguiente : item.nextEndorsementNumber

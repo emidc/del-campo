@@ -390,6 +390,8 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
         kind: 'CAMBIO_SINTETICO',
         effectiveFrom: '2026-04-01',
         driveUrl: null,
+        invoiceNumber: null,
+        paymentStatus: null,
       })
       assert.equal(detail.documents.length, 1)
       assert.deepEqual(Object.keys(detail).sort(), [

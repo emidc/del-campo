@@ -32,6 +32,7 @@ import {
   editarEndosoCon,
   editarPolizaCon,
   eliminarPolizaCon,
+  pagoDeEndosoCon,
   refacturarCon,
   renovarPolizaCon,
   siguienteEndosoCon,
@@ -421,6 +422,54 @@ describe('documentos en Drive y número de endoso', () => {
       assert.equal(await siguienteEndosoCon(tx, quien, m.poliza), 6)
       const detalle = await getPolicyDetail(tx, m.poliza, '2026-03-01')
       assert.equal(detalle?.history[0]?.endorsement?.driveUrl, archivo)
+    })
+  })
+
+  it('registra un endoso de cualquier tipo con factura y pago, y el pago se cambia aunque la versión cierre', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const base = { ...terminos, termStartDate: '2025-11-08', termEndDate: '2026-11-08', policyId: m.poliza }
+      assert.equal(
+        (await refacturarCon(tx, quien, { ...base, effectiveFrom: '2026-02-01', endorsementNumber: 1, kind: 'INVENTADO' })).kind,
+        'invalid',
+      )
+      assert.equal(
+        (await refacturarCon(tx, quien, { ...base, effectiveFrom: '2026-02-01', endorsementNumber: 1, paymentStatus: 'pagado' })).kind,
+        'invalid',
+      )
+      assert.deepEqual(
+        await refacturarCon(tx, quien, {
+          ...base,
+          effectiveFrom: '2026-02-01',
+          endorsementNumber: 1,
+          kind: 'CAMBIO_DE_COBERTURA',
+          invoiceNumber: ' A-0001-123 ',
+          paymentStatus: 'pendiente',
+        }),
+        { kind: 'ok', endorsementNumber: 1 },
+      )
+      await refacturarCon(tx, quien, { ...base, effectiveFrom: '2026-03-01', endorsementNumber: 2 })
+      let detalle = await getPolicyDetail(tx, m.poliza, '2026-04-01')
+      const [abierta, cerrada] = detalle?.history ?? []
+      assert.equal(abierta?.endorsement?.kind, 'REFACTURACION', 'sin tipo, refacturación')
+      assert.equal(abierta.endorsement.paymentStatus, null)
+      assert.equal(cerrada?.endorsement?.kind, 'CAMBIO_DE_COBERTURA')
+      assert.equal(cerrada.endorsement.invoiceNumber, 'A-0001-123')
+      assert.equal(cerrada.endorsement.paymentStatus, 'PENDIENTE')
+
+      const endoso = cerrada.endorsement.id
+      assert.deepEqual(await pagoDeEndosoCon(tx, quien, m.poliza, endoso, 'CANCELADO'), { kind: 'ok' })
+      assert.equal((await pagoDeEndosoCon(tx, quien, m.poliza, endoso, 'otro')).kind, 'invalid')
+      assert.deepEqual(
+        await editarEndosoCon(tx, quien, { policyId: m.poliza, endorsementId: endoso, number: '1', driveUrl: '', invoiceNumber: 'B-9' }),
+        { kind: 'ok' },
+      )
+      detalle = await getPolicyDetail(tx, m.poliza, '2026-04-01')
+      assert.equal(detalle?.history[1]?.endorsement?.paymentStatus, 'CANCELADO')
+      assert.equal(detalle.history[1].endorsement.invoiceNumber, 'B-9')
+      assert.deepEqual(await pagoDeEndosoCon(tx, quien, m.poliza, endoso, ''), { kind: 'ok' })
+      detalle = await getPolicyDetail(tx, m.poliza, '2026-04-01')
+      assert.equal(detalle?.history[1]?.endorsement?.paymentStatus, null)
     })
   })
 

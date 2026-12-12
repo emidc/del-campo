@@ -2570,9 +2570,20 @@ a.conjunto--activo:hover {
   opacity: 0;
 }
 
-.fila-editable:hover .lapiz,
+.fila-editable:hover .celda-lapiz .lapiz,
 .fila-editable .lapiz:focus-visible {
   opacity: 1;
+}
+
+/* Un botón que se lee como un enlace: "Mostrar 5 más" del historial. */
+.boton-enlace {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 @media (hover: none) {
