@@ -383,101 +383,110 @@ export const searchPolicies = async (
     throw new Error('at least one DOMAIN.md §65 search criterion is required')
   }
 
+  // Primero se elige la versión de cada póliza y se resuelve sólo el tomador de esas
+  // versiones; después se filtra, y recién sobre las pólizas que quedan se cuentan los
+  // documentos. Los `materialized` impiden que el planificador mezcle esos pasos: con un
+  // `ilike` sobre el nombre estimaba una sola fila y cruzaba personas con pólizas, y la
+  // búsqueda por apellido tardaba minutos.
   const rows = await sql<CandidateRow[]>`
-    with recursive party_resolution (origin_id, resolved_id) as (
-      select id, id from party
+    with recursive selected_version as materialized (
+      select distinct on (selected.policy_id) selected.*
+      from policy_version selected
+      where selected.effective_to is null or selected.effective_to > ${asOf}::date
+      -- La vigente a esa fecha o, si todavía no empezó (una renovación cargada antes de su
+      -- inicio), la próxima: así se ven su tomador y su estado.
+      order by selected.policy_id, selected.effective_from > ${asOf}::date,
+        abs(selected.effective_from - ${asOf}::date), selected.version_number desc
+    ), party_resolution (origin_id, resolved_id) as (
+      select holder_ids.id, holder_ids.id
+      from (select distinct holder_party_id as id from selected_version) holder_ids
       union all
       select resolution.origin_id, current_party.merged_into_party_id
       from party_resolution resolution
       join party current_party on current_party.id = resolution.resolved_id
       where current_party.merged_into_party_id is not null
-    ), canonical_party as (
+    ), canonical_party as materialized (
       select resolution.origin_id, resolution.resolved_id as canonical_id
       from party_resolution resolution
       join party canonical on canonical.id = resolution.resolved_id
       where canonical.merged_into_party_id is null
+    ), matched as materialized (
+      select
+        p.id as policy_id,
+        p.policy_number,
+        i.id as insurer_id,
+        i.canonical_name as insurer_name,
+        holder.id as holder_party_id,
+        holder.kind as holder_kind,
+        coalesce(
+          nullif(concat_ws(' ', pp.first_name, pp.last_name), ''),
+          op.trade_name,
+          op.legal_name
+        ) as holder_display_name,
+        pp.dni as holder_dni,
+        op.cuit as holder_cuit,
+        pv.id as current_version_id,
+        pv.version_number,
+        pv.effective_from,
+        pv.effective_to,
+        pv.term_start_date,
+        pv.term_end_date,
+        pv.status as version_status
+      from policy p
+      join insurer i on i.id = p.insurer_id
+      left join selected_version pv on pv.policy_id = p.id
+      left join canonical_party resolved_holder on resolved_holder.origin_id = pv.holder_party_id
+      left join party holder on holder.id = resolved_holder.canonical_id
+      left join person_profile pp on pp.party_id = holder.id
+      left join organization_profile op on op.party_id = holder.id
+      where (${firstName}::text is null or pp.first_name ilike '%' || ${firstName}::text || '%')
+        and (${lastName}::text is null or pp.last_name ilike '%' || ${lastName}::text || '%')
+        and (${dni}::text is null or lower(pp.dni) = lower(${dni}::text))
+        and (${cuit}::text is null or regexp_replace(coalesce(op.cuit, ''), '\\D', '', 'g') = regexp_replace(${cuit}::text, '\\D', '', 'g'))
+        and (
+          ${company}::text is null
+          or op.legal_name ilike '%' || ${company}::text || '%'
+          or op.trade_name ilike '%' || ${company}::text || '%'
+        )
+        and (${policyNumber}::text is null or lower(p.policy_number) = lower(${policyNumber}::text))
+        and (
+          ${insurer}::text is null
+          or i.canonical_name ilike '%' || ${insurer}::text || '%'
+          or exists (
+            select 1 from insurer_alias ia
+            where ia.insurer_id = i.id and ia.alias ilike '%' || ${insurer}::text || '%'
+          )
+        )
+        and (
+          ${plate}::text is null
+          or p.id in (
+            select pvh.policy_id
+            from vehicle v
+            join policy_vehicle pvh on pvh.vehicle_id = v.id
+            where v.plate = ${plate}::text
+          )
+        )
     )
     select
-      p.id as policy_id,
-      p.policy_number,
-      i.id as insurer_id,
-      i.canonical_name as insurer_name,
-      holder.id as holder_party_id,
-      holder.kind as holder_kind,
-      coalesce(
-        nullif(concat_ws(' ', pp.first_name, pp.last_name), ''),
-        op.trade_name,
-        op.legal_name
-      ) as holder_display_name,
-      pp.dni as holder_dni,
-      op.cuit as holder_cuit,
-      pv.id as current_version_id,
-      pv.version_number,
-      pv.effective_from,
-      pv.effective_to,
-      pv.term_start_date,
-      pv.term_end_date,
-      pv.status as version_status,
+      m.*,
       (select count(*)::int from document_link dl
-        where dl.resource_type = 'POLICY' and dl.resource_id = p.id) as document_count,
+        where dl.resource_type = 'POLICY' and dl.resource_id = m.policy_id) as document_count,
       (select count(*)::int from policy_document_reference pdr
-        where pdr.policy_id = p.id) as document_reference_count,
+        where pdr.policy_id = m.policy_id) as document_reference_count,
       (select count(*)::int
         from policy_document_reference pdr
         join external_reference er on er.id = pdr.external_reference_id
-        where pdr.policy_id = p.id and er.resolution_status = 'UNRESOLVED'
+        where pdr.policy_id = m.policy_id and er.resolution_status = 'UNRESOLVED'
       ) as unresolved_reference_count,
       coalesce((
         select array_agg(er.unresolved_reason order by er.id)
           filter (where er.unresolved_reason is not null)
         from policy_document_reference pdr
         join external_reference er on er.id = pdr.external_reference_id
-        where pdr.policy_id = p.id and er.resolution_status = 'UNRESOLVED'
+        where pdr.policy_id = m.policy_id and er.resolution_status = 'UNRESOLVED'
       ), array[]::text[]) as unresolved_reasons
-    from policy p
-    join insurer i on i.id = p.insurer_id
-    left join lateral (
-      select selected.*
-      from policy_version selected
-      where selected.policy_id = p.id
-        and (selected.effective_to is null or selected.effective_to > ${asOf}::date)
-      -- La vigente a esa fecha o, si todavía no empezó (una renovación cargada antes de su
-      -- inicio), la próxima: así se ven su tomador y su estado.
-      order by selected.effective_from > ${asOf}::date, abs(selected.effective_from - ${asOf}::date), selected.version_number desc
-      limit 1
-    ) pv on true
-    left join canonical_party resolved_holder on resolved_holder.origin_id = pv.holder_party_id
-    left join party holder on holder.id = resolved_holder.canonical_id
-    left join person_profile pp on pp.party_id = holder.id
-    left join organization_profile op on op.party_id = holder.id
-    where (${firstName}::text is null or pp.first_name ilike '%' || ${firstName}::text || '%')
-      and (${lastName}::text is null or pp.last_name ilike '%' || ${lastName}::text || '%')
-      and (${dni}::text is null or lower(pp.dni) = lower(${dni}::text))
-      and (${cuit}::text is null or regexp_replace(coalesce(op.cuit, ''), '\\D', '', 'g') = regexp_replace(${cuit}::text, '\\D', '', 'g'))
-      and (
-        ${company}::text is null
-        or op.legal_name ilike '%' || ${company}::text || '%'
-        or op.trade_name ilike '%' || ${company}::text || '%'
-      )
-      and (${policyNumber}::text is null or lower(p.policy_number) = lower(${policyNumber}::text))
-      and (
-        ${insurer}::text is null
-        or i.canonical_name ilike '%' || ${insurer}::text || '%'
-        or exists (
-          select 1 from insurer_alias ia
-          where ia.insurer_id = i.id and ia.alias ilike '%' || ${insurer}::text || '%'
-        )
-      )
-      and (
-        ${plate}::text is null
-        or p.id in (
-          select pvh.policy_id
-          from vehicle v
-          join policy_vehicle pvh on pvh.vehicle_id = v.id
-          where v.plate = ${plate}::text
-        )
-      )
-    order by i.canonical_name, p.policy_number, p.id
+    from matched m
+    order by m.insurer_name, m.policy_number, m.policy_id
   `
 
   if (rows.length === 0) return { state: 'NO_RESULTS', candidates: [] }
