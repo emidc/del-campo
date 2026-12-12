@@ -4119,3 +4119,13 @@ a.leyenda-resumen__fila:hover {
   border: 0;
 }
 
+
+/* Pólizas en la ficha del cliente: importes alineados a la derecha y vigencia en una línea. */
+.tabla-polizas-cliente .importe {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tabla-polizas-cliente .vigencia {
+  white-space: nowrap;
+}

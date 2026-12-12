@@ -32,7 +32,7 @@ import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fechaDeHoy } from '@/lib/criterios'
-import { fecha, instante } from '@/lib/formato'
+import { fecha, importe, instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import {
@@ -466,12 +466,16 @@ export default async function PartePage({
             <p className="meta">Sin pólizas vigentes.</p>
           ) : (
             <div className="desborde">
-              <table>
+              <table className="tabla-polizas-cliente">
                 <thead>
                   <tr>
                     <th>Póliza</th>
                     <th>Aseguradora</th>
+                    <th>Tipo de riesgo</th>
+                    <th>Productor</th>
                     <th>Vigencia</th>
+                    <th className="importe">Prima</th>
+                    <th className="importe">Premio</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -481,11 +485,15 @@ export default async function PartePage({
                         <Link href={`/poliza/${candidato.policyId}`}>{candidato.policyNumber}</Link>
                       </td>
                       <td>{candidato.insurer.name}</td>
-                      <td>
+                      <td>{candidato.riskType ?? '—'}</td>
+                      <td>{candidato.producer ?? '—'}</td>
+                      <td className="vigencia">
                         {candidato.currentVersion === null
                           ? 'Sin versión vigente a la fecha consultada'
                           : `${fecha(candidato.currentVersion.termStartDate)} → ${fecha(candidato.currentVersion.termEndDate)}`}
                       </td>
+                      <td className="importe">{importe(candidato.premium, candidato.currency)}</td>
+                      <td className="importe">{importe(candidato.totalPremium, candidato.currency)}</td>
                     </tr>
                   ))}
                 </tbody>

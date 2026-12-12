@@ -12,6 +12,7 @@ export type {
   InsurerSummary,
   PartyMembershipSummary,
   PartyOverview,
+  PartyPolicy,
   PolicyCandidate,
   PolicyDetail,
   PolicySearchCriteria,
