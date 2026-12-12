@@ -1,4 +1,4 @@
-import { AccesoABuscar, Logo } from './_componentes/Cabecera'
+import { AccesoABuscar, AccesoABuscarPoliza, Logo } from './_componentes/Cabecera'
 import { Navegacion } from './_componentes/Navegacion'
 
 /**
@@ -11,6 +11,7 @@ export default function Cargando() {
       <header className="superior">
         <Logo />
         <AccesoABuscar />
+        <AccesoABuscarPoliza />
       </header>
       <Navegacion pie={null} />
       <p className="sr" role="status">

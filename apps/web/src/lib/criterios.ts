@@ -1,6 +1,6 @@
 import type { PolicySearchCriteria } from '@del-campo/api'
 
-/** Los siete candidatos de `DOMAIN.md` §65. Ni uno más: la búsqueda está acotada a eso. */
+/** Los siete candidatos de `DOMAIN.md` §65 y la patente de un automotor de la póliza. */
 export const CAMPOS = [
   { nombre: 'nombre', etiqueta: 'Nombre' },
   { nombre: 'apellido', etiqueta: 'Apellido' },
@@ -9,6 +9,7 @@ export const CAMPOS = [
   { nombre: 'empresa', etiqueta: 'Empresa' },
   { nombre: 'poliza', etiqueta: 'Número de póliza' },
   { nombre: 'aseguradora', etiqueta: 'Aseguradora' },
+  { nombre: 'patente', etiqueta: 'Patente' },
 ] as const
 
 export type ValorDeParametro = string | string[] | undefined
@@ -28,6 +29,7 @@ export interface Valores {
   readonly empresa: string
   readonly poliza: string
   readonly aseguradora: string
+  readonly patente: string
 }
 
 export interface CriteriosLeidos {
@@ -51,6 +53,7 @@ export const leerCriterios = (
     empresa: texto(params.empresa),
     poliza: texto(params.poliza),
     aseguradora: texto(params.aseguradora),
+    patente: texto(params.patente),
   }
 
   if (CAMPOS.every((campo) => valores[campo.nombre] === '')) {
@@ -68,6 +71,7 @@ export const leerCriterios = (
     ...(valores.empresa === '' ? {} : { company: valores.empresa }),
     ...(valores.poliza === '' ? {} : { policyNumber: valores.poliza }),
     ...(valores.aseguradora === '' ? {} : { insurer: valores.aseguradora }),
+    ...(valores.patente === '' ? {} : { plate: valores.patente }),
   }
 
   return { valores, criterios }
