@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
-import { cloudApiConfigProblem, cloudApiSender, redactErrorTitle, type CloudApiConfig } from './cloud-api.ts'
+import { cloudApiConfigProblem, cloudApiSender, cloudApiTemplateSender, redactErrorTitle, type CloudApiConfig } from './cloud-api.ts'
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8')
@@ -45,6 +45,33 @@ describe('cliente de envío de Cloud API', () => {
       to: '15550199001',
       type: 'text',
       text: { preview_url: false, body: 'Hola' },
+    })
+  })
+
+  it('envía una plantilla con sus variables posicionales en el cuerpo', async () => {
+    const { fetch, calls } = fakeFetch(() => json(fixture('send-accepted.real-redacted.json'), 200))
+    const send = cloudApiTemplateSender({ ...CONFIG, fetch })
+    const outcome = await send('15550199001', { name: 'seguimiento', language: 'es_AR', parameters: ['Ana', 'Victoria', 'la renovación'] })
+    assert.deepEqual(outcome, { kind: 'accepted', wamid: 'wamid.SYNTH-OUTBOUND-0001' })
+    assert.deepEqual(JSON.parse(calls[0]?.init.body ?? ''), {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: '15550199001',
+      type: 'template',
+      template: {
+        name: 'seguimiento',
+        language: { code: 'es_AR' },
+        components: [
+          {
+            type: 'body',
+            parameters: [
+              { type: 'text', text: 'Ana' },
+              { type: 'text', text: 'Victoria' },
+              { type: 'text', text: 'la renovación' },
+            ],
+          },
+        ],
+      },
     })
   })
 

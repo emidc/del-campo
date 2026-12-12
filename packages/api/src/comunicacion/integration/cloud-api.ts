@@ -1,4 +1,4 @@
-// Cliente de envío de texto de WhatsApp Cloud API, sin una capa abstracta encima.
+// Cliente de envío de WhatsApp Cloud API, texto y plantillas, sin una capa abstracta encima.
 //
 // Request basado en el contrato de Meta; éxito contrastado con una respuesta real
 // redactada del owner. Los errores siguen siendo fixtures documentados, no capturas.
@@ -33,6 +33,15 @@ export type SendOutcome =
   | { readonly kind: 'unconfirmed'; readonly reason: string }
 
 export type TextSender = (to: string, body: string) => Promise<SendOutcome>
+
+/** Una plantilla aprobada, con los valores de sus variables en orden. */
+export interface TemplateMessage {
+  readonly name: string
+  readonly language: string
+  readonly parameters: readonly string[]
+}
+
+export type TemplateSender = (to: string, template: TemplateMessage) => Promise<SendOutcome>
 
 /** Motivo por el que la configuración no sirve, o `null`. No cita el token. */
 export const cloudApiConfigProblem = (config: CloudApiConfig): string | null => {
@@ -72,26 +81,21 @@ const rejected = (status: number, payload: unknown): SendOutcome => {
   return { kind: 'rejected', code, title: redactErrorTitle(message) }
 }
 
-export const cloudApiSender = (config: CloudApiConfig): TextSender => {
+/** El POST a `/messages` con el contenido del mensaje (`type` y lo suyo), clasificado como arriba. */
+const cloudApiPost = (config: CloudApiConfig): ((to: string, content: Obj) => Promise<SendOutcome>) => {
   const problem = cloudApiConfigProblem(config)
   if (problem !== null) throw new Error(problem)
   const base = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
   const endpoint = `${base}/${config.apiVersion}/${config.phoneNumberId}/messages`
   const doFetch = config.fetch ?? fetch
 
-  return async (to, body) => {
+  return async (to, content) => {
     let response: Response
     try {
       response = await doFetch(endpoint, {
         method: 'POST',
         headers: { authorization: `Bearer ${config.accessToken}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to,
-          type: 'text',
-          text: { preview_url: false, body },
-        }),
+        body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, ...content }),
         signal: AbortSignal.timeout(config.timeoutMs ?? SEND_TIMEOUT_MS),
       })
     } catch (error) {
@@ -115,4 +119,26 @@ export const cloudApiSender = (config: CloudApiConfig): TextSender => {
     if (response.status >= 400 && response.status < 500) return rejected(response.status, payload)
     return { kind: 'unconfirmed', reason: `la API respondió HTTP ${String(response.status)}` }
   }
+}
+
+export const cloudApiSender = (config: CloudApiConfig): TextSender => {
+  const post = cloudApiPost(config)
+  return (to, body) => post(to, { type: 'text', text: { preview_url: false, body } })
+}
+
+/**
+ * Envía una plantilla aprobada con variables posicionales en el cuerpo. Los botones de
+ * respuesta rápida no llevan nada en el envío: salen como se aprobaron.
+ */
+export const cloudApiTemplateSender = (config: CloudApiConfig): TemplateSender => {
+  const post = cloudApiPost(config)
+  return (to, template) =>
+    post(to, {
+      type: 'template',
+      template: {
+        name: template.name,
+        language: { code: template.language },
+        components: [{ type: 'body', parameters: template.parameters.map((text) => ({ type: 'text', text })) }],
+      },
+    })
 }

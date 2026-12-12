@@ -3,9 +3,10 @@
 // enviar. Cloud API no ofrece cómo verificar si un envío salió, así que lo que no se
 // sabe queda `unconfirmed`, visible en el hilo, y lo decide el operador.
 
+import { IDIOMA_DE_PLANTILLAS, problemaDePlantilla, textoDePlantilla, type NombreDePlantilla } from '../domain/plantillas.ts'
 import { isIdempotencyKey, replyBodyProblem, visibleAttemptState, type AttemptState } from '../domain/reply.ts'
 import { serviceWindow } from '../domain/window.ts'
-import type { SendOutcome, TextSender } from '../integration/cloud-api.ts'
+import type { SendOutcome, TemplateSender, TextSender } from '../integration/cloud-api.ts'
 import {
   bodyDigest,
   findAttempt,
@@ -121,33 +122,22 @@ const prepare = async (
   return { kind: 'send', attemptId, participant: { ...participant, waId: participant.waId } }
 }
 
-export const sendReply = async (deps: ReplyDeps, request: ReplyRequest): Promise<ReplyResult> => {
-  const now = deps.now ?? (() => new Date())
-  const log = deps.log ?? (() => undefined)
-  const phase: Phase = deps.phase ?? ((op) => op(deps.sql))
-  const { idempotencyKey: key, body } = request
+type Log = (line: string) => void
 
-  if (!isIdempotencyKey(key)) return { kind: 'invalid', reason: 'la clave de idempotencia no es válida' }
-  const bodyProblem = replyBodyProblem(body)
-  if (bodyProblem !== null) return { kind: 'invalid', reason: bodyProblem }
-
-  // Fase 1: la clave queda persistida antes de llamar a la API (R-20). Corre en
-  // su propia transacción, que termina antes de la llamada: la red nunca corre dentro de
-  // una transacción.
-  const prepared = await phase((sql) => prepare(sql, deps, request, now))
-  if (prepared.kind === 'done') return prepared.result
-  const { attemptId, participant } = prepared
-
-  let outcome: SendOutcome
-  try {
-    outcome = await deps.send(participant.waId, body)
-  } catch {
-    outcome = { kind: 'unconfirmed', reason: 'error inesperado al llamar a la API' }
-  }
-
-  // Fase 2: el resultado. Si la persona fue dada de baja mientras se enviaba, esta fase no
-  // corre y el intento queda `pending`, que el hilo muestra como sin confirmar: no se
-  // pierde ni se registra a nombre de quien ya no tiene acceso.
+/**
+ * Fase 2: el resultado del envío del intento. Si la persona fue dada de baja mientras se
+ * enviaba, esta fase no corre y el intento queda `pending`, que el hilo muestra como sin
+ * confirmar: no se pierde ni se registra a nombre de quien ya no tiene acceso.
+ */
+const settle = async (
+  deps: { readonly phoneNumberId: string },
+  phase: Phase,
+  now: () => Date,
+  log: Log,
+  sent: { readonly attemptId: number; readonly participant: Participant & { readonly waId: string }; readonly body: string },
+  outcome: SendOutcome,
+): Promise<ReplyResult> => {
+  const { attemptId, participant, body } = sent
   if (outcome.kind === 'rejected') {
     const result: ReplyResult = outcome
     await phase(async (sql) => {
@@ -192,4 +182,91 @@ export const sendReply = async (deps: ReplyDeps, request: ReplyRequest): Promise
     log(`intento ${String(attemptId)}: aceptado sin persistir`)
     return result
   }
+}
+
+export const sendReply = async (deps: ReplyDeps, request: ReplyRequest): Promise<ReplyResult> => {
+  const now = deps.now ?? (() => new Date())
+  const log = deps.log ?? (() => undefined)
+  const phase: Phase = deps.phase ?? ((op) => op(deps.sql))
+  const { idempotencyKey: key, body } = request
+
+  if (!isIdempotencyKey(key)) return { kind: 'invalid', reason: 'la clave de idempotencia no es válida' }
+  const bodyProblem = replyBodyProblem(body)
+  if (bodyProblem !== null) return { kind: 'invalid', reason: bodyProblem }
+
+  // Fase 1: la clave queda persistida antes de llamar a la API (R-20). Corre en
+  // su propia transacción, que termina antes de la llamada: la red nunca corre dentro de
+  // una transacción.
+  const prepared = await phase((sql) => prepare(sql, deps, request, now))
+  if (prepared.kind === 'done') return prepared.result
+  const { attemptId, participant } = prepared
+
+  let outcome: SendOutcome
+  try {
+    outcome = await deps.send(participant.waId, body)
+  } catch {
+    outcome = { kind: 'unconfirmed', reason: 'error inesperado al llamar a la API' }
+  }
+  return settle(deps, phase, now, log, { attemptId, participant, body }, outcome)
+}
+
+export interface TemplateDeps extends Omit<ReplyDeps, 'send'> {
+  readonly sendTemplate: TemplateSender
+}
+
+export interface TemplateRequest {
+  readonly idempotencyKey: string
+  /** El teléfono, como `wa_id`: el de la conversación o el de la ficha del cliente. */
+  readonly waId: string
+  readonly template: NombreDePlantilla
+  /** Los valores de las variables, en orden. */
+  readonly values: readonly string[]
+}
+
+/**
+ * Envía una plantilla aprobada: se puede aunque la ventana de 24 h esté cerrada, y también
+ * a quien nunca escribió. Mismo orden que una respuesta: el intento se persiste antes de
+ * llamar a la API, con el texto que le llega al cliente, que queda en el hilo.
+ */
+export const sendTemplate = async (deps: TemplateDeps, request: TemplateRequest): Promise<ReplyResult> => {
+  const now = deps.now ?? (() => new Date())
+  const log = deps.log ?? (() => undefined)
+  const phase: Phase = deps.phase ?? ((op) => op(deps.sql))
+  const { idempotencyKey: key, waId, template, values } = request
+
+  if (!isIdempotencyKey(key)) return { kind: 'invalid', reason: 'la clave de idempotencia no es válida' }
+  if (!/^\d{8,15}$/.test(waId)) return { kind: 'no-phone' }
+  const problem = problemaDePlantilla(template, values)
+  if (problem !== null) return { kind: 'invalid', reason: problem }
+  const body = textoDePlantilla(template, values)
+
+  // La clave no se reusa para otro teléfono: el teléfono no está en el texto que se compara.
+  const again = (attempt: AttemptRow): ReplyResult => (attempt.waId === waId ? fromExisting(attempt, body, now()) : { kind: 'key-reused' })
+  const prepared = await phase(async (sql): Promise<Prepared> => {
+    const existing = await findAttempt(sql, key)
+    if (existing !== null) return { kind: 'done', result: again(existing) }
+    const attemptId = await insertAttempt(sql, {
+      key,
+      phoneNumberId: deps.phoneNumberId,
+      waId,
+      bsuid: null,
+      body,
+      createdBy: deps.author ?? null,
+    })
+    if (attemptId === null) {
+      const winner = await findAttempt(sql, key)
+      return { kind: 'done', result: winner === null ? { kind: 'in-progress' } : again(winner) }
+    }
+    return { kind: 'send', attemptId, participant: { waId, bsuid: null } }
+  })
+  if (prepared.kind === 'done') return prepared.result
+  const { attemptId, participant } = prepared
+
+  let outcome: SendOutcome
+  try {
+    outcome = await deps.sendTemplate(waId, { name: template, language: IDIOMA_DE_PLANTILLAS, parameters: values })
+  } catch {
+    outcome = { kind: 'unconfirmed', reason: 'error inesperado al llamar a la API' }
+  }
+  return settle(deps, phase, now, log, { attemptId, participant, body }, outcome)
 }

@@ -1,11 +1,21 @@
 'use server'
 
-// Comentario de renovación y mails al cliente desde la tabla: la póliza nueva, desde
-// Renovaciones, y el recordatorio de una cuota, desde Pagos. Pasan por el guard de sesión y
-// por `conDatos`.
+// Comentario de renovación y envíos al cliente desde la tabla, por mail o por WhatsApp: la
+// póliza nueva, desde Renovaciones, y el recordatorio de una cuota, desde Pagos. Pasan por el
+// guard de sesión y por `conDatos`.
 
-import type { MailAlCliente, ResultadoDeEnvio } from '@del-campo/api'
-import { comentarRenovacion, enviarMailDePago, enviarMailDeRenovacion, prepararMailDePago, prepararMailDeRenovacion } from '@del-campo/api'
+import type { MailAlCliente, ResultadoDeEnvio, ResultadoDeWhatsapp, WhatsappAlCliente } from '@del-campo/api'
+import {
+  comentarRenovacion,
+  enviarMailDePago,
+  enviarMailDeRenovacion,
+  enviarWhatsappDePago,
+  enviarWhatsappDeRenovacion,
+  prepararMailDePago,
+  prepararMailDeRenovacion,
+  prepararWhatsappDePago,
+  prepararWhatsappDeRenovacion,
+} from '@del-campo/api'
 
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -78,5 +88,69 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     if (error instanceof Error && 'digest' in error) throw error
     console.error('renovaciones: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
     return { ok: false, error: AVISOS.INCIERTO }
+  }
+}
+
+export type WhatsappPreparado = WhatsappAlCliente | { readonly estado: 'ERROR' }
+
+/** La plantilla de WhatsApp precargada, para el modal: la póliza nueva o, con `cuota`, su recordatorio. */
+export async function prepararEnvioPorWhatsapp(poliza: string, cuota: number | null): Promise<WhatsappPreparado> {
+  const principal = await requireAdmitted()
+  try {
+    return await consultar(cuota === null ? prepararWhatsappDeRenovacion(principal, poliza) : prepararWhatsappDePago(principal, poliza, cuota))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('renovaciones: no se pudo preparar el WhatsApp', error instanceof Error ? error.name : 'error')
+    return { estado: 'ERROR' }
+  }
+}
+
+const AVISOS_DE_WHATSAPP: Readonly<Record<Exclude<ResultadoDeWhatsapp['estado'], 'ENVIADO' | 'RECHAZADO'>, string>> = {
+  SIN_CONFIGURAR: 'El envío por WhatsApp no está configurado.',
+  SIN_CONECTAR: 'El envío por WhatsApp no está configurado.',
+  RECONECTAR: 'El envío por WhatsApp no está configurado.',
+  INEXISTENTE: 'No se encontró la póliza.',
+  INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
+  PAGADA: 'La cuota ya está marcada como pagada.',
+  DESTINATARIO: 'Elegí uno de los teléfonos del cliente.',
+  TEXTO: 'Completá los campos, en una línea y hasta 200 caracteres cada uno.',
+  INCIERTO:
+    'WhatsApp no confirmó el envío y puede haber salido: quedó en la conversación como intento sin confirmar. Revisala antes de volver a enviarlo.',
+  EN_CURSO: 'Este envío ya está en curso.',
+  REPETIDO:
+    'Ya hubo un envío desde esta ventana que no se confirmó y puede haber salido. Revisá la conversación: para mandar otro, cerrá y volvé a abrir.',
+}
+
+/** `nuevaClave`: no salió nada, así que el próximo intento va como un envío nuevo. */
+export type ResultadoDeEnvioPorWhatsapp = null | { readonly ok: true } | { readonly ok: false; readonly error: string; readonly nuevaClave: boolean }
+
+export async function enviarPorWhatsapp(_previo: ResultadoDeEnvioPorWhatsapp, form: FormData): Promise<ResultadoDeEnvioPorWhatsapp> {
+  const principal = await requireAdmitted()
+  const texto = (campo: string): string => {
+    const valor = form.get(campo)
+    return typeof valor === 'string' ? valor : ''
+  }
+  // Las variables editables llegan como `variable-N`; el resto lo arma el servidor.
+  const valores: Record<number, string> = {}
+  for (const [campo, valor] of form.entries()) {
+    const numero = /^variable-([1-9]\d?)$/.exec(campo)?.[1]
+    if (numero !== undefined && typeof valor === 'string') valores[Number(numero)] = valor
+  }
+  const pedido = { polizaId: texto('poliza'), para: texto('para'), clave: texto('clave'), valores }
+  const cuota = texto('cuota')
+  try {
+    const resultado = await consultar(
+      cuota === '' ? enviarWhatsappDeRenovacion(principal, pedido) : enviarWhatsappDePago(principal, { ...pedido, cuota: Number(cuota) }),
+    )
+    if (resultado.estado === 'ENVIADO') return { ok: true }
+    if (resultado.estado === 'RECHAZADO')
+      return { ok: false, error: `WhatsApp rechazó el envío y no salió (${resultado.detalle}). Probá por mail.`, nuevaClave: true }
+    // Con un intento que pudo haber salido, la clave sigue: otro clic no lo manda de nuevo.
+    const pudoSalir = resultado.estado === 'INCIERTO' || resultado.estado === 'EN_CURSO' || resultado.estado === 'REPETIDO'
+    return { ok: false, error: AVISOS_DE_WHATSAPP[resultado.estado], nuevaClave: !pudoSalir }
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('renovaciones: no se pudo enviar el WhatsApp', error instanceof Error ? error.name : 'error')
+    return { ok: false, error: AVISOS_DE_WHATSAPP.INCIERTO, nuevaClave: false }
   }
 }

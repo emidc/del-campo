@@ -16,7 +16,7 @@ import {
   type DeliveryHealth,
 } from './application/conversations.ts'
 import { sendReply, type Phase, type ReplyResult } from './application/reply.ts'
-import { cloudApiConfigProblem, cloudApiSender, type TextSender } from './integration/cloud-api.ts'
+import { cloudApiConfigProblem, cloudApiSender, cloudApiTemplateSender, type TemplateSender, type TextSender } from './integration/cloud-api.ts'
 import { listConversationParties } from './persistence/clientes.ts'
 import { destinatarioDelAviso } from './domain/avisos.ts'
 import { conversationParticipant } from './persistence/conversations.ts'
@@ -47,6 +47,7 @@ export interface Conversaciones {
 
 export interface EnvioConfigurado {
   readonly send: TextSender
+  readonly sendTemplate: TemplateSender
   readonly phoneNumberId: string
 }
 
@@ -60,7 +61,7 @@ export const envioConfigurado = (env: Readonly<Record<string, string | undefined
     ...(base === '' ? {} : { baseUrl: base }),
   }
   if (cloudApiConfigProblem(config) !== null) return null
-  return { send: cloudApiSender(config), phoneNumberId: config.phoneNumberId }
+  return { send: cloudApiSender(config), sendTemplate: cloudApiTemplateSender(config), phoneNumberId: config.phoneNumberId }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

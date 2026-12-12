@@ -5,21 +5,24 @@
 // Registrar refacturación (sus piezas están en `poliza/FormularioDePoliza`). Una póliza ya
 // renovada muestra el número de la nueva: abre el mismo formulario de Renovar para
 // completarla, y lleva un tic cuando el equipo la marcó con la información completa. Con la
-// información completa, debajo aparece el botón para enviarla al cliente por mail; una vez
-// enviada, el tic pasa a ser el ícono del mail, que lleva al mail enviado.
+// información completa, debajo aparecen los botones para enviarla al cliente por mail y por
+// WhatsApp; una vez enviada, el tic pasa a ser el ícono del canal (los dos si salió por los
+// dos), que lleva a lo enviado. Un WhatsApp que no se entregó va en ámbar y el tic sigue.
 
 import type { Envio, InsurerOption, RenewalItem } from '@del-campo/api'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
-import { IconoCorreo, IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea } from '@/app/_componentes/Iconos'
-import { importeEditable, instante } from '@/lib/formato'
+import { IconoCorreo, IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea, IconoWhatsapp } from '@/app/_componentes/Iconos'
+import { importeEditable } from '@/lib/formato'
 
 import { editarPoliza, registrarRefacturacion, renovar } from '../poliza/acciones'
 import type { Valores } from '../poliza/FormularioDePoliza'
 import { Campo, CampoDrive, CamposDelAlta, ModalDeFormulario as Modal } from '../poliza/FormularioDePoliza'
 import { EnvioPorMail } from './EnvioPorMail'
+import { EnvioPorWhatsapp } from './EnvioPorWhatsapp'
+import { IndicadorDeEnvio, llego } from './IndicadorDeEnvio'
 
 /** Un enlace con forma de botón chico, ícono y nombre emergente. */
 export const AccionEnlace = ({ href, nombre, children }: { readonly href: string; readonly nombre: string; readonly children: ReactNode }) => (
@@ -99,20 +102,6 @@ const sumarAnio = (fecha: string): string => {
   return d.toISOString().slice(0, 10)
 }
 
-/** El último envío de la póliza nueva, en lugar del tic: lleva al mail enviado. */
-const Enviada = ({ envio }: { readonly envio: Envio }) => {
-  const nombre = `Enviada por mail a ${envio.para} · ${envio.por} · ${instante(envio.en)}`
-  return envio.hiloId === null ? (
-    <span className="enviada" role="img" aria-label={nombre} title={nombre}>
-      <IconoCorreo />
-    </span>
-  ) : (
-    <Link href={`/correos/${envio.hiloId}`} className="enviada" aria-label={nombre} title={nombre}>
-      <IconoCorreo />
-    </Link>
-  )
-}
-
 export function Seguimiento({
   item,
   companias,
@@ -130,7 +119,7 @@ export function Seguimiento({
   /** Lo que ya se le envió al cliente de la póliza nueva, del más nuevo al más viejo. */
   readonly envios: readonly Envio[]
 }) {
-  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | 'mail' | null>(null)
+  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | 'mail' | 'whatsapp' | null>(null)
   const cerrar = () => { setModal(null); }
   const actuales: Valores = {
     inicio: item.termStartDate,
@@ -147,7 +136,9 @@ export function Seguimiento({
   const sucesora = item.successor
   const hoy = new Date().toISOString().slice(0, 10)
   const porMail = envios.find((e) => e.canal === 'EMAIL' && e.motivo === 'RENOVACION')
+  const porWhatsapp = envios.find((e) => e.canal === 'WHATSAPP' && e.motivo === 'RENOVACION')
   const completa = sucesora?.complete === true
+  const enviada = llego(porMail) || llego(porWhatsapp)
 
   return (
     <div className="acciones-seguimiento">
@@ -160,19 +151,28 @@ export function Seguimiento({
             aria-label={`Editar la póliza nueva ${item.successorPolicyNumber ?? ''}${completa ? ', información completa' : ''}`}
           >
             Nueva: {item.successorPolicyNumber}
-            {completa && porMail === undefined ? (
+            {completa && !enviada ? (
               <span className="tic-completa" aria-hidden="true" title="Información completa">
                 ✓
               </span>
             ) : null}
           </button>
-          {completa && porMail !== undefined ? <Enviada envio={porMail} /> : null}
+          {completa && porMail !== undefined ? <IndicadorDeEnvio envio={porMail} que="Enviada" /> : null}
+          {completa && porWhatsapp !== undefined ? <IndicadorDeEnvio envio={porWhatsapp} que="Enviada" /> : null}
         </div>
       ) : null}
       {item.successorPolicyId !== null && completa ? (
-        <AccionBoton nombre={porMail === undefined ? 'Enviar la póliza por mail' : 'Enviar de nuevo por mail'} onClick={() => { setModal('mail'); }}>
-          <IconoCorreo />
-        </AccionBoton>
+        <>
+          <AccionBoton nombre={porMail === undefined ? 'Enviar la póliza por mail' : 'Enviar de nuevo por mail'} onClick={() => { setModal('mail'); }}>
+            <IconoCorreo />
+          </AccionBoton>
+          <AccionBoton
+            nombre={porWhatsapp === undefined ? 'Enviar la póliza por WhatsApp' : 'Enviar de nuevo por WhatsApp'}
+            onClick={() => { setModal('whatsapp'); }}
+          >
+            <IconoWhatsapp />
+          </AccionBoton>
+        </>
       ) : null}
       {gestion}
       {item.caseId === null && item.successorPolicyId === null ? (
@@ -258,6 +258,9 @@ export function Seguimiento({
           abierto
           onCerrar={cerrar}
         />
+      ) : null}
+      {item.successorPolicyId !== null && completa && modal === 'whatsapp' ? (
+        <EnvioPorWhatsapp poliza={item.successorPolicyId} titulo={`Enviar la póliza ${item.successorPolicyNumber ?? ''} por WhatsApp`} onCerrar={cerrar} />
       ) : null}
 
       <Modal

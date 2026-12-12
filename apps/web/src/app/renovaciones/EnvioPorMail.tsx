@@ -48,6 +48,9 @@ export function EnvioPorMail({
   const dialogo = useRef<HTMLDialogElement>(null)
   const router = useRouter()
   const [mail, setMail] = useState<MailPreparado | null>(null)
+  // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido,
+  // y se perdería lo que la persona corrigió.
+  const [texto, setTexto] = useState({ para: '', asunto: '', cuerpo: '' })
   const [estado, enviar] = useActionState<ResultadoDeEnvioPorMail, FormData>(enviarPorMail, null)
   const ultimo = useRef<ResultadoDeEnvioPorMail>(null)
 
@@ -61,7 +64,9 @@ export function EnvioPorMail({
     setMail(null)
     prepararEnvioPorMail(poliza, cuota).then(
       (preparado) => {
-        if (vigente) setMail(preparado)
+        if (!vigente) return
+        setMail(preparado)
+        if (preparado.estado === 'LISTO') setTexto({ para: preparado.destinatarios[0] ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
       },
       () => {
         if (vigente) setMail({ estado: 'ERROR' })
@@ -115,7 +120,7 @@ export function EnvioPorMail({
                   {mail.destinatarios.length === 1 ? (
                     <input name="para" value={mail.destinatarios[0]} readOnly aria-readonly="true" />
                   ) : (
-                    <select name="para" defaultValue={mail.destinatarios[0]} required>
+                    <select name="para" value={texto.para} onChange={(e) => { setTexto({ ...texto, para: e.target.value }); }} required>
                       {mail.destinatarios.map((d) => (
                         <option key={d} value={d}>
                           {d}
@@ -128,10 +133,17 @@ export function EnvioPorMail({
                   <input value={`${mail.de} (tu Gmail)`} readOnly aria-readonly="true" />
                 </Campo>
                 <Campo etiqueta="Asunto" ancho>
-                  <input name="asunto" defaultValue={mail.asunto} maxLength={ASUNTO_MAXIMO} required />
+                  <input name="asunto" value={texto.asunto} onChange={(e) => { setTexto({ ...texto, asunto: e.target.value }); }} maxLength={ASUNTO_MAXIMO} required />
                 </Campo>
                 <Campo etiqueta="Mensaje" ancho>
-                  <textarea name="cuerpo" defaultValue={mail.cuerpo} rows={16} maxLength={CUERPO_MAXIMO} required />
+                  <textarea
+                    name="cuerpo"
+                    value={texto.cuerpo}
+                    onChange={(e) => { setTexto({ ...texto, cuerpo: e.target.value }); }}
+                    rows={16}
+                    maxLength={CUERPO_MAXIMO}
+                    required
+                  />
                 </Campo>
                 {mail.firma === null ? null : (
                   <div className="campo campo--ancho">
