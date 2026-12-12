@@ -465,6 +465,36 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
   })
 })
 
+describe('Party -> Policies — datos de la versión para la tabla de la ficha', () => {
+  it('trae tipo de riesgo, productor, prima, premio y moneda de la versión vigente (la cerrada no los tiene)', async () => {
+    await inRollbackTransaction(async (tx) => {
+      const fixture = await createFixture(tx)
+      await tx`
+        update policy_version set product_reference = 'Integral de comercio', producer = 'Productor sintético', premium = 12345.5, total_premium = 15000, currency = 'ARS'
+        where policy_id = ${fixture.policyOneId} and version_number = 2
+      `
+      const person = await getPartyOverview(tx, fixture.personOneId, AS_OF, MEMBERSHIP_AT)
+      const organization = await getPartyOverview(tx, fixture.organizationId, AS_OF, MEMBERSHIP_AT)
+
+      assert.ok(person)
+      const [poliza] = person.policies
+      assert.ok(poliza)
+      assert.deepEqual(
+        { riskType: poliza.riskType, producer: poliza.producer, premium: poliza.premium, totalPremium: poliza.totalPremium, currency: poliza.currency },
+        { riskType: 'Integral de comercio', producer: 'Productor sintético', premium: '12345.5', totalPremium: '15000', currency: 'ARS' },
+      )
+
+      assert.ok(organization)
+      const [sinDatos] = organization.policies
+      assert.ok(sinDatos)
+      assert.deepEqual(
+        { riskType: sinDatos.riskType, producer: sinDatos.producer, premium: sinDatos.premium, totalPremium: sinDatos.totalPremium },
+        { riskType: null, producer: null, premium: null, totalPremium: null },
+      )
+    })
+  })
+})
+
 describe('OrganizationMembership — instante zonado y limites [validFrom, validTo)', () => {
   it('incluye el inicio exacto, conserva limites intradia y excluye el fin exacto', async () => {
     await inRollbackTransaction(async (tx) => {

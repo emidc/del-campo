@@ -158,9 +158,28 @@ export interface PartyOverview {
   readonly rating: string | null
   /** Sólo empresas: hasta 500 caracteres, tipo oración (0038). */
   readonly activity: string | null
-  readonly policies: readonly PolicyCandidate[]
+  readonly policies: readonly PartyPolicy[]
   readonly organizations: readonly PartyMembershipSummary[]
   readonly contacts: readonly PartyMembershipSummary[]
+}
+
+/** Una póliza del cliente, con los datos de la versión que se muestra que lista su ficha. */
+export interface PartyPolicy extends PolicyCandidate {
+  /** El «Riesgo» de Zoho (`product_reference`). */
+  readonly riskType: string | null
+  readonly producer: string | null
+  readonly premium: string | null
+  /** Premio: prima más impuestos y recargos. */
+  readonly totalPremium: string | null
+  readonly currency: string | null
+}
+
+interface PartyPolicyRow extends CandidateRow {
+  readonly product_reference: string | null
+  readonly producer: string | null
+  readonly premium: string | null
+  readonly total_premium: string | null
+  readonly currency: string | null
 }
 
 interface CandidateRow {
@@ -762,8 +781,10 @@ const policiesForParty = async (
   sql: QueryExecutor,
   partyId: string,
   asOf: string,
-): Promise<PolicyCandidate[]> => {
-  const rows = await sql<CandidateRow[]>`
+): Promise<PartyPolicy[]> => {
+  // Los importes y el tipo de riesgo salen de la misma versión elegida en el lateral:
+  // una sola consulta, sin una ida a la base por póliza.
+  const rows = await sql<PartyPolicyRow[]>`
     with recursive party_resolution (origin_id, resolved_id) as (
       select id, id from party
       union all
@@ -798,6 +819,11 @@ const policiesForParty = async (
       pv.term_start_date,
       pv.term_end_date,
       pv.status as version_status,
+      pv.product_reference,
+      pv.producer,
+      pv.premium::text,
+      pv.total_premium::text,
+      pv.currency,
       (select count(*)::int from document_link dl
         where dl.resource_type = 'POLICY' and dl.resource_id = p.id) as document_count,
       (select count(*)::int from policy_document_reference pdr
@@ -832,7 +858,14 @@ const policiesForParty = async (
     where resolved_holder.canonical_id = ${partyId}
     order by i.canonical_name, p.policy_number, p.id
   `
-  return rows.map(candidateFromRow)
+  return rows.map((row) => ({
+    ...candidateFromRow(row),
+    riskType: row.product_reference,
+    producer: row.producer,
+    premium: row.premium,
+    totalPremium: row.total_premium,
+    currency: row.currency,
+  }))
 }
 
 const membershipFromRow = (row: MembershipRow): PartyMembershipSummary => ({
