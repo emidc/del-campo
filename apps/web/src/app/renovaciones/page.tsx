@@ -220,6 +220,15 @@ export default async function RenovacionesPage({
             cuenta: o.cuenta,
           }))}
         />
+        <form className={`filtro filtro--texto${f.tomador === undefined ? '' : ' filtro--activo'}`} method="get" action="/renovaciones" role="search">
+          {[...new URLSearchParams(enlace({ tomador: undefined }).split('?')[1] ?? '')].map(([clave, valor], i) => (
+            <input key={`${clave}-${String(i)}`} type="hidden" name={clave} value={valor} />
+          ))}
+          <label className="filtro__boton">
+            <span className="filtro__etiqueta">Tomador</span>
+            <input name="tomador" type="search" defaultValue={f.tomador ?? ''} placeholder="Todos" autoComplete="off" />
+          </label>
+        </form>
         {hayFiltros(f, hoy) ? (
           <Link href="/renovaciones" className="filtros__limpiar">
             Limpiar filtros

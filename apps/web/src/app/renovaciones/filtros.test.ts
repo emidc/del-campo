@@ -133,3 +133,19 @@ describe('conjuntos de filtros', () => {
     assert.deepEqual(conjuntos(HOY, [{ id: 'otra', name: 'Sancor' }]).map((c) => c.nombre), ['Pago en efectivo'])
   })
 })
+
+describe('filtro por tomador', () => {
+  it('busca parte del nombre sin distinguir mayúsculas ni tildes y queda en el enlace', () => {
+    const items = [
+      item(1, { holderName: 'ACHAVAL FERRER SA' }),
+      item(2, { holderName: 'María Eugenia Saguan' }),
+      item(3, { holderName: null }),
+    ]
+    const f = leerFiltros({ tomador: '  maria eug ' }, HOY)
+    assert.equal(f.tomador, 'maria eug')
+    assert.deepEqual(filtrar(items, f).map((r) => r.policyNumber), ['2'])
+    assert.equal(enlace(f, {}, HOY), '/renovaciones?tomador=maria+eug')
+    assert.equal(enlace(f, { tomador: undefined }, HOY), '/renovaciones')
+    assert.equal(leerFiltros({ tomador: '   ' }, HOY).tomador, undefined)
+  })
+})
