@@ -2,10 +2,11 @@
 // toda consulta, corre por `conDatos`: como `broker_app`, a nombre de quien mira, con RLS
 // decidiendo. Todo el equipo ve todas las conversaciones (decisión de Emiliano, 15/11/2026).
 
-import { addContactPoint, createProspect, listTeamMembers, type NewProspect, type TeamMemberProfile } from '@del-campo/db'
+import { addContactPoint, createProspect, getOwnProfile, listTeamMembers, type NewProspect, type TeamMemberProfile } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import { sql } from '../db.ts'
+import { saludoDe } from '../envios/plantillas.ts'
 import type { Principal } from '../session/admission.ts'
 import {
   conversationMessages,
@@ -15,10 +16,11 @@ import {
   type ConversationSummary,
   type DeliveryHealth,
 } from './application/conversations.ts'
-import { sendReply, type Phase, type ReplyResult } from './application/reply.ts'
+import { sendReply, sendTemplate, type Phase, type ReplyResult } from './application/reply.ts'
 import { cloudApiConfigProblem, cloudApiSender, cloudApiTemplateSender, type TemplateSender, type TextSender } from './integration/cloud-api.ts'
 import { listConversationParties } from './persistence/clientes.ts'
 import { destinatarioDelAviso } from './domain/avisos.ts'
+import { limpiarVariable, partesDe, type Parte } from './domain/plantillas.ts'
 import { conversationParticipant } from './persistence/conversations.ts'
 import type { Conexion } from './persistence/database.ts'
 
@@ -135,6 +137,23 @@ export interface Conversacion {
   readonly avisaA: TeamMemberProfile | null
   /** Si este entorno tiene configurado el envío por Cloud API. */
   readonly envioConfigurado: boolean
+  /** La plantilla de seguimiento precargada, para retomar la conversación con la ventana cerrada. */
+  readonly seguimiento: Seguimiento
+}
+
+export interface Seguimiento {
+  /** El texto aprobado, en partes: 1 saludo, 2 quien envía, 3 el motivo. */
+  readonly partes: readonly Parte[]
+  /** Por el nombre de pila del cliente, o el de su perfil de WhatsApp si no está identificado. */
+  readonly saludo: string
+  /** El nombre de quien mira; vacío si no lo cargó, y entonces lo escribe. */
+  readonly quienEnvia: string
+}
+
+/** El nombre y apellido de quien está en sesión, si lo cargó. */
+const nombreDeQuienEnvia = async (tx: Conexion): Promise<string> => {
+  const perfil = await getOwnProfile(tx)
+  return perfil?.hasDisplayName === true ? perfil.name.trim() : ''
 }
 
 export const conversacion = async (principal: Principal, id: number): Promise<Conversacion | null> => {
@@ -144,7 +163,15 @@ export const conversacion = async (principal: Principal, id: number): Promise<Co
     if (hilo === null) return null
     const clientes = (await listConversationParties(tx)).filter((c) => c.conversationId === id)
     const avisaA = destinatarioDelAviso(clientes.map((c) => c.ownerUserId), await listTeamMembers(tx))
-    return { hilo, clientes: clientes.map(({ partyId, name, prospect }) => ({ partyId, name, prospect })), avisaA }
+    const [cliente] = clientes
+    const [pila] = cliente === undefined ? [] : await tx<{ nombre: string | null }[]>`
+      select first_name as nombre from person_profile where party_id = ${cliente.partyId}`
+    const seguimiento: Seguimiento = {
+      partes: partesDe('seguimiento'),
+      saludo: cliente === undefined ? saludoDe(hilo.label.profileName, null) : saludoDe(pila?.nombre ?? null, cliente.name),
+      quienEnvia: await nombreDeQuienEnvia(tx),
+    }
+    return { hilo, clientes: clientes.map(({ partyId, name, prospect }) => ({ partyId, name, prospect })), avisaA, seguimiento }
   })
   if (leida === null) return null
   return { ...leida, entregas: await deliveryHealth(conexion), envioConfigurado: envioConfigurado() !== null }
@@ -242,13 +269,54 @@ export const responderCon = async (
 export const responderConversacion = (principal: Principal, respuesta: Respuesta): Promise<ResultadoDeRespuesta> =>
   responderCon(sql(), principal, envioConfigurado(), respuesta)
 
+export interface PedidoDeSeguimiento {
+  readonly idempotencyKey: string
+  readonly conversationId: number
+  readonly saludo: string
+  /** Completa «…la gestión que solicitaste sobre …»: obligatorio, para que Meta la cobre como utilidad. */
+  readonly motivo: string
+  /** Sólo cuenta si quien envía no tiene su nombre cargado. */
+  readonly quienEnvia: string
+}
+
+/**
+ * Envía la plantilla de seguimiento a la conversación: con la ventana cerrada es la única forma
+ * de escribirle, y cuando responde se abre la ventana. Queda en el hilo a nombre de quien la
+ * envía, como una respuesta.
+ */
+export const enviarSeguimientoCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  envio: EnvioConfigurado | null,
+  pedido: PedidoDeSeguimiento,
+): Promise<ResultadoDeRespuesta> => {
+  if (envio === null) return { kind: 'not-configured' }
+  const phase: Phase = (op) => conDatos(conexion, principal, op)
+  const leido = await phase(async (tx) => {
+    const [fila] = await tx<{ id: string | null }[]>`select authz.usuario() as id`
+    const participante = await conversationParticipant(tx, pedido.conversationId)
+    return { author: fila?.id ?? null, participante, nombre: await nombreDeQuienEnvia(tx) }
+  })
+  if (leido.participante === null) return { kind: 'not-found' }
+  const { waId } = leido.participante.participant
+  if (waId === null) return { kind: 'no-phone' }
+  const valores = [pedido.saludo, leido.nombre === '' ? pedido.quienEnvia : leido.nombre, pedido.motivo].map(limpiarVariable)
+  return sendTemplate(
+    { sql: conexion, phase, author: leido.author, sendTemplate: envio.sendTemplate, phoneNumberId: envio.phoneNumberId },
+    { idempotencyKey: pedido.idempotencyKey, waId, template: 'seguimiento', values: valores },
+  )
+}
+
+export const enviarSeguimiento = (principal: Principal, pedido: PedidoDeSeguimiento): Promise<ResultadoDeRespuesta> =>
+  enviarSeguimientoCon(sql(), principal, envioConfigurado(), pedido)
+
 /** Lo que se le dice a la persona por cada resultado de un envío. */
 export const MENSAJE_DE_RESPUESTA: Readonly<Record<ResultadoDeRespuesta['kind'], string>> = {
   sent: 'Enviado.',
   rejected: 'WhatsApp rechazó el envío. No se envió nada.',
   unconfirmed: 'No se sabe si el mensaje salió. Queda en el hilo como intento sin confirmar: revisá antes de reenviar.',
   'in-progress': 'Este envío ya está en curso.',
-  invalid: 'El mensaje no es válido.',
+  invalid: 'El mensaje no es válido: revisá que no falte ningún dato.',
   'key-reused': 'El texto cambió respecto del intento anterior. Volvé a enviarlo.',
   'not-found': 'La conversación no existe.',
   'no-phone': 'El participante no tiene teléfono: no se puede responder desde acá.',

@@ -23,6 +23,7 @@ import { instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { NuevoProspecto } from './NuevoProspecto'
+import { PlantillaDeSeguimiento } from './PlantillaDeSeguimiento'
 
 export const dynamic = 'force-dynamic'
 
@@ -70,9 +71,11 @@ export default async function ConversacionPage({
       ? 'El envío de WhatsApp todavía no está configurado en Broker OS.'
       : !hilo.window.open
         ? hilo.window.closesAt === null
-          ? 'Sólo se puede responder dentro de las 24 h desde su último mensaje, y todavía no escribió.'
-          : `La ventana de 24 h se cerró el ${instante(hilo.window.closesAt)}. Hasta que vuelva a escribir, no se le puede mandar texto libre.`
+          ? 'Todavía no escribió: sólo se le puede mandar la plantilla de seguimiento. Cuando responda, se abre la ventana de 24 h para escribirle.'
+          : `La ventana de 24 h se cerró el ${instante(hilo.window.closesAt)}: sólo se le puede mandar la plantilla de seguimiento. Cuando responda, se vuelve a abrir.`
         : null
+  // Con la ventana cerrada, la plantilla de seguimiento reemplaza al texto libre.
+  const conPlantilla = hilo.canReply && c.envioConfigurado && !hilo.window.open
 
   return (
     <main className="envoltorio">
@@ -187,7 +190,10 @@ export default async function ConversacionPage({
         </p>
       )}
       {impedimento !== null ? (
-        <p className="estado">{impedimento}</p>
+        <>
+          <p className="estado">{impedimento}</p>
+          {conPlantilla ? <PlantillaDeSeguimiento conversacion={hilo.id} clave={randomUUID()} seguimiento={c.seguimiento} /> : null}
+        </>
       ) : (
         <form action={responder} className="buscador">
           <input type="hidden" name="id" value={hilo.id} />

@@ -16,6 +16,7 @@ import {
   avisosPendientesCon,
   conversacionesCon,
   crearProspectoDeConversacionCon,
+  enviarSeguimientoCon,
   responderCon,
   vincularConversacionCon,
   type EnvioConfigurado,
@@ -151,6 +152,37 @@ describe('sección Comunicación (T-0066)', () => {
       const [intento] = await tx<{ state: string; error_code: number }[]>`select state, error_code from communication.outbound_attempt`
       assert.deepEqual({ ...intento }, { state: 'rejected', error_code: 131047 })
       assert.equal((await tx`select 1 from communication.message where direction = 'outbound'`).length, 0)
+    })
+  })
+
+  it('con la ventana cerrada, la plantilla de seguimiento sale con el saludo, quien envía y el motivo', async () => {
+    await descartable(async (tx) => {
+      await sembrar(tx)
+      await tx`update communication.message set wa_timestamp = now() - interval '3 days'`
+      const conv = (await conversacionesCon(tx, principal('sub-com'))).conversaciones.find((c) => c.profileName === 'Ana')
+      assert.ok(conv)
+      assert.equal(conv.window.open, false)
+      const enviados: string[] = []
+      const sender = envio({ kind: 'accepted', wamid: 'wamid.SINT-SEGUIMIENTO' }, enviados)
+      // Sin su nombre cargado en Equipo, quien envía lo escribe.
+      const pedido = { idempotencyKey: KEY, conversationId: conv.id, saludo: 'Ana', motivo: ' la renovación de\ntu póliza ', quienEnvia: 'Victoria' }
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), sender, pedido)).kind, 'sent')
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), sender, pedido)).kind, 'sent')
+      assert.deepEqual(enviados, ['5492615550101: seguimiento Ana | Victoria | la renovación de tu póliza'])
+      const [saliente] = await tx<{ body: string }[]>`select body from communication.message where direction = 'outbound'`
+      assert.ok(saliente?.body.startsWith('Hola Ana 👋 Soy Victoria, de Del Campo Broker.'))
+
+      await tx`update app_user set display_name = 'Victoria González' where email = 'sub-com@sintetico.test'`
+      const otro = { ...pedido, idempotencyKey: '00000000-0000-4000-8000-000000000002', quienEnvia: 'Otro nombre' }
+      const otroSender = envio({ kind: 'accepted', wamid: 'wamid.SINT-SEGUIMIENTO-2' }, enviados)
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), otroSender, otro)).kind, 'sent')
+      assert.equal(enviados.at(-1), '5492615550101: seguimiento Ana | Victoria González | la renovación de tu póliza', 'con el nombre cargado, va ese')
+
+      const sinMotivo = { ...pedido, idempotencyKey: '00000000-0000-4000-8000-000000000003', motivo: '  ' }
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), sender, sinMotivo)).kind, 'invalid')
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), sender, { ...pedido, conversationId: 999999 })).kind, 'not-found')
+      assert.equal((await enviarSeguimientoCon(tx, principal('sub-com'), null, pedido)).kind, 'not-configured')
+      assert.equal(enviados.length, 2)
     })
   })
 
