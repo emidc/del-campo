@@ -17,7 +17,7 @@ import type { MapaAseguradoras } from './catalog.ts'
 import type { Ejecutor } from './db.ts'
 import { riesgoCanonico } from '../valores-canonicos.ts'
 import { datosDePoliza } from './datos-de-poliza.ts'
-import { CAMPOS_ENDOSO, CAMPOS_POLIZA } from './zoho-fields.ts'
+import { CAMPOS_ENDOSO, CAMPOS_POLIZA, facturaDeEndoso, pagoDeEndoso } from './zoho-fields.ts'
 import type { ClaseDeFallo } from './failure-classes.ts'
 
 const INICIO_SCOPE = '2026-01-01'
@@ -311,14 +311,16 @@ export const importarEndosos = async (
     const fin = fila.raw[CAMPOS_ENDOSO.finVigencia]
 
     await sql`
-      insert into endorsement (policy_id, number, kind, effective_from, effective_to, source_reference)
+      insert into endorsement (policy_id, number, kind, effective_from, effective_to, source_reference, invoice_number, payment_status)
       values (
         ${version.policy_id},
         ${vacioComoNulo(fila.raw[CAMPOS_ENDOSO.numeroDeEndoso])},
         ${vacioComoNulo(fila.raw[CAMPOS_ENDOSO.tipoEndoso]) ?? 'DESCONOCIDO'},
         ${fechaValida(inicio) ? inicio : null},
         ${fechaValida(fin) ? fin : null},
-        ${fila.source_record_id}
+        ${fila.source_record_id},
+        ${facturaDeEndoso(fila.raw[CAMPOS_ENDOSO.nroDeFactura])},
+        ${pagoDeEndoso(fila.raw[CAMPOS_ENDOSO.pago])}
       )
       on conflict (source_reference) do nothing
     `

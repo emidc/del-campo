@@ -1,4 +1,5 @@
 import {
+  ENDORSEMENT_KINDS,
   automotoresDePoliza,
   cancelOption,
   cuotasDePoliza,
@@ -6,6 +7,7 @@ import {
   latestBatch,
   policy,
   riskTypeHasVehicles,
+  siguienteEndoso,
   tieneCuotas,
   todayInMendoza,
 } from '@del-campo/api'
@@ -22,8 +24,11 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { anular, editarCampo, eliminar } from '../acciones'
 
+import { AgregarEndoso } from './AgregarEndoso'
 import { EditarEndoso } from './EditarEndoso'
 import { EstadoAnulable } from './EstadoAnulable'
+import { HistorialPorPartes } from './HistorialPorPartes'
+import { CeldaDePago } from './PagoDeEndoso'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,8 +42,14 @@ export default async function PolizaPage({
   const principal = await requireAdmitted()
   const { id } = await params
   const asOf = fechaDeHoy()
-  const [lote, vista, automotores, cuotas] = await consultar(
-    Promise.all([latestBatch(principal), policy(principal, id, asOf), automotoresDePoliza(principal, id), cuotasDePoliza(principal, id)]),
+  const [lote, vista, automotores, cuotas, siguiente] = await consultar(
+    Promise.all([
+      latestBatch(principal),
+      policy(principal, id, asOf),
+      automotoresDePoliza(principal, id),
+      cuotasDePoliza(principal, id),
+      siguienteEndoso(principal, id),
+    ]),
   )
   if (vista === null) notFound()
 
@@ -284,79 +295,108 @@ export default async function PolizaPage({
         </section>
       ) : null}
 
-      <h2>Historial de versiones</h2>
-      <div className="desborde">
-        <table>
-          <thead>
-            <tr>
-              <th>Versión</th>
-              <th>Vigencia del período</th>
-              <th>Tomador</th>
-              <th>Estado</th>
-              <th>Prima</th>
-              <th>Premio</th>
-              <th>Renovación</th>
-              <th>Endoso</th>
-              <th>Tipo de endoso</th>
-              <th>Documento</th>
-              <th aria-label="Acciones" />
-            </tr>
-          </thead>
-          <tbody>
-            {detail.history.map((entrada) => (
-              <tr key={entrada.id} className={entrada.endorsement === null ? undefined : 'fila-editable'}>
-                <td>{entrada.versionNumber}</td>
-                <td>
-                  {fecha(entrada.termStartDate)} → {fecha(entrada.termEndDate)}
-                </td>
-                <td>{entrada.holder.displayName}</td>
-                <td>{estadoDePoliza(entrada.effectiveTo === null ? effectiveStatus(entrada.status, entrada.termEndDate, hoy) : entrada.status)}</td>
-                <td>{importe(entrada.premium, entrada.currency)}</td>
-                <td>{importe(entrada.totalPremium, entrada.currency)}</td>
-                <td>{entrada.renewalMode === 'AUTOMATIC' ? 'Automática' : 'Manual'}</td>
-                <td>{entrada.endorsement?.number ?? '—'}</td>
-                <td>{tipoDeEndoso(entrada.endorsement?.kind)}</td>
-                <td>
-                  {entrada.endorsement?.driveUrl == null ? (
-                    '—'
-                  ) : (
-                    <a href={entrada.endorsement.driveUrl} target="_blank" rel="noreferrer">
-                      Abrir endoso
-                    </a>
-                  )}
-                </td>
-                <td className="celda-lapiz">
-                  {entrada.endorsement === null ? null : (
-                    <EditarEndoso
-                      poliza={detail.policyId}
-                      endoso={entrada.endorsement.id}
-                      numero={entrada.endorsement.number ?? ''}
-                      drive={entrada.endorsement.driveUrl ?? ''}
-                      rigeDesde={entrada.endorsement.effectiveFrom ?? entrada.effectiveFrom}
-                      condiciones={
-                        entrada.effectiveTo !== null
-                          ? null
-                          : {
-                              inicio: entrada.termStartDate,
-                              fin: entrada.termEndDate,
-                              prima: importeEditable(entrada.premium),
-                              premio: importeEditable(entrada.totalPremium),
-                              suma: importeEditable(entrada.sumInsured),
-                              moneda: entrada.currency ?? '',
-                              productor: entrada.producer ?? '',
-                              riesgo: entrada.productReference ?? '',
-                              pago: entrada.paymentMethod ?? '',
-                              renovacion: entrada.renewalMode,
-                            }
-                      }
-                    />
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="encabezado-tarjeta">
+        <h2>Historial de versiones</h2>
+        {actual === undefined || !editable ? null : (
+          <AgregarEndoso
+            poliza={detail.policyId}
+            numeroDePoliza={detail.policyNumber}
+            siguiente={siguiente}
+            hoy={hoy}
+            tipos={ENDORSEMENT_KINDS}
+            actuales={{
+              inicio: actual.termStartDate,
+              fin: actual.termEndDate,
+              prima: importeEditable(actual.premium),
+              premio: importeEditable(actual.totalPremium),
+              suma: importeEditable(actual.sumInsured),
+              moneda: actual.currency ?? '',
+              productor: actual.producer ?? '',
+              riesgo: actual.productReference ?? '',
+              pago: actual.paymentMethod ?? '',
+              renovacion: actual.renewalMode,
+            }}
+          />
+        )}
       </div>
+      <HistorialPorPartes
+        encabezado={
+          <tr>
+            <th>Versión</th>
+            <th>Vigencia del período</th>
+            <th>Estado</th>
+            <th>Prima</th>
+            <th>Premio</th>
+            <th>Endoso</th>
+            <th>Tipo de endoso</th>
+            <th>Factura</th>
+            <th>Pago</th>
+            <th>Documento</th>
+            <th aria-label="Acciones" />
+          </tr>
+        }
+        filas={detail.history.map((entrada) => (
+          <tr key={entrada.id} className={entrada.endorsement === null ? undefined : 'fila-editable'}>
+            <td>{entrada.versionNumber}</td>
+            <td>
+              {fecha(entrada.termStartDate)} → {fecha(entrada.termEndDate)}
+            </td>
+            <td>{estadoDePoliza(entrada.effectiveTo === null ? effectiveStatus(entrada.status, entrada.termEndDate, hoy) : entrada.status)}</td>
+            <td>{importe(entrada.premium, entrada.currency)}</td>
+            <td>{importe(entrada.totalPremium, entrada.currency)}</td>
+            <td>{entrada.endorsement?.number ?? '—'}</td>
+            <td>{tipoDeEndoso(entrada.endorsement?.kind)}</td>
+            <td>{guion(entrada.endorsement?.invoiceNumber ?? null)}</td>
+            {entrada.endorsement === null ? (
+              <td>—</td>
+            ) : (
+              <CeldaDePago
+                poliza={detail.policyId}
+                endoso={entrada.endorsement.id}
+                numero={entrada.endorsement.number ?? ''}
+                pago={entrada.endorsement.paymentStatus}
+              />
+            )}
+            <td>
+              {entrada.endorsement?.driveUrl == null ? (
+                '—'
+              ) : (
+                <a href={entrada.endorsement.driveUrl} target="_blank" rel="noreferrer">
+                  Abrir endoso
+                </a>
+              )}
+            </td>
+            <td className="celda-lapiz">
+              {entrada.endorsement === null ? null : (
+                <EditarEndoso
+                  poliza={detail.policyId}
+                  endoso={entrada.endorsement.id}
+                  numero={entrada.endorsement.number ?? ''}
+                  drive={entrada.endorsement.driveUrl ?? ''}
+                  factura={entrada.endorsement.invoiceNumber ?? ''}
+                  rigeDesde={entrada.endorsement.effectiveFrom ?? entrada.effectiveFrom}
+                  condiciones={
+                    entrada.effectiveTo !== null
+                      ? null
+                      : {
+                          inicio: entrada.termStartDate,
+                          fin: entrada.termEndDate,
+                          prima: importeEditable(entrada.premium),
+                          premio: importeEditable(entrada.totalPremium),
+                          suma: importeEditable(entrada.sumInsured),
+                          moneda: entrada.currency ?? '',
+                          productor: entrada.producer ?? '',
+                          riesgo: entrada.productReference ?? '',
+                          pago: entrada.paymentMethod ?? '',
+                          renovacion: entrada.renewalMode,
+                        }
+                  }
+                />
+              )}
+            </td>
+          </tr>
+        ))}
+      />
 
       <h2>Vínculos documentales registrados</h2>
       {detail.documents.length === 0 ? (

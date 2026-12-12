@@ -1,6 +1,6 @@
 'use server'
 
-// Acciones de póliza: edición por campo y borrado desde la ficha; renovación,
+// Acciones de póliza: edición por campo, endosos y borrado desde la ficha; renovación,
 // refacturación y edición de la póliza nueva desde Renovaciones. Cada una vuelve a pasar
 // por el guard de sesión y por `conDatos`; la base decide. Devuelven `{ ok }` o
 // `{ error }` para que el formulario quede abierto si algo falla.
@@ -15,6 +15,7 @@ import {
   eliminarPoliza,
   esUuid,
   isPolicyField,
+  pagoDeEndoso,
   refacturar,
   renovarPoliza,
 } from '@del-campo/api'
@@ -115,16 +116,24 @@ export async function renovar(_previo: Resultado, form: FormData): Promise<Resul
   return { ok: true }
 }
 
-export async function registrarRefacturacion(_previo: Resultado, form: FormData): Promise<Resultado> {
+/**
+ * Registra un endoso como versión nueva de la póliza. Desde Renovaciones es una
+ * refacturación; desde la ficha, el tipo que elija la persona, con factura y pago.
+ */
+export async function registrarEndoso(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const poliza = texto(form, 'poliza')
   const numero = Number.parseInt(texto(form, 'endoso'), 10)
+  const tipo = texto(form, 'tipo')
   const resultado = await intentar(
     refacturar(principal, {
       ...condiciones(form),
       policyId: poliza,
       effectiveFrom: texto(form, 'desde'),
       endorsementNumber: Number.isNaN(numero) ? 0 : numero,
+      ...(tipo === '' ? {} : { kind: tipo }),
+      invoiceNumber: texto(form, 'factura'),
+      paymentStatus: texto(form, 'estadoPago'),
     }),
   )
   if (resultado === null) return error(FALLO)
@@ -152,6 +161,7 @@ export async function editarEndoso(_previo: Resultado, form: FormData): Promise<
       endorsementId: texto(form, 'endoso'),
       number: texto(form, 'numero'),
       driveUrl: texto(form, 'drive'),
+      ...(form.has('factura') ? { invoiceNumber: texto(form, 'factura') } : {}),
       ...(conCondiciones ? { terms: condiciones(form) } : {}),
     }),
   )
@@ -160,6 +170,18 @@ export async function editarEndoso(_previo: Resultado, form: FormData): Promise<
   if (resultado.kind === 'not_found') return error('No se encontró el endoso.')
   revalidatePath(`/poliza/${poliza}`)
   revalidatePath('/renovaciones')
+  return { ok: true }
+}
+
+/** Cambia el pago de un endoso desde el historial: pendiente, cancelado o vacío. */
+export async function cambiarPagoDeEndoso(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const poliza = texto(form, 'poliza')
+  const resultado = await intentar(pagoDeEndoso(principal, poliza, texto(form, 'endoso'), texto(form, 'valor')))
+  if (resultado === null) return error(FALLO)
+  if (resultado.kind === 'invalid') return error(resultado.message)
+  if (resultado.kind === 'not_found') return error('No se encontró el endoso.')
+  revalidatePath(`/poliza/${poliza}`)
   return { ok: true }
 }
 

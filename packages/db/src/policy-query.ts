@@ -67,6 +67,10 @@ export interface EndorsementSummary {
   readonly effectiveFrom: string | null
   /** El documento del endoso en Drive, si el equipo lo cargó. */
   readonly driveUrl: string | null
+  /** El número de la factura del endoso. */
+  readonly invoiceNumber: string | null
+  /** Si el endoso está pago (`CANCELADO`) o todavía no (`PENDIENTE`); sin dato, `null`. */
+  readonly paymentStatus: 'PENDIENTE' | 'CANCELADO' | null
 }
 
 export interface PolicyVersionHistoryEntry extends CurrentPolicyVersion {
@@ -217,6 +221,8 @@ interface HistoryRow {
   readonly endorsement_kind: string | null
   readonly endorsement_effective_from: DateValue | null
   readonly endorsement_drive_url: string | null
+  readonly endorsement_invoice_number: string | null
+  readonly endorsement_payment_status: string | null
 }
 
 interface DocumentRow {
@@ -635,7 +641,9 @@ export const getPolicyDetail = async (
         e.number as endorsement_number,
         e.kind as endorsement_kind,
         e.effective_from as endorsement_effective_from,
-        e.drive_url as endorsement_drive_url
+        e.drive_url as endorsement_drive_url,
+        e.invoice_number as endorsement_invoice_number,
+        e.payment_status as endorsement_payment_status
       from policy_version pv
       join canonical_party resolved_holder on resolved_holder.origin_id = pv.holder_party_id
       join party holder on holder.id = resolved_holder.canonical_id
@@ -705,6 +713,10 @@ export const getPolicyDetail = async (
             ? null
             : dateOnly(row.endorsement_effective_from),
           driveUrl: row.endorsement_drive_url,
+          invoiceNumber: row.endorsement_invoice_number,
+          paymentStatus: row.endorsement_payment_status === 'PENDIENTE' || row.endorsement_payment_status === 'CANCELADO'
+            ? row.endorsement_payment_status
+            : null,
         },
   }))
 

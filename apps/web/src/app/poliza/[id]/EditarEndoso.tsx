@@ -1,7 +1,7 @@
 'use client'
 
 // El lápiz de una fila del historial con endoso, y el modal para corregirlo: número,
-// documento en Drive y, si la versión sigue abierta, sus condiciones. Las versiones
+// factura, documento en Drive y, si la versión sigue abierta, sus condiciones. Las versiones
 // cerradas son historia: ahí sólo se corrigen el número y el documento.
 
 import { useState } from 'react'
@@ -17,6 +17,7 @@ export function EditarEndoso({
   endoso,
   numero,
   drive,
+  factura,
   rigeDesde,
   condiciones,
 }: {
@@ -24,6 +25,7 @@ export function EditarEndoso({
   readonly endoso: string
   readonly numero: string
   readonly drive: string
+  readonly factura: string
   /** Desde cuándo rige, para mostrar; no se edita. */
   readonly rigeDesde: string
   /** Las condiciones de la versión, sólo si sigue abierta. */
@@ -38,7 +40,7 @@ export function EditarEndoso({
         {() => (
           <>
             {condiciones === null ? (
-              <p className="meta">Esta versión ya está cerrada: sus condiciones quedan como historia. Se corrigen el número y el documento.</p>
+              <p className="meta">Esta versión ya está cerrada: sus condiciones quedan como historia. Se corrigen el número, la factura y el documento.</p>
             ) : null}
             <input type="hidden" name="poliza" value={poliza} />
             <input type="hidden" name="endoso" value={endoso} />
@@ -51,6 +53,9 @@ export function EditarEndoso({
                 <input type="date" value={rigeDesde} readOnly aria-readonly="true" />
               </Campo>
               {condiciones === null ? null : <CamposDelAlta v={condiciones} />}
+              <Campo etiqueta="Factura">
+                <input name="factura" defaultValue={factura} maxLength={40} />
+              </Campo>
               <CampoDrive etiqueta="Endoso en Google Drive" valor={drive} />
             </div>
           </>

@@ -27,7 +27,7 @@ import { aplicar as aplicarContactos, planificar as planificarContactos } from '
 import type { Canal, Entidad, Existente, ValorZoho } from './contactos-zoho.ts'
 import { datosDePoliza } from './datos-de-poliza.ts'
 import type { Ejecutor } from './db.ts'
-import { CAMPOS_CONTACTO, CAMPOS_CUENTA, CAMPOS_ENDOSO, CAMPOS_POLIZA } from './zoho-fields.ts'
+import { CAMPOS_CONTACTO, CAMPOS_CUENTA, CAMPOS_ENDOSO, CAMPOS_POLIZA, facturaDeEndoso, pagoDeEndoso } from './zoho-fields.ts'
 
 export type Fila = Readonly<Record<string, string | undefined>>
 
@@ -466,10 +466,11 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       continue
     }
     const creado = await sql`
-      insert into endorsement (policy_id, number, kind, effective_from, effective_to, source_reference)
+      insert into endorsement (policy_id, number, kind, effective_from, effective_to, source_reference, invoice_number, payment_status)
       values (
         ${policyId}, ${valor(fila, CAMPOS_ENDOSO.numeroDeEndoso)}, ${valor(fila, CAMPOS_ENDOSO.tipoEndoso) ?? 'DESCONOCIDO'},
-        ${fecha(valor(fila, CAMPOS_ENDOSO.inicioVigencia))}::date, ${fecha(valor(fila, CAMPOS_ENDOSO.finVigencia))}::date, ${zohoId}
+        ${fecha(valor(fila, CAMPOS_ENDOSO.inicioVigencia))}::date, ${fecha(valor(fila, CAMPOS_ENDOSO.finVigencia))}::date, ${zohoId},
+        ${facturaDeEndoso(valor(fila, CAMPOS_ENDOSO.nroDeFactura))}, ${pagoDeEndoso(valor(fila, CAMPOS_ENDOSO.pago))}
       )
       on conflict (source_reference) do nothing
       returning id`

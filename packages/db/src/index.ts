@@ -182,6 +182,7 @@ export type { NoteText, PartyNote } from './party-note.ts'
 // Pólizas y contactos editables desde la app (0023).
 export {
   POLICY_FIELDS,
+  ENDORSEMENT_KINDS,
   POLICY_STATUS,
   cancelOption,
   cleanDriveFileUrl,
@@ -196,6 +197,7 @@ export {
   registerRebilling,
   renewPolicy,
   createPolicy,
+  setEndorsementPayment,
   setPolicyCancelled,
   statusFromZoho,
   todayInMendoza,

@@ -75,17 +75,26 @@ export const importeEditable = (valor: string | null | undefined): string => (va
 const TIPOS_DE_ENDOSO: Readonly<Record<string, string>> = {
   REFACTURACION: 'Refacturación',
   ANULACION: 'Anulación',
+  ACTUALIZACION_SA: 'Actualización de suma asegurada',
+  INCLUSION_DE_UBICACION: 'Inclusión de ubicación',
+  INCLUSION_DE_UNIDAD: 'Inclusión de unidad',
+  EXCLUSION_DE_UNIDAD: 'Exclusión de unidad',
+  OTROS: 'Otros',
   CAMBIODECOBERTURA: 'Cambio de cobertura',
   CAMBIO_COBERTURA: 'Cambio de cobertura',
   CAMBIO_DE_COBERTURA: 'Cambio de cobertura',
 }
 
 /**
- * El tipo de un endoso: Refacturación, Anulación o Cambio de cobertura, sin importar cómo
- * lo haya escrito el origen. Lo desconocido se muestra tal cual; sin endoso, una raya.
+ * El tipo de un endoso (Refacturación, Cambio de cobertura, etc.), sin importar cómo lo
+ * haya escrito el origen. Lo desconocido se muestra tal cual; sin endoso, una raya.
  */
 export const tipoDeEndoso = (kind: string | null | undefined): string => {
   if (kind === null || kind === undefined || kind.trim() === '' || kind === 'DESCONOCIDO') return '—'
   const clave = kind.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, '_')
   return TIPOS_DE_ENDOSO[clave] ?? TIPOS_DE_ENDOSO[clave.replace(/_/g, '')] ?? kind
 }
+
+/** El pago de un endoso: Pendiente, Cancelado o una raya. */
+export const pagoDeEndoso = (pago: string | null | undefined): string =>
+  pago === 'PENDIENTE' ? 'Pendiente' : pago === 'CANCELADO' ? 'Cancelado' : '—'

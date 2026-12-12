@@ -439,7 +439,45 @@ export interface RebillingInput extends PolicyTerms {
    * huecos: los próximos siguen desde el mayor. Si ya está usado en la póliza, no se guarda.
    */
   readonly endorsementNumber: number
+  /** El tipo de endoso (`ENDORSEMENT_KINDS`). Sin tipo, es una refacturación. */
+  readonly kind?: string
+  /** El número de la factura del endoso, si ya se conoce. */
+  readonly invoiceNumber?: string
+  /** `PENDIENTE`, `CANCELADO` o vacío. */
+  readonly paymentStatus?: string
 }
+
+/** Los tipos de endoso que registra el equipo, los mismos que usa Zoho. */
+export const ENDORSEMENT_KINDS = [
+  { code: 'REFACTURACION', label: 'Refacturación' },
+  { code: 'ACTUALIZACION_SA', label: 'Actualización de suma asegurada' },
+  { code: 'CAMBIO_DE_COBERTURA', label: 'Cambio de cobertura' },
+  { code: 'INCLUSION_DE_UBICACION', label: 'Inclusión de ubicación' },
+  { code: 'INCLUSION_DE_UNIDAD', label: 'Inclusión de unidad' },
+  { code: 'EXCLUSION_DE_UNIDAD', label: 'Exclusión de unidad' },
+  { code: 'OTROS', label: 'Otros' },
+] as const
+
+export type EndorsementPayment = 'PENDIENTE' | 'CANCELADO'
+
+/** El pago de un endoso: `PENDIENTE`, `CANCELADO` o `null` si quedó vacío; `undefined` si no vale. */
+export const cleanEndorsementPayment = (valor: string | undefined): EndorsementPayment | null | undefined => {
+  const v = (valor ?? '').trim().toUpperCase()
+  if (v === '') return null
+  return v === 'PENDIENTE' || v === 'CANCELADO' ? v : undefined
+}
+
+const LARGO_DE_FACTURA = 40
+
+/** El número de factura: vacío como `null`; `undefined` si es demasiado largo. */
+const cleanInvoiceNumber = (valor: string | undefined): string | null | undefined => {
+  const v = (valor ?? '').trim()
+  if (v === '') return null
+  return v.length > LARGO_DE_FACTURA ? undefined : v
+}
+
+const FACTURA_INVALIDA = `El número de factura tiene hasta ${String(LARGO_DE_FACTURA)} caracteres.`
+const PAGO_INVALIDO = 'El pago es pendiente, cancelado o vacío.'
 
 export type RebillingResult =
   | { readonly kind: 'ok'; readonly endorsementNumber: number }
@@ -462,8 +500,8 @@ const numeroDeEndosoUsado = async (sql: QueryExecutor, policyId: string, numero:
 }
 
 /**
- * Registra un endoso de refacturación como una nueva versión de la misma póliza. La
- * versión anterior se cierra el día en que rige el endoso y queda en el historial. El
+ * Registra un endoso (por omisión, una refacturación) como una nueva versión de la misma
+ * póliza. La versión anterior se cierra el día en que rige el endoso y queda en el historial. El
  * bloqueo de la póliza ordena a dos personas que guardan a la vez: la segunda ve que el
  * número ya se usó y recibe el siguiente.
  */
@@ -475,6 +513,12 @@ export const registerRebilling = async (sql: QueryExecutor, input: RebillingInpu
     return { kind: 'invalid', message: 'El número de endoso es un entero mayor que cero.' }
   const drive = cleanDriveFileUrl(input.driveUrl)
   if (drive === undefined) return { kind: 'invalid', message: DRIVE_INVALIDO }
+  const tipo = input.kind ?? 'REFACTURACION'
+  if (!ENDORSEMENT_KINDS.some((k) => k.code === tipo)) return { kind: 'invalid', message: 'Elegí el tipo de endoso.' }
+  const factura = cleanInvoiceNumber(input.invoiceNumber)
+  if (factura === undefined) return { kind: 'invalid', message: FACTURA_INVALIDA }
+  const pago = cleanEndorsementPayment(input.paymentStatus)
+  if (pago === undefined) return { kind: 'invalid', message: PAGO_INVALIDO }
 
   const [poliza] = await sql<{ id: string }[]>`select id from policy where id = ${input.policyId} for update`
   if (poliza === undefined) return { kind: 'not_found' }
@@ -486,15 +530,16 @@ export const registerRebilling = async (sql: QueryExecutor, input: RebillingInpu
     select id, version_number, to_char(effective_from, 'YYYY-MM-DD') as effective_from, holder_party_id, status
     from policy_version where policy_id = ${poliza.id} and effective_to is null
     order by version_number desc limit 1`
-  if (anterior === undefined) return { kind: 'invalid', message: 'La póliza no tiene una versión abierta para refacturar.' }
+  if (anterior === undefined) return { kind: 'invalid', message: 'La póliza no tiene una versión abierta para endosar.' }
   if (input.effectiveFrom <= anterior.effective_from)
     return { kind: 'invalid', message: 'El endoso tiene que regir después del inicio de la versión actual.' }
 
   const [maximo] = await sql<{ n: number }[]>`select max(version_number) as n from policy_version where policy_id = ${poliza.id}`
   const [endoso] = await sql<{ id: string }[]>`
-    insert into endorsement (policy_id, number, kind, effective_from, source_reference, drive_url)
+    insert into endorsement (policy_id, number, kind, effective_from, source_reference, drive_url, invoice_number, payment_status)
     values (
-      ${poliza.id}, ${String(numero)}, 'REFACTURACION', ${input.effectiveFrom}::date, ${`broker-os:${crypto.randomUUID()}`}, ${drive}
+      ${poliza.id}, ${String(numero)}, ${tipo}, ${input.effectiveFrom}::date, ${`broker-os:${crypto.randomUUID()}`}, ${drive},
+      ${factura}, ${pago}
     )
     returning id`
   if (endoso === undefined) throw new Error('el endoso no se guardó')
@@ -526,6 +571,8 @@ export interface EndorsementEdit {
   /** El número como lo escribe la persona. Si no cambió, se acepta aunque no sea un entero (vino de Zoho). */
   readonly number: string
   readonly driveUrl: string
+  /** El número de factura. Sin el campo, no se toca. */
+  readonly invoiceNumber?: string
   /** Las condiciones de la versión que originó el endoso. Sólo si esa versión sigue abierta. */
   readonly terms?: PolicyTerms
 }
@@ -551,6 +598,8 @@ export const updateEndorsement = async (sql: QueryExecutor, input: EndorsementEd
   }
   const drive = cleanDriveFileUrl(input.driveUrl)
   if (drive === undefined) return invalido(DRIVE_INVALIDO)
+  const factura = input.invoiceNumber === undefined ? null : cleanInvoiceNumber(input.invoiceNumber)
+  if (factura === undefined) return invalido(FACTURA_INVALIDA)
   let condiciones: { readonly version: string; readonly terms: CleanTerms } | null = null
   if (input.terms !== undefined) {
     const terms = cleanTerms(input.terms)
@@ -564,6 +613,7 @@ export const updateEndorsement = async (sql: QueryExecutor, input: EndorsementEd
   await sql`
     update endorsement set number = ${cambiaNumero ? String(Number(numero)) : endoso.number}, drive_url = ${drive}
     where id = ${endoso.id}`
+  if (input.invoiceNumber !== undefined) await sql`update endorsement set invoice_number = ${factura} where id = ${endoso.id}`
   if (condiciones !== null) {
     const t = condiciones.terms
     await sql`
@@ -577,6 +627,27 @@ export const updateEndorsement = async (sql: QueryExecutor, input: EndorsementEd
   await sql`
     insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
     values (authz.usuario(), 'app', 'policy.update_endorsement', 'policy', ${input.policyId}, 'ok')`
+  return { kind: 'ok' }
+}
+
+/**
+ * Cambia el pago de un endoso desde el historial: pendiente, cancelado o vacío. Vale también
+ * para endosos de versiones cerradas: el pago no es una condición de la versión.
+ */
+export const setEndorsementPayment = async (
+  sql: QueryExecutor,
+  policyId: string,
+  endorsementId: string,
+  valor: string,
+): Promise<EditResult> => {
+  const pago = cleanEndorsementPayment(valor)
+  if (pago === undefined) return invalido(PAGO_INVALIDO)
+  const cambiados = await sql`
+    update endorsement set payment_status = ${pago} where id = ${endorsementId} and policy_id = ${policyId} returning id`
+  if (cambiados.length === 0) return { kind: 'not_found' }
+  await sql`
+    insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+    values (authz.usuario(), 'app', 'policy.endorsement_payment', 'policy', ${policyId}, 'ok')`
   return { kind: 'ok' }
 }
 
