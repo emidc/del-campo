@@ -122,6 +122,39 @@ describe('La pestaña Comunicación de la ficha', () => {
     })
   })
 
+  it('con un tema, sólo los correos de ese tema, de cualquier fecha y sin WhatsApp', async () => {
+    await descartable(async (tx) => {
+      const ana = await sembrar(tx)
+      const [usuario] = await tx<{ id: string; casilla: string }[]>`
+        select u.id, b.id as casilla from app_user u join communication.mailbox b on b.user_id = u.id where u.email = 'ficha@sintetico.test'`
+      if (usuario === undefined) throw new Error('sin usuario')
+      const gestion = id(await tx<{ id: string }[]>`
+        insert into service_case (kind, title, party_id, created_by_user_id) values ('ENDOSO', 'Cambio de domicilio', ${ana}, ${usuario.id}) returning id`)
+      const mudanza = id(await tx<{ id: string }[]>`
+        insert into communication.email_thread (subject, title, last_message_at, party_id, linked_at, service_case_id)
+        values ('Domicilio', 'Mudanza', now() - interval '200 days', ${ana}, now(), ${gestion}) returning id`)
+      await tx`
+        insert into communication.email_message (
+          email_thread_id, rfc_message_id, from_address, to_addresses, subject, sent_at, body_text, mailbox_id, gmail_message_id)
+        values (${mudanza}, '<mudanza@sintetica.test>', 'ana@sintetica.test', '{vgv@delcamposeguros.com}', 'Domicilio',
+                now() - interval '200 days', 'Me mudé.', ${usuario.casilla}, 'g4')`
+      const asuntos = (c: Awaited<ReturnType<typeof comunicacionDeClienteCon>>) =>
+        c.entradas.map((e) => (e.canal === 'CORREO' ? e.correo.asunto : 'whatsapp'))
+
+      const porGestion = await comunicacionDeClienteCon(tx, principal, ana, hace(90), { tipo: 'GESTION', id: gestion })
+      assert.deepEqual(asuntos(porGestion), ['Domicilio'], 'el correo de hace 200 días, fuera de la ventana')
+      assert.deepEqual([porGestion.conversaciones, porGestion.anteriores], [[], false])
+
+      const [hilo] = await tx<{ id: string }[]>`select id from communication.email_thread where subject = 'Tu póliza renovada'`
+      const porHilo = await comunicacionDeClienteCon(tx, principal, ana, hace(90), { tipo: 'HILO', id: hilo?.id ?? '' })
+      assert.deepEqual(asuntos(porHilo), ['RE: Tu póliza renovada', 'Tu póliza renovada'])
+
+      // Un tema de otro cliente no trae nada en esta ficha.
+      const otro = id(await tx<{ id: string }[]>`insert into party (kind) values ('PERSON') returning id`)
+      assert.deepEqual(asuntos(await comunicacionDeClienteCon(tx, principal, otro, hace(90), { tipo: 'GESTION', id: gestion })), [])
+    })
+  })
+
   it('un id que no es de un cliente no trae nada', async () => {
     await descartable(async (tx) => {
       await sembrar(tx)

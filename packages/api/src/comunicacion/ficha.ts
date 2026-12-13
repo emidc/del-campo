@@ -59,19 +59,29 @@ const extracto = (texto: string): string =>
     .slice(0, RENGLONES)
     .join('\n')
 
+/** Un tema de los correos del cliente (`temasDeCliente`): una gestión con sus hilos o un hilo suelto. */
+export interface TemaElegido {
+  readonly tipo: 'GESTION' | 'HILO'
+  readonly id: string
+}
+
 const motivoDeEnvio = (motivo: string, cuota: number | null): string =>
   motivo === 'PAGO' ? `Recordatorio de pago${cuota === null ? '' : `, cuota ${String(cuota)}`}` : 'Póliza renovada enviada'
 
-/** La comunicación de un cliente desde `desde`: WhatsApp de sus teléfonos y correos de su ficha. */
+/**
+ * La comunicación de un cliente desde `desde`: WhatsApp de sus teléfonos y correos de su ficha.
+ * Con `tema`, sólo los correos de ese tema, de cualquier fecha: WhatsApp no tiene temas.
+ */
 export const comunicacionDeClienteCon = async (
   conexion: Conexion,
   principal: Principal,
   partyId: string,
   desde: Date,
+  tema: TemaElegido | null = null,
 ): Promise<ComunicacionDeCliente> => {
-  if (!esUuid(partyId)) return { entradas: [], conversaciones: [], anteriores: false, recortado: false }
+  if (!esUuid(partyId) || (tema !== null && !esUuid(tema.id))) return { entradas: [], conversaciones: [], anteriores: false, recortado: false }
   return conDatos(conexion, principal, async (tx) => {
-    const conversaciones = [...new Set((await listConversationParties(tx, partyId)).map((c) => c.conversationId))]
+    const conversaciones = tema !== null ? [] : [...new Set((await listConversationParties(tx, partyId)).map((c) => c.conversationId))]
     const hilos = (await Promise.all(conversaciones.map((id) => conversationMessages(tx, id)))).filter((h) => h !== null)
     // Del más nuevo al más viejo: así, en un empate del mismo segundo, el orden estable de
     // abajo deja primero al que llegó después.
@@ -105,10 +115,11 @@ export const comunicacionDeClienteCon = async (
           and m.id = (select p.id from communication.email_message p where p.email_thread_id = t.id order by p.sent_at, p.id limit 1)
         order by d.sent_at limit 1
       ) envio on true
-      where t.party_id = ${partyId} and t.removed_at is null and m.sent_at >= ${desde}
+      where t.party_id = ${partyId} and t.removed_at is null
+        and ${tema === null ? tx`m.sent_at >= ${desde}` : tema.tipo === 'GESTION' ? tx`t.service_case_id = ${tema.id}` : tx`t.id = ${tema.id}`}
       order by m.sent_at desc, m.id
       limit ${CORREOS_MAXIMOS}`
-    const [viejo] = await tx<{ hay: boolean }[]>`
+    const [viejo] = tema !== null ? [] : await tx<{ hay: boolean }[]>`
       select exists (
         select 1 from communication.email_message m
         join communication.email_thread t on t.id = m.email_thread_id
@@ -140,11 +151,15 @@ export const comunicacionDeClienteCon = async (
     return {
       entradas,
       conversaciones: [...hilos].sort((a, b) => ultimo(b) - ultimo(a)).map((h) => ({ id: h.id, contacto: h.label })),
-      anteriores: recortado || viejo?.hay === true || mensajes.some((m) => m.en < desde),
+      anteriores: recortado || viejo?.hay === true || (tema === null && mensajes.some((m) => m.en < desde)),
       recortado,
     }
   })
 }
 
-export const comunicacionDeCliente = (principal: Principal, partyId: string, desde: Date): Promise<ComunicacionDeCliente> =>
-  comunicacionDeClienteCon(sql(), principal, partyId, desde)
+export const comunicacionDeCliente = (
+  principal: Principal,
+  partyId: string,
+  desde: Date,
+  tema: TemaElegido | null = null,
+): Promise<ComunicacionDeCliente> => comunicacionDeClienteCon(sql(), principal, partyId, desde, tema)

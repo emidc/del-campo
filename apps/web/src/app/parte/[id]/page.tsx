@@ -10,6 +10,7 @@ import {
   DIAS_DE_COMUNICACION,
   bloqueosDeContacto,
   comunicacionDeCliente,
+  temasDeCliente,
   contactosDeCliente,
   describirBloqueos,
   enVigencia,
@@ -52,7 +53,7 @@ import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 
-import { CANALES, Comunicacion, desdeDeLaVentana, type Canal } from './Comunicacion'
+import { CANALES, Comunicacion, desdeDeLaVentana, temaDeLaUrl, type Canal } from './Comunicacion'
 import { SeccionRiesgos } from './SeccionRiesgos'
 import type { FiltrosDeRiesgos } from './riesgos'
 import { esBanda, esSubseccion } from './riesgos'
@@ -105,14 +106,16 @@ export default async function PartePage({
   const canal: Canal = pedida === 'correos' ? 'correo' : esCanal(canalPedido) ? canalPedido : 'todo'
   const diasPedidos = Number(unico('dias') ?? DIAS_DE_COMUNICACION)
   const dias = Number.isInteger(diasPedidos) && diasPedidos > 0 ? Math.min(diasPedidos, DIAS_MAXIMOS) : DIAS_DE_COMUNICACION
-  const [lote, vista, susGestiones, susTareas, comunicacion, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
+  const tema = temaDeLaUrl(unico('tema'))
+  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
       gestiones(principal, { onlyMine: false, includeClosed: true, partyId: id }),
       tareas(principal, { onlyMine: false, includeDone: true, partyId: id }),
       // WhatsApp y los correos sólo se leen para la pestaña Comunicación.
-      pideComunicacion ? comunicacionDeCliente(principal, id, desdeDeLaVentana(dias)) : Promise.resolve(null),
+      pideComunicacion ? comunicacionDeCliente(principal, id, desdeDeLaVentana(dias), tema) : Promise.resolve(null),
+      pideComunicacion ? temasDeCliente(principal, id) : Promise.resolve([]),
       contactosDeCliente(principal, id),
       bloqueosDeContacto(principal, id),
       estadoDeProspecto(principal, id),
@@ -594,6 +597,8 @@ export default async function PartePage({
           diasMaximos={DIAS_MAXIMOS}
           mail={susContactos.find((c) => c.channel === 'EMAIL')?.value ?? null}
           quitado={parametros.quitado === '1'}
+          temas={susTemas}
+          tema={tema}
         />
       ) : null}
 
