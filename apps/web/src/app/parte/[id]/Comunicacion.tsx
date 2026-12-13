@@ -1,8 +1,9 @@
 // La pestaña Comunicación de la ficha: WhatsApp y correos en una sola línea de tiempo,
 // agrupados por día y por canal, del más nuevo al más viejo. Dentro de un bloque los
-// mensajes se leen de arriba abajo, como en la conversación.
+// mensajes se leen de arriba abajo, como en la conversación. Arriba, los temas de los
+// correos: elegir uno deja sólo sus correos, de cualquier fecha.
 
-import type { ComunicacionDeCliente, CorreoEnLaFicha, EntradaDeComunicacion } from '@del-campo/api'
+import type { ComunicacionDeCliente, CorreoEnLaFicha, EntradaDeComunicacion, TemaDeCorreo, TemaElegido } from '@del-campo/api'
 import { CORREOS_EN_LA_FICHA, DIAS_DE_COMUNICACION } from '@del-campo/api'
 import Link from 'next/link'
 
@@ -10,10 +11,31 @@ import { contacto } from '@/app/comunicacion/etiquetas'
 import { Mensaje, claveDeMensaje } from '@/app/comunicacion/Mensaje'
 import { fechaLarga, instante } from '@/lib/formato'
 
+import { TemasDeCorreo, type TemaEnLista } from './TemasDeCorreo'
+
 export const CANALES = ['todo', 'whatsapp', 'correo'] as const
 export type Canal = (typeof CANALES)[number]
 
 const CORREOS_EN_PANTALLA = CORREOS_EN_LA_FICHA.toLocaleString('es-AR')
+
+/** El tema en la URL de la ficha: `gestion-<id>` o `hilo-<id>`. */
+export const temaDeLaUrl = (valor: string | undefined): TemaElegido | null => {
+  const partes = /^(gestion|hilo)-([0-9a-f-]{36})$/i.exec(valor ?? '')
+  return partes?.[2] === undefined ? null : { tipo: partes[1] === 'gestion' ? 'GESTION' : 'HILO', id: partes[2] }
+}
+
+const temaEnLaUrl = (tema: TemaElegido): string => `${tema.tipo === 'GESTION' ? 'gestion' : 'hilo'}-${tema.id}`
+
+const cuantos = (n: number, uno: string, varios: string): string => `${String(n)} ${n === 1 ? uno : varios}`
+
+const detalleDelTema = (t: TemaDeCorreo): string =>
+  [
+    t.tipo === 'GESTION' ? `Gestión, ${cuantos(t.hilos, 'hilo', 'hilos')}` : null,
+    cuantos(t.correos, 'correo', 'correos'),
+    `último el ${instante(t.ultimo).slice(0, 10)}`,
+  ]
+    .filter((x) => x !== null)
+    .join(' · ')
 
 const NOMBRE_DEL_CANAL: Readonly<Record<Canal, string>> = { todo: 'Todo', whatsapp: 'WhatsApp', correo: 'Correo' }
 
@@ -86,9 +108,15 @@ export function Comunicacion({
   diasMaximos,
   mail,
   quitado,
+  temas,
+  tema,
 }: {
   readonly parte: string
   readonly comunicacion: ComunicacionDeCliente
+  /** Los temas de los correos del cliente, el más reciente primero. */
+  readonly temas: readonly TemaDeCorreo[]
+  /** El tema elegido: sólo sus correos, de cualquier fecha. */
+  readonly tema: TemaElegido | null
   readonly canal: Canal
   /** Cuántos días se están mostrando. */
   readonly dias: number
@@ -106,9 +134,16 @@ export function Comunicacion({
     return `/parte/${parte}?seccion=comunicacion${extra.map((x) => `&${x}`).join('')}`
   }
   const visibles = comunicacion.entradas.filter(
-    (e) => canal === 'todo' || (canal === 'whatsapp' ? e.canal === 'WHATSAPP' : e.canal === 'CORREO'),
+    (e) => canal === 'todo' || tema !== null || (canal === 'whatsapp' ? e.canal === 'WHATSAPP' : e.canal === 'CORREO'),
   )
   const porDia = agrupar(visibles)
+  const elegido = tema === null ? null : (temas.find((t) => t.tipo === tema.tipo && t.id === tema.id) ?? null)
+  const lista: TemaEnLista[] = temas.map((t) => ({
+    clave: temaEnLaUrl(t),
+    titulo: t.titulo,
+    detalle: detalleDelTema(t),
+    href: `/parte/${parte}?seccion=comunicacion&tema=${temaEnLaUrl(t)}`,
+  }))
   const conversacion = (id: number) => comunicacion.conversaciones.find((c) => c.id === id)
   const ultima = comunicacion.conversaciones.at(0)
 
@@ -139,17 +174,28 @@ export function Comunicacion({
           El hilo se quitó de Broker OS.
         </p>
       ) : null}
-      <nav className="segmentos" aria-label="Canal">
-        {CANALES.map((c) => (
-          <Link key={c} href={enlace({ canal: c })} className={c === canal ? 'segmento segmento--activo' : 'segmento'} aria-current={c === canal ? 'true' : undefined}>
-            <span>{NOMBRE_DEL_CANAL[c]}</span>
-          </Link>
-        ))}
-      </nav>
+      {lista.length === 0 ? null : <TemasDeCorreo temas={lista} />}
+      {tema === null ? (
+        <nav className="segmentos" aria-label="Canal">
+          {CANALES.map((c) => (
+            <Link key={c} href={enlace({ canal: c })} className={c === canal ? 'segmento segmento--activo' : 'segmento'} aria-current={c === canal ? 'true' : undefined}>
+              <span>{NOMBRE_DEL_CANAL[c]}</span>
+            </Link>
+          ))}
+        </nav>
+      ) : (
+        <p className="tema-elegido" role="status">
+          <strong>Tema: {elegido?.titulo ?? 'ya no está en esta ficha'}</strong>
+          {elegido === null ? null : <span className="meta">{detalleDelTema(elegido)}</span>}
+          <Link href={`/parte/${parte}?seccion=comunicacion`}>Ver toda la comunicación</Link>
+        </p>
+      )}
 
       {porDia.length === 0 ? (
         <p className="meta">
-          {canal === 'correo'
+          {tema !== null
+            ? 'Este tema no tiene correos guardados en la ficha.'
+            : canal === 'correo'
             ? 'No hay correos guardados en este período. Para guardar uno, marcalo en Gmail con la etiqueta «Broker OS» o guardalo desde «Mis correos recientes».'
             : canal === 'whatsapp'
               ? 'No hay mensajes de WhatsApp en este período con los teléfonos cargados de este cliente.'
@@ -189,7 +235,7 @@ export function Comunicacion({
         ))
       )}
 
-      {comunicacion.recortado ? (
+      {tema !== null ? null : comunicacion.recortado ? (
         <p className="meta">Se muestran los últimos {CORREOS_EN_PANTALLA} correos; los anteriores están en cada hilo.</p>
       ) : comunicacion.anteriores && dias < diasMaximos ? (
         <p>
