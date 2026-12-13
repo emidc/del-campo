@@ -1,4 +1,6 @@
 import {
+  AVISOS_DE_AGENDA,
+  ETIQUETAS_DE_AVISO,
   ESTADOS_DE_TAREA,
   PRIORIDADES_DE_TAREA,
   SEGUIMIENTOS_DE_TAREA,
@@ -13,6 +15,7 @@ import {
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, TituloEditable } from '@/app/_componentes/Edicion'
@@ -159,6 +162,15 @@ export default async function TareaPage({ params }: { readonly params: Promise<{
             <dd>{t.doneAt === null ? '—' : fechaHora(t.doneAt)}</dd>
           </dl>
         </div>
+        {t.status === 'HECHA' ? null : (
+          <AgendarEnCalendar
+            que="TAREA"
+            id={t.id}
+            fecha={t.dueDate ?? ''}
+            aviso="1"
+            avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+          />
+        )}
       </section>
 
       <div className="grid-2 grid-2--par">

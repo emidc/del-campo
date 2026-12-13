@@ -24,14 +24,23 @@ export const GMAIL_SCOPES = [PERMISO_DE_GMAIL] as const
  */
 export const PERMISO_DE_DRIVE = 'https://www.googleapis.com/auth/drive'
 
+/**
+ * Calendar con la cuenta de cada integrante: agendar una tarea o el plazo de un siniestro
+ * en su propio calendario, sólo cuando lo elige en la pantalla. Opcional, como Drive.
+ */
+export const PERMISO_DE_CALENDAR = 'https://www.googleapis.com/auth/calendar.events'
+
 /** Lo que Broker OS le pide a Google al conectar la casilla. */
-export const PERMISOS_PEDIDOS = [...GMAIL_SCOPES, PERMISO_DE_DRIVE] as const
+export const PERMISOS_PEDIDOS = [...GMAIL_SCOPES, PERMISO_DE_DRIVE, PERMISO_DE_CALENDAR] as const
 
 /** Si los permisos que dio una casilla alcanzan para poner y sacar la etiqueta. */
 export const puedeEtiquetar = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_GMAIL)
 
 /** Si los permisos que dio una casilla alcanzan para adjuntar y compartir la póliza de Drive. */
 export const usaDrive = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_DRIVE)
+
+/** Si los permisos que dio una casilla alcanzan para agendar en Calendar. */
+export const usaCalendar = (scopes: readonly string[]): boolean => scopes.includes(PERMISO_DE_CALENDAR)
 
 /** La etiqueta que marca en Gmail lo que se guarda en Broker OS. */
 export const ETIQUETA = 'Broker OS'

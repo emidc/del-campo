@@ -1,6 +1,10 @@
 import type { ServiceCaseEvent } from '@del-campo/api'
 import {
+  AVISOS_DE_AGENDA,
   CLAIM_STAGES,
+  ETIQUETAS_DE_AVISO,
+  esperaPronunciamiento,
+  plazoSugerido,
   ESTADOS_DE_GESTION,
   ESTADOS_DE_PROPUESTA,
   ESTADOS_DE_TAREA,
@@ -22,6 +26,7 @@ import {
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Conversacion } from '@/app/_componentes/Conversacion'
@@ -72,6 +77,16 @@ const describir = (evento: ServiceCaseEvent): string => {
         : `Estado: ${evento.fromStatus === null ? '' : `${ESTADOS_DE_GESTION[evento.fromStatus]} → `}${ESTADOS_DE_GESTION[evento.toStatus ?? 'ABIERTA']}`
   }
 }
+
+/** Cuándo pasó el siniestro de Documentación a la etapa siguiente, si pasó. */
+const documentacionCompleta = (eventos: readonly ServiceCaseEvent[]): string | null =>
+  eventos
+    .filter((e) => e.kind === 'ETAPA' && (e.body ?? '').startsWith(`${ETAPAS_DE_SINIESTRO.DOCUMENTACION} →`))
+    .map((e) => e.createdAt)
+    .sort()
+    .at(-1) ?? null
+
+const hoyEnMendoza = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
 
 export default async function GestionPage({
   params,
@@ -239,6 +254,17 @@ export default async function GestionPage({
               </form>
             )}
           </div>
+          {cerrada || !esperaPronunciamiento(g.claimStage) ? null : (
+            <AgendarEnCalendar
+              que="PLAZO_DE_SINIESTRO"
+              id={g.id}
+              fecha={plazoSugerido(documentacionCompleta(g.events), hoyEnMendoza())}
+              aviso="3"
+              avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+              boton="Agendar el plazo de la compañía"
+              ayuda="La compañía tiene 30 días desde que recibió la documentación completa para pronunciarse (art. 56, Ley 17.418). La fecha sugerida cuenta desde que el siniestro salió de Documentación; revisala antes de agendar."
+            />
+          )}
         </>
       )}
 
