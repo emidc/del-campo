@@ -17,6 +17,8 @@ export interface EventoDeCalendar {
   readonly fecha: string
   /** `HH:MM` en hora de Mendoza; `null`: todo el día. */
   readonly hora: string | null
+  /** Cuándo termina, si dura más de lo habitual (un día entero, o media hora con hora): el último día y su hora. */
+  readonly hasta?: { readonly fecha: string; readonly hora: string | null } | null
   /** Minutos antes del comienzo; `null`: sin aviso. */
   readonly avisoMinutos: number | null
   /** El link de vuelta a la ficha de Broker OS. */
@@ -64,10 +66,14 @@ export const cuerpoDeEvento = (evento: EventoDeCalendar): Record<string, unknown
   summary: evento.titulo,
   description: `${evento.descripcion}\n\nEn Broker OS: ${evento.enlace}`,
   ...(evento.hora === null
-    ? { start: { date: evento.fecha }, end: { date: diaSiguiente(evento.fecha) } }
+    ? { start: { date: evento.fecha }, end: { date: diaSiguiente(evento.hasta?.fecha ?? evento.fecha) } }
     : {
         start: { dateTime: `${evento.fecha}T${evento.hora}:00`, timeZone: ZONA },
-        end: { dateTime: sumarMinutos(evento.fecha, evento.hora, DURACION_MINUTOS), timeZone: ZONA },
+        end: {
+          dateTime:
+            evento.hasta?.hora == null ? sumarMinutos(evento.fecha, evento.hora, DURACION_MINUTOS) : `${evento.hasta.fecha}T${evento.hasta.hora}:00`,
+          timeZone: ZONA,
+        },
       }),
   // Un evento de todo el día no ocupa la agenda: los demás te siguen viendo libre.
   transparency: evento.hora === null ? 'transparent' : 'opaque',

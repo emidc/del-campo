@@ -6,7 +6,7 @@
 // lo sincroniza: si alguien mueve el evento en Calendar, queda como lo dejó. Sólo lo busca
 // por esa propiedad, para mostrar en la ficha si ya está agendado, y lo borra si se pide.
 
-import { getServiceCase, getTask } from '@del-campo/db'
+import { TIPOS_DE_EVENTO, getServiceCase, getTask, getTeamEvent } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import type { Calendar, EventoDeCalendar } from '../correo/calendar.ts'
@@ -24,7 +24,8 @@ export type DependenciasDeAgenda = Pick<Dependencias, 'sql' | 'clave' | 'tokenDe
   readonly baseUrl: string
 }
 
-export type QueSeAgenda = 'TAREA' | 'PLAZO_DE_SINIESTRO'
+/** `EVENTO`: un evento del calendario interno; va con sus propias fechas, no con las del pedido. */
+export type QueSeAgenda = 'TAREA' | 'PLAZO_DE_SINIESTRO' | 'EVENTO'
 
 /** Cuándo avisa Calendar, en días antes. */
 export const AVISOS_DE_AGENDA = [1, 3, 7] as const
@@ -72,7 +73,10 @@ export const plazoSugerido = (documentacionCompleta: string | null, hoy: string)
 /** Las etapas en las que se espera que la compañía se pronuncie: después de Documentación y antes del pago. */
 export const esperaPronunciamiento = (etapa: string | null): boolean => etapa === 'INSPECCION' || etapa === 'LIQUIDACION'
 
-type Contenido = Pick<EventoDeCalendar, 'titulo' | 'descripcion' | 'enlace' | 'clave'>
+type Contenido = Pick<EventoDeCalendar, 'titulo' | 'descripcion' | 'enlace' | 'clave'> & {
+  /** Las fechas propias de lo que se agenda (un evento del calendario interno); si no, valen las del pedido. */
+  readonly cuando?: Pick<EventoDeCalendar, 'fecha' | 'hora' | 'hasta'>
+}
 
 const contenidoDe = async (deps: DependenciasDeAgenda, principal: Principal, que: QueSeAgenda, id: string): Promise<Contenido | null> =>
   conDatos(deps.sql, principal, async (tx) => {
@@ -87,6 +91,23 @@ const contenidoDe = async (deps: DependenciasDeAgenda, principal: Principal, que
           .join('\n'),
         enlace: `${base}/tareas/${id}`,
         clave: `tarea:${id}`,
+      }
+    }
+    if (que === 'EVENTO') {
+      const e = await getTeamEvent(tx, id)
+      if (e === null) return null
+      return {
+        titulo: e.title,
+        descripcion: [
+          `${TIPOS_DE_EVENTO[e.kind]} del calendario de Broker OS, creado por ${e.createdByName}.`,
+          e.guests.length === 0 ? null : `Invitados: ${e.guests.map((g) => g.name).join(', ')}`,
+          e.note,
+        ]
+          .filter((l) => l !== null)
+          .join('\n'),
+        enlace: `${base}/calendario/${id}`,
+        clave: `evento:${id}`,
+        cuando: { fecha: e.startsOn, hora: e.startsAt, hasta: { fecha: e.endsOn, hora: e.endsAt } },
       }
     }
     const g = await getServiceCase(tx, id)
@@ -147,12 +168,9 @@ export const agendarCon = async (deps: DependenciasDeAgenda, principal: Principa
   const listo = await prepararCon(deps, principal, pedido.que, pedido.id)
   if (listo.fallo !== null) return { estado: listo.fallo }
 
-  const evento: EventoDeCalendar = {
-    ...listo.contenido,
-    fecha: pedido.fecha,
-    hora: pedido.hora,
-    avisoMinutos: minutosDeAviso(pedido.aviso, pedido.hora !== null),
-  }
+  const { cuando, ...contenido } = listo.contenido
+  const fechas = cuando ?? { fecha: pedido.fecha, hora: pedido.hora, hasta: null }
+  const evento: EventoDeCalendar = { ...contenido, ...fechas, avisoMinutos: minutosDeAviso(pedido.aviso, fechas.hora !== null) }
   const r = await conGoogle(deps, listo.casilla, 'agendó', async (): Promise<ResultadoDeAgenda> => {
     const calendar = await listo.calendar()
     const existente = await calendar.buscar(listo.contenido.clave)

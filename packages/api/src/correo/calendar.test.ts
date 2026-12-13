@@ -110,4 +110,12 @@ describe('agendar en Google Calendar', () => {
     await assert.rejects(calendarCon('at', fetchDePrueba([new Response(null, { status: 401 })], [])).buscar('x'), PermisoRevocado)
     await assert.rejects(calendarCon('at', fetchDePrueba([new Response(null, { status: 403 })], [])).crear(EVENTO), ErrorDeGoogle)
   })
+
+  it('un evento de varios días termina el día siguiente al último; con horas, a la hora de fin', () => {
+    const vacaciones = cuerpoDeEvento({ ...EVENTO, fecha: '2026-12-28', hasta: { fecha: '2027-01-08', hora: null } })
+    assert.deepEqual(vacaciones.start, { date: '2026-12-28' })
+    assert.deepEqual(vacaciones.end, { date: '2027-01-09' })
+    const reunion = cuerpoDeEvento({ ...EVENTO, fecha: '2026-12-21', hora: '10:00', hasta: { fecha: '2026-12-21', hora: '11:30' } })
+    assert.deepEqual(reunion.end, { dateTime: '2026-12-21T11:30:00', timeZone: 'America/Argentina/Mendoza' })
+  })
 })

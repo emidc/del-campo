@@ -10,8 +10,10 @@ import { agendar, quitar, type ResultadoDeAgendar, type ResultadoDeQuitar } from
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 
 export interface PropiedadesDeAgenda {
-  readonly que: 'TAREA' | 'PLAZO_DE_SINIESTRO'
+  readonly que: 'TAREA' | 'PLAZO_DE_SINIESTRO' | 'EVENTO'
   readonly id: string
+  /** Las fechas las pone lo que se agenda (un evento del calendario): sólo se elige el aviso. */
+  readonly fijo?: boolean
   /** La fecha sugerida, `YYYY-MM-DD`, o vacía. */
   readonly fecha: string
   /** El aviso sugerido, en días antes; vacío: sin aviso. */
@@ -29,6 +31,7 @@ export function AgendarEnCalendarCliente({
   avisos,
   boton = 'Agendar en Google Calendar',
   ayuda,
+  fijo = false,
   enlace: enlaceInicial,
 }: PropiedadesDeAgenda & {
   /** El link del evento si ya está agendado; `null` si no. */
@@ -57,14 +60,20 @@ export function AgendarEnCalendarCliente({
     <form action={enviar} className="formulario-compacto">
       {ocultos}
       {ayuda === undefined ? null : <p className="meta">{ayuda}</p>}
-      <div className="campo">
-        <label htmlFor={`${prefijo}-fecha`}>Fecha</label>
-        <input id={`${prefijo}-fecha`} name="fecha" type="date" defaultValue={fecha} required />
-      </div>
-      <div className="campo">
-        <label htmlFor={`${prefijo}-hora`}>Hora (vacía: todo el día)</label>
-        <input id={`${prefijo}-hora`} name="hora" type="time" />
-      </div>
+      {fijo ? (
+        <input type="hidden" name="fecha" value={fecha} />
+      ) : (
+        <>
+          <div className="campo">
+            <label htmlFor={`${prefijo}-fecha`}>Fecha</label>
+            <input id={`${prefijo}-fecha`} name="fecha" type="date" defaultValue={fecha} required />
+          </div>
+          <div className="campo">
+            <label htmlFor={`${prefijo}-hora`}>Hora (vacía: todo el día)</label>
+            <input id={`${prefijo}-hora`} name="hora" type="time" />
+          </div>
+        </>
+      )}
       <div className="campo">
         <label htmlFor={`${prefijo}-aviso`}>Aviso</label>
         <select id={`${prefijo}-aviso`} name="aviso" defaultValue={aviso}>
@@ -92,7 +101,7 @@ export function AgendarEnCalendarCliente({
         <form action={borrar} className="agenda--agendada fila">
           {ocultos}
           <span className="agenda__marca" role="status">
-            ✓ Agendada en tu Google Calendar
+            ✓ {que === 'EVENTO' ? 'Está' : 'Agendada'} en tu Google Calendar
           </span>
           <a href={enlace} target="_blank" rel="noreferrer">
             Ver en Calendar
@@ -105,7 +114,7 @@ export function AgendarEnCalendarCliente({
           </p>
         ) : null}
         <details className="agenda">
-          <summary className="meta">Cambiar fecha u hora</summary>
+          <summary className="meta">{fijo ? 'Actualizar en Calendar o cambiar el aviso' : 'Cambiar fecha u hora'}</summary>
           {formulario}
         </details>
       </div>

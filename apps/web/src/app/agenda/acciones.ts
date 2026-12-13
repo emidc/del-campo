@@ -17,7 +17,7 @@ const texto = (form: FormData, campo: string): string => {
 }
 
 
-const queDe = (valor: string): QueSeAgenda => (valor === 'PLAZO_DE_SINIESTRO' ? 'PLAZO_DE_SINIESTRO' : 'TAREA')
+const queDe = (valor: string): QueSeAgenda => (valor === 'PLAZO_DE_SINIESTRO' || valor === 'EVENTO' ? valor : 'TAREA')
 
 export async function agendar(_previo: ResultadoDeAgendar, form: FormData): Promise<ResultadoDeAgendar> {
   const principal = await requireAdmitted()
