@@ -4269,6 +4269,12 @@ a.leyenda-resumen__fila:hover {
   align-items: center;
   gap: 0.75rem;
 }
+.recuadro-de-alta {
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 0;
+}
 .agenda__marca {
   color: var(--acento);
   font-weight: 600;

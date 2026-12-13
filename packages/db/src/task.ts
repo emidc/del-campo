@@ -96,6 +96,8 @@ export interface TaskFilter {
   readonly includeDone?: boolean
   /** Sólo las hechas, la última cerrada primero. */
   readonly onlyDone?: boolean
+  /** Cuántas como mucho; por defecto, 500. */
+  readonly limit?: number
   readonly onlyMine?: boolean
   /** Sólo aquellas en las que la persona fue involucrada y tiene su acción pendiente. */
   readonly involved?: boolean
@@ -239,7 +241,7 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
       and (${filter.serviceCaseId ?? null}::uuid is null or t.service_case_id = ${filter.serviceCaseId ?? null}::uuid)
     order by
       ${filter.onlyDone === true ? sql`t.done_at desc` : sql`(t.status = 'HECHA'), t.due_date nulls last, t.updated_at desc`}
-    limit 5000
+    limit ${filter.limit ?? 500}
   `
   return rows.map(resumen)
 }

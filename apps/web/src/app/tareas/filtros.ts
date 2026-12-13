@@ -104,6 +104,14 @@ const instante = (texto: string): Date => new Date(texto.replace(' ', 'T').repla
 const MES = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'America/Argentina/Mendoza' })
 const CLAVE_DE_MES = new Intl.DateTimeFormat('en-CA', { month: '2-digit', year: 'numeric', timeZone: 'America/Argentina/Mendoza' })
 
+const DIA = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Argentina/Mendoza' })
+
+/** El día en que se cerró, en hora de Mendoza, como lo agrupa `agruparPorMesDeCierre`: «30/11/2026». */
+export const diaDeCierre = (doneAt: string): string => {
+  const cuando = instante(doneAt)
+  return Number.isNaN(cuando.getTime()) ? '—' : DIA.format(cuando)
+}
+
 export interface MesDeHechas {
   /** `YYYY-MM`. */
   readonly clave: string

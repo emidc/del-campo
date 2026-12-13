@@ -3,8 +3,8 @@
 // Agendar en Google Calendar una tarea o el plazo de un siniestro, desde su ficha. Es
 // opcional: va al calendario de quien toca el botón, con su permiso (D-0092).
 
-import type { AvisoDeAgenda, EstadoEnCalendar, QueSeAgenda } from '@del-campo/api'
-import { AVISOS_DE_AGENDA, agendarEnCalendar, estadoEnCalendar, quitarDeCalendar } from '@del-campo/api'
+import type { AvisoDeAgenda, QueSeAgenda } from '@del-campo/api'
+import { AVISOS_DE_AGENDA, agendarEnCalendar, quitarDeCalendar } from '@del-campo/api'
 
 import { errorDeAgenda } from '@/app/agenda/errores'
 import { consultar, requireAdmitted } from '@/lib/sesion'
@@ -31,12 +31,6 @@ export async function agendar(_previo: ResultadoDeAgendar, form: FormData): Prom
   if (resultado.estado === 'AGENDADO') return { ok: true, mensaje: 'Quedó en tu Google Calendar.', enlace: resultado.enlace }
   if (resultado.estado === 'ACTUALIZADO') return { ok: true, mensaje: 'Ya estaba en tu Google Calendar: se actualizó.', enlace: resultado.enlace }
   return { ok: false, error: errorDeAgenda(resultado.estado) }
-}
-
-/** Si ya está en el Calendar de quien mira: con eso la ficha muestra «Agendada» o el botón de agendar. */
-export async function estadoDeAgenda(que: string, id: string): Promise<EstadoEnCalendar> {
-  const principal = await requireAdmitted()
-  return consultar(estadoEnCalendar(principal, queDe(que), id))
 }
 
 export type ResultadoDeQuitar = { readonly ok: true } | { readonly ok: false; readonly error: string } | null

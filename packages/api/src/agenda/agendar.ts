@@ -173,8 +173,14 @@ export type EstadoEnCalendar =
 export const estadoEnCalendarCon = async (deps: DependenciasDeAgenda, principal: Principal, que: QueSeAgenda, id: string): Promise<EstadoEnCalendar> => {
   const listo = await prepararCon(deps, principal, que, id)
   if (listo.fallo !== null) return { estado: 'SIN_AGENDAR' }
-  const r = await conGoogle(deps, listo.casilla, 'consultó', async () => (await listo.calendar()).buscar(listo.contenido.clave))
-  return r === null || typeof r === 'string' ? { estado: 'SIN_AGENDAR' } : { estado: 'AGENDADO', enlace: r.enlace }
+  // Es sólo una lectura: si Google falla no se marca la casilla para reconectar; eso lo hace agendar o borrar.
+  try {
+    const r = await (await listo.calendar()).buscar(listo.contenido.clave)
+    return r === null ? { estado: 'SIN_AGENDAR' } : { estado: 'AGENDADO', enlace: r.enlace }
+  } catch (error) {
+    console.error(`[agenda] no se consultó: ${motivoDe(error)}`)
+    return { estado: 'SIN_AGENDAR' }
+  }
 }
 
 export type ResultadoDeQuitar = { readonly estado: 'BORRADO' } | { readonly estado: FalloDeAgenda }

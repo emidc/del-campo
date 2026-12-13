@@ -31,7 +31,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { BarraDeFiltros } from './BarraDeFiltros'
 import { CasillaSemanal } from './CasillaSemanal'
-import { PARAMETROS_DE_FILTRO, agruparPorMesDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros'
+import { PARAMETROS_DE_FILTRO, agruparPorMesDeCierre, diaDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros'
 import { NuevaTarea } from './NuevaTarea'
 import { PanelDeTarea } from './PanelDeTarea'
 import { Tablero } from './Tablero'
@@ -39,6 +39,9 @@ import { Tablero } from './Tablero'
 export const dynamic = 'force-dynamic'
 
 const uno = (valor: string | string[] | undefined): string | undefined => (Array.isArray(valor) ? valor[0] : valor)
+
+/** Las hechas sólo crecen: se traen las últimas cerradas, y si hay más se avisa. */
+const TOPE_DE_HECHAS = 2000
 
 type Pestana = 'todas' | 'mias' | 'asignaciones' | 'bloqueadas' | 'semana' | 'hechas'
 
@@ -75,7 +78,7 @@ export default async function TareasPage({
       latestBatch(principal),
       tareas(principal, {
         onlyMine: pestana === 'mias' || (pestana === 'semana' && !semanaDeTodos),
-        ...(pestana === 'hechas' ? { onlyDone: true } : {}),
+        ...(pestana === 'hechas' ? { onlyDone: true, limit: TOPE_DE_HECHAS } : {}),
         ...(pestana === 'asignaciones' ? { involved: true } : {}),
         ...(pestana === 'semana' ? { weekly: true } : {}),
         ...(pestana === 'bloqueadas' ? { status: 'TRABADA' as const } : {}),
@@ -106,7 +109,9 @@ export default async function TareasPage({
   const cerrar = enlaceDeTareas(parametros, { tarea: null })
   // Las pestañas cambian qué tareas se traen; la vista y los filtros se conservan.
   const conservados = Object.fromEntries(['vista', ...PARAMETROS_DE_FILTRO].map((p) => [p, uno(parametros[p]) ?? null]))
-  const pestanaHref = (base: Readonly<Record<string, string>>) => enlaceDeTareas({}, { ...conservados, ...base })
+  // Estado y vencimiento no se llevan a Hechas ni se traen de ahí: allá no se pueden elegir.
+  const pestanaHref = (base: Readonly<Record<string, string>>) =>
+    enlaceDeTareas({}, { ...conservados, ...(pestana === 'hechas' || 'hechas' in base ? { est: null, vence: null } : {}), ...base })
   const etiquetas = etiquetasDeIntegrantes(integrantes)
   const porId = new Map(integrantes.map((i) => [i.userId, i]))
 
@@ -160,8 +165,9 @@ export default async function TareasPage({
         <BarraDeFiltros
           integrantes={integrantes.map((i) => ({ valor: i.userId, etiqueta: etiquetas.get(i) ?? i.name }))}
           prioridades={TASK_PRIORITIES.map((p) => ({ valor: p, etiqueta: PRIORIDADES_DE_TAREA[p] }))}
-          estados={TASK_STATUSES.map((e) => ({ valor: e, etiqueta: ESTADOS_DE_TAREA[e] }))}
+          estados={TASK_STATUSES.filter((e) => e !== 'HECHA').map((e) => ({ valor: e, etiqueta: ESTADOS_DE_TAREA[e] }))}
           conEstado={vista === 'lista' && pestana !== 'hechas'}
+          conVencimiento={pestana !== 'hechas'}
         />
         {pestana === 'hechas' ? null : (
           <nav className="vistas" aria-label="Cómo ver las tareas">
@@ -194,6 +200,11 @@ export default async function TareasPage({
         </nav>
       ) : null}
       {parte === undefined ? null : <p className="meta">Mostrando las tareas de un cliente.</p>}
+      {pestana === 'hechas' && conteo.hechas > delaPestana.length ? (
+        <p className="meta">
+          Se muestran las últimas {delaPestana.length} tareas cerradas de {conteo.hechas}.
+        </p>
+      ) : null}
 
       {lista.length === 0 ? (
         <p className="estado">
@@ -254,7 +265,7 @@ export default async function TareasPage({
                           <PersonaEnLista integrante={porId.get(t.assignedUserId)} reemplazo={t.assignedName ?? 'integrante dado de baja'} />
                         )}
                       </td>
-                      <td>{fecha(t.doneAt)}</td>
+                      <td>{t.doneAt === null ? '—' : diaDeCierre(t.doneAt)}</td>
                     </tr>
                   ))}
                 </tbody>

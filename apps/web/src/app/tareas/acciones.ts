@@ -233,6 +233,10 @@ export async function crearDesdeListado(_previo: Resultado, form: FormData): Pro
   if (poliza !== null && (parte === null || !esUuid(poliza))) return fallo('Elegí la póliza de la lista del cliente.')
   let id: string
   try {
+    if (poliza !== null && parte !== null) {
+      const delCliente = await consultar(polizasParaTarea(principal, parte))
+      if (!delCliente.some((p) => p.policyId === poliza)) return fallo('Elegí la póliza de la lista del cliente.')
+    }
     id = await consultar(
       crearTarea(principal, {
         title: titulo.slice(0, 200),

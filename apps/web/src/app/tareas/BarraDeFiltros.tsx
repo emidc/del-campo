@@ -18,12 +18,15 @@ export function BarraDeFiltros({
   prioridades,
   estados,
   conEstado,
+  conVencimiento = true,
 }: {
   readonly integrantes: readonly Opcion[]
   readonly prioridades: readonly Opcion[]
   readonly estados: readonly Opcion[]
   /** En el tablero el estado ya son las columnas. */
   readonly conEstado: boolean
+  /** En Hechas el vencimiento ya no dice nada. */
+  readonly conVencimiento?: boolean
 }) {
   const router = useRouter()
   const ruta = usePathname()
@@ -91,11 +94,13 @@ export function BarraDeFiltros({
       </label>
       {selector('resp', 'Responsable', 'Todos', [{ valor: 'nadie', etiqueta: 'Sin responsable' }, ...integrantes])}
       {selector('prio', 'Prioridad', 'Todas', [...prioridades, { valor: 'sin', etiqueta: 'Sin prioridad' }])}
-      {selector('vence', 'Vencimiento', 'Cualquiera', [
-        { valor: 'vencidas', etiqueta: 'Vencidas' },
-        { valor: 'semana', etiqueta: 'Próximos 7 días' },
-        { valor: 'sin', etiqueta: 'Sin fecha' },
-      ])}
+      {conVencimiento
+        ? selector('vence', 'Vencimiento', 'Cualquiera', [
+            { valor: 'vencidas', etiqueta: 'Vencidas' },
+            { valor: 'semana', etiqueta: 'Próximos 7 días' },
+            { valor: 'sin', etiqueta: 'Sin fecha' },
+          ])
+        : null}
       {conEstado ? selector('est', 'Estado', 'Todos', estados) : null}
       {hay ? (
         <button

@@ -52,7 +52,7 @@ function ProspectoRapido({
   }
 
   return (
-    <fieldset className="campo" style={{ border: '1px solid var(--borde)', borderRadius: 8, padding: 12, margin: 0 }}>
+    <fieldset className="campo recuadro-de-alta">
       <legend>Nuevo prospecto</legend>
       <div className="formulario-alta__par">
         <div className="campo">
@@ -150,9 +150,14 @@ function PolizaDelCliente({ parte }: { readonly parte: string | null }) {
   useEffect(() => {
     if (parte === null) return
     let vigente = true
-    void polizasDelCliente(parte).then((lista) => {
-      if (vigente) setPolizas({ parte, lista })
-    })
+    polizasDelCliente(parte).then(
+      (lista) => {
+        if (vigente) setPolizas({ parte, lista })
+      },
+      () => {
+        if (vigente) setPolizas({ parte, lista: [] })
+      },
+    )
     return () => {
       vigente = false
     }
@@ -195,8 +200,8 @@ function AgendarAlCrear({ avisos }: { readonly avisos: readonly Opcion[] }) {
     )
   }
   return (
-    <fieldset className="campo agenda" style={{ border: '1px solid var(--borde)', borderRadius: 8, padding: 12, margin: 0 }}>
-      <legend className="agenda__marca">✓ Se agenda en tu Google Calendar al crear la tarea</legend>
+    <fieldset className="campo agenda recuadro-de-alta">
+      <legend className="agenda__marca">Se va a agendar en tu Google Calendar al crear la tarea</legend>
       <input type="hidden" name="agendar" value="1" />
       <div className="formulario-alta__par">
         <div className="campo">
@@ -222,7 +227,7 @@ function AgendarAlCrear({ avisos }: { readonly avisos: readonly Opcion[] }) {
             setAgendar(false)
           }}
         >
-          Borrar de Google Calendar
+          Quitar de Google Calendar
         </button>
       </div>
     </fieldset>

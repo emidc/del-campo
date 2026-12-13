@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import type { TaskSummary } from '@del-campo/api'
 
-import { agruparPorMesDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros.ts'
+import { agruparPorMesDeCierre, diaDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros.ts'
 
 const tarea = (cambios: Partial<TaskSummary>): TaskSummary => ({
   id: 't',
@@ -92,6 +92,7 @@ describe('filtros de tareas', () => {
         ['2026-11', 'Noviembre de 2026', ['b', 'c']],
       ],
     )
+    assert.equal(diaDeCierre('2026-12-01 02:00:00+00'), '30/11/2026')
   })
 })
 
