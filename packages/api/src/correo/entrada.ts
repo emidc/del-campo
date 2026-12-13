@@ -23,6 +23,8 @@ import {
 } from './conexion.ts'
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
 import { driveCon } from './drive.ts'
+import { calendarCon } from './calendar.ts'
+import { agendarCon, type PedidoDeAgenda, type ResultadoDeAgenda } from '../agenda/agendar.ts'
 import { sacarEtiquetasCon } from './etiqueta.ts'
 import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
 import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
@@ -205,6 +207,23 @@ export const enviarMailDeRenovacion = (principal: Principal, pedido: PedidoDeEnv
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return enviarMailDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, pedido)
+}
+
+/** Agenda una tarea o el plazo de un siniestro en el Calendar de quien está en sesión. */
+export const agendarEnCalendar = (principal: Principal, pedido: PedidoDeAgenda, env: Env = process.env): Promise<ResultadoDeAgenda> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return agendarCon(
+    {
+      sql: baseDeLaApp(),
+      clave: config.tokenKey,
+      tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
+      calendar: (token) => calendarCon(token),
+      baseUrl: config.google.baseUrl,
+    },
+    principal,
+    pedido,
+  )
 }
 
 /** El recordatorio de una cuota, con el texto precargado, para revisarlo antes de enviar. */

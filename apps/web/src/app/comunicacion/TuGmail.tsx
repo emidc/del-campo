@@ -52,6 +52,15 @@ export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; reado
           {conectar('Reconectar mi Gmail')}
         </div>
       ) : null}
+      {casilla.configurado && casilla.estado === 'ACTIVE' && casilla.puedeEtiquetar && casilla.usaDrive && !casilla.usaCalendar ? (
+        <div className="fila">
+          <p className="meta">
+            Si querés agendar tareas y plazos de siniestros en tu Google Calendar, reconectá tu Gmail y aceptá el permiso de
+            Calendar. Broker OS sólo agenda cuando lo elegís en la ficha.
+          </p>
+          {conectar('Reconectar mi Gmail')}
+        </div>
+      ) : null}
       {!casilla.configurado ? null : casilla.estado === 'ACTIVE' ? (
         <div className="fila">
           <p className="meta">

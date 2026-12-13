@@ -423,6 +423,7 @@ export type { CuotasDePoliza, DatosDeCuotas, Installment, Pago, ResultadoDeCuota
 
 // T-0073 — Correos del equipo guardados en Broker OS.
 export {
+  agendarEnCalendar,
   conectarCorreo,
   copiarCorreoAlUsar,
   desconectarCorreo,
@@ -456,6 +457,13 @@ export {
 export type { AdjuntoDeCorreo, CorreoDeTema, HiloDeCorreo, HiloPorVincular, ResultadoDeHilo, TemaDeCorreo } from './correo/temas.ts'
 export { CORREO_REDIRECT_PATH, ETIQUETA as ETIQUETA_DE_CORREO } from './correo/config.ts'
 export type { MiCasilla } from './correo/conexion.ts'
+export {
+  AVISOS_DE_AGENDA,
+  ETIQUETAS_DE_AVISO,
+  esperaPronunciamiento,
+  plazoSugerido,
+} from './agenda/agendar.ts'
+export type { AvisoDeAgenda, PedidoDeAgenda, QueSeAgenda, ResultadoDeAgenda } from './agenda/agendar.ts'
 export { ASUNTO_MAXIMO as ASUNTO_DE_ENVIO_MAXIMO, CUERPO_MAXIMO as CUERPO_DE_ENVIO_MAXIMO } from './envios/mail.ts'
 export type { AdjuntoOfrecido, CompartirOfrecido, CuotaAvisada, Envio, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
 export {

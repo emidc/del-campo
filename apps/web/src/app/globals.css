@@ -4249,3 +4249,19 @@ a.leyenda-resumen__fila:hover {
   outline: 2px solid var(--acento);
   outline-offset: 2px;
 }
+
+/* Agendar en Google Calendar, desde la ficha de una tarea o de un siniestro. */
+.agenda {
+  margin-top: 0.75rem;
+}
+.agenda > summary {
+  list-style: none;
+  display: inline-flex;
+  cursor: pointer;
+}
+.agenda > summary::-webkit-details-marker {
+  display: none;
+}
+.agenda[open] > form {
+  margin-top: 0.6rem;
+}
