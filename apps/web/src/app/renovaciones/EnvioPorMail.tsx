@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+import { CabeceraDeDialogo } from '@/app/_componentes/CabeceraDeDialogo'
 import { fecha, instante } from '@/lib/formato'
 
 import { Campo } from '../poliza/FormularioDePoliza'
@@ -36,6 +37,20 @@ const SIN_COMPARTIR: Readonly<Record<Extract<NonNullable<Listo['compartir']>, { 
   SIN_ACCESO: 'Tu cuenta de Google no puede abrir el archivo en Drive.',
   NO_PUEDE_COMPARTIR: 'Drive no te deja compartir este archivo.',
 }
+
+type Remitente = Listo['de'][number]
+
+/**
+ * El texto sin el cierre con el nombre (cuando la dirección elegida tiene firma de Gmail) o
+ * con él (cuando no tiene). Si la persona ya lo reescribió, sacarlo no cambia nada.
+ */
+const conCierre = (cuerpo: string, cierre: string, poner: boolean): string => {
+  const fin = cuerpo.trimEnd()
+  const sin = fin.endsWith(`\n${cierre}`) ? fin.slice(0, -cierre.length - 1) : cuerpo
+  return poner ? `${sin.trimEnd()}\n${cierre}` : sin
+}
+
+const nombreDe = (r: Remitente): string => (r.nombre === '' ? r.direccion : `${r.nombre} <${r.direccion}>`)
 
 const megas = (bytes: number): string => `${(bytes / (1024 * 1024)).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB`
 
@@ -68,7 +83,7 @@ export function EnvioPorMail({
   const [mail, setMail] = useState<MailPreparado | null>(null)
   // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido,
   // y se perdería lo que la persona corrigió.
-  const [texto, setTexto] = useState({ para: '', asunto: '', cuerpo: '' })
+  const [texto, setTexto] = useState({ para: '', de: '', asunto: '', cuerpo: '' })
   // La póliza va como enlace salvo que la persona elija adjuntarla o compartirla.
   const [adjuntar, setAdjuntar] = useState(false)
   const [compartir, setCompartir] = useState(false)
@@ -89,7 +104,8 @@ export function EnvioPorMail({
       (preparado) => {
         if (!vigente) return
         setMail(preparado)
-        if (preparado.estado === 'LISTO') setTexto({ para: preparado.destinatarios[0] ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
+        if (preparado.estado === 'LISTO')
+          setTexto({ para: preparado.destinatarios[0] ?? '', de: preparado.de[0]?.direccion ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
       },
       () => {
         if (vigente) setMail({ estado: 'ERROR' })
@@ -108,11 +124,22 @@ export function EnvioPorMail({
     ultimo.current = estado
   }, [estado, onCerrar, router])
 
+  const listo = mail?.estado === 'LISTO' ? mail : null
+  const remitente = listo === null ? null : (listo.de.find((r) => r.direccion === texto.de) ?? listo.de[0] ?? null)
+
+  /** Cambia la dirección de «De» y, si una tiene firma de Gmail y la otra no, el cierre del texto. */
+  const elegirRemitente = (direccion: string) => {
+    const elegido = listo?.de.find((r) => r.direccion === direccion)
+    if (listo === null || elegido === undefined) return
+    const cambiaLaFirma = (elegido.firma === null) !== (remitente?.firma === null)
+    setTexto((t) => ({ ...t, de: direccion, cuerpo: cambiaLaFirma ? conCierre(t.cuerpo, listo.cierre, elegido.firma === null) : t.cuerpo }))
+  }
+
   return (
     <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
       {abierto ? (
         <form action={enviar}>
-          <h2>{titulo}</h2>
+          <CabeceraDeDialogo titulo={titulo} onCerrar={onCerrar} />
           {mail === null ? (
             <p className="meta" role="status">
               Preparando el mail…
@@ -132,7 +159,7 @@ export function EnvioPorMail({
             <>
               <input type="hidden" name="poliza" value={mail.poliza.id} />
               <input type="hidden" name="cuota" value={mail.cuota === null ? '' : String(mail.cuota.numero)} />
-              <input type="hidden" name="firma" value={mail.firma === null ? '' : 'gmail'} />
+              <input type="hidden" name="firma" value={remitente?.firma == null ? '' : 'gmail'} />
               <input type="hidden" name="adjuntar" value={adjuntar ? 'si' : ''} />
               <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
               {mail.envios.length > 0 ? (
@@ -155,7 +182,20 @@ export function EnvioPorMail({
                   )}
                 </Campo>
                 <Campo etiqueta="De">
-                  <input value={`${mail.de} (tu Gmail)`} readOnly aria-readonly="true" />
+                  {mail.de.length > 1 ? (
+                    <select name="de" value={texto.de} onChange={(e) => { elegirRemitente(e.target.value); }} required>
+                      {mail.de.map((r) => (
+                        <option key={r.direccion} value={r.direccion}>
+                          {nombreDe(r)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <>
+                      <input type="hidden" name="de" value={texto.de} />
+                      <input value={`${texto.de} (tu Gmail)`} readOnly aria-readonly="true" />
+                    </>
+                  )}
                 </Campo>
                 <Campo etiqueta="Asunto" ancho>
                   <input name="asunto" value={texto.asunto} onChange={(e) => { setTexto({ ...texto, asunto: e.target.value }); }} maxLength={ASUNTO_MAXIMO} required />
@@ -170,15 +210,15 @@ export function EnvioPorMail({
                     required
                   />
                 </Campo>
-                {mail.firma === null ? null : (
+                {remitente?.firma == null ? null : (
                   <div className="campo campo--ancho">
-                    <span>Firma (la de tu Gmail, va debajo del mensaje)</span>
+                    <span>Firma (la de {remitente.direccion} en tu Gmail, va debajo del mensaje)</span>
                     {/* Sin permisos: sólo muestra la firma, como la guarda Gmail, sin correr nada. */}
                     <iframe
                       className="firma-de-gmail"
                       title="Tu firma de Gmail"
                       sandbox=""
-                      srcDoc={`<body style="margin:8px;font-family:Arial,sans-serif;font-size:13px">${mail.firma}</body>`}
+                      srcDoc={`<body style="margin:8px;font-family:Arial,sans-serif;font-size:13px">${remitente.firma}</body>`}
                     />
                   </div>
                 )}

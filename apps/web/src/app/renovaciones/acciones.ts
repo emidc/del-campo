@@ -60,6 +60,7 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeEnvio['estado'], 'ENVIADO'>, st
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
   ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
   INCIERTO: 'Gmail no confirmó el envío y puede haber salido. Antes de volver a enviarlo, fijate en tus Enviados de Gmail.',
+  REMITENTE: 'La dirección elegida en «De» ya no está en tu Gmail. Cerrá y volvé a abrir el envío.',
   ADJUNTO: 'No se pudo bajar la póliza de Drive y el mail no salió. Probá de nuevo o enviala con el enlace.',
   COMPARTIR:
     'Drive no compartió la póliza con ese mail y el mail no salió. Puede que no sea una cuenta de Google: enviala sin compartir o adjuntala.',
@@ -78,6 +79,7 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     para: texto('para'),
     asunto: texto('asunto'),
     cuerpo: texto('cuerpo'),
+    de: texto('de'),
     conFirma: texto('firma') === 'gmail',
     adjuntar: texto('adjuntar') === 'si',
     compartir: texto('compartir') === 'si',

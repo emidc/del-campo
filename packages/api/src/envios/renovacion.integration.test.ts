@@ -153,7 +153,7 @@ describe('La póliza renovada por mail', () => {
       assert.equal(mail.estado, 'LISTO')
       assert.deepEqual(mail.destinatarios, ['admin@bodega.test'], 'los de la empresa, no los de sus contactos ni uno mal cargado')
       assert.equal(mail.descartados, 1)
-      assert.equal(mail.de, VGV)
+      assert.deepEqual(mail.de.map((d) => d.direccion), [VGV])
       assert.equal(mail.asunto, 'Tu póliza renovada: Aseguradora Sintética n.º SIN-2027')
       assert.match(mail.cuerpo, /^Hola, Bodega Sintética SA:/)
       assert.match(mail.cuerpo, /https:\/\/drive\.google\.com\/file\/d\/sintetico\/view/)
@@ -450,8 +450,9 @@ describe('La firma de Gmail de quien envía', () => {
       gmail.firmaDeGmail = FIRMA
       const mail = await prepararMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), m.renovada)
       assert.equal(mail.estado, 'LISTO')
-      assert.equal(mail.firma, FIRMA)
+      assert.deepEqual(mail.de, [{ direccion: VGV, nombre: '', firma: FIRMA }])
       assert.match(mail.cuerpo, /respondé este correo\.\n\nSaludos,$/, 'sin el nombre: lo trae la firma')
+      assert.equal(mail.cierre, 'Victoria González\nDel Campo Broker')
 
       const resultado = await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), {
         polizaId: m.renovada,
@@ -476,16 +477,63 @@ describe('La firma de Gmail de quien envía', () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const gmail = new GmailDePrueba(VGV)
-      gmail.falloAlLeerFirma = new ErrorDeGoogle('firma', 503)
+      gmail.falloAlLeerAlias = new ErrorDeGoogle('alias', 503)
       const mail = await prepararMailDePagoCon(dependencias(tx, gmail), principal(VGV), m.sinCompletar, 1)
-      assert.equal(mail.estado === 'LISTO' ? mail.firma : 'no', null)
+      assert.deepEqual(mail.estado === 'LISTO' ? mail.de : 'no', [{ direccion: VGV, nombre: '', firma: null }])
       assert.match(mail.estado === 'LISTO' ? mail.cuerpo : '', /Saludos,\nVictoria González\nDel Campo Broker$/)
 
       // Preparado con firma, que después se borró en Gmail: el nombre va igual.
-      gmail.falloAlLeerFirma = null
+      gmail.falloAlLeerAlias = null
       const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\n\nSaludos,', conFirma: true }
       assert.equal((await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido)).estado, 'ENVIADO')
       assert.deepEqual(gmail.enviados, [{ para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\r\n\r\nSaludos,\r\nVictoria González\r\nDel Campo Broker' }])
+    })
+  })
+})
+
+const INFO = 'info@delcamposeguros.com'
+
+describe('Los alias de Gmail de quien envía', () => {
+  it('ofrece la dirección predeterminada primero, con su firma, y la propia después', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      gmail.firmaDeGmail = FIRMA
+      gmail.otrosAlias = [{ direccion: INFO, nombre: 'Del Campo Broker', predeterminado: true, firma: ' ' }]
+      const mail = await prepararMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), m.renovada)
+      assert.deepEqual(mail.estado === 'LISTO' ? mail.de : 'no', [
+        { direccion: INFO, nombre: 'Del Campo Broker', firma: null },
+        { direccion: VGV, nombre: '', firma: FIRMA },
+      ])
+      // El texto es el de la predeterminada, que no tiene firma: cierra con el nombre.
+      assert.match(mail.estado === 'LISTO' ? mail.cuerpo : '', /Saludos,\nVictoria González\nDel Campo Broker$/)
+    })
+  })
+
+  it('envía desde el alias elegido, con su nombre y su firma; uno que no es de la casilla no sale', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      gmail.otrosAlias = [{ direccion: INFO, nombre: 'Del Campo Broker', predeterminado: false, firma: '<b>Equipo</b>' }]
+      const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Hola.\n\nSaludos,', conFirma: true }
+
+      assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), { ...pedido, de: 'otro@delcamposeguros.com' }), {
+        estado: 'REMITENTE',
+      })
+      assert.equal(gmail.enviados.length, 0)
+
+      assert.equal((await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), { ...pedido, de: 'INFO@delcamposeguros.com' })).estado, 'ENVIADO')
+      assert.deepEqual(gmail.remitentes, [`Del Campo Broker <${INFO}>`])
+      assert.ok((gmail.enviados[0]?.html ?? '').includes('<div dir="ltr" class="gmail_signature"><b>Equipo</b></div>'))
+
+      // Sin elegir, sale de la predeterminada: la propia, que no tiene firma, con el nombre de quien envía.
+      assert.equal((await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), pedido)).estado, 'ENVIADO')
+      assert.equal(gmail.remitentes[1], `Victoria González <${VGV}>`)
+
+      // Si no se pueden leer los alias, no sale desde uno: no se puede confirmar que sea de la casilla.
+      gmail.falloAlLeerAlias = new ErrorDeGoogle('alias', 503)
+      assert.deepEqual(await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), { ...pedido, de: INFO }), { estado: 'ERROR' })
+      assert.equal(gmail.enviados.length, 2)
     })
   })
 })

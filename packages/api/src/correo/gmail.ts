@@ -199,8 +199,26 @@ export interface Gmail {
   etiquetarHilo(id: string, poner: readonly string[], sacar: readonly string[]): Promise<void>
   /** Envía un mail ya armado (`mensajeMime`) desde la casilla. */
   enviar(raw: string): Promise<{ readonly id: string; readonly threadId: string }>
-  /** La firma en HTML que Gmail agrega a los mails de `direccion`; vacía si no tiene. */
-  firma(direccion: string): Promise<string>
+  /** Las direcciones desde las que la casilla puede enviar: la propia y sus alias verificados. */
+  alias(): Promise<readonly AliasDeGmail[]>
+}
+
+/** Una dirección «Enviar como» de Gmail, con su firma en HTML (vacía si no tiene). */
+export interface AliasDeGmail {
+  readonly direccion: string
+  /** El nombre que Gmail pone en «De»; vacío si usa el de la cuenta. */
+  readonly nombre: string
+  readonly predeterminado: boolean
+  readonly firma: string
+}
+
+interface SendAs {
+  readonly sendAsEmail: string
+  readonly displayName?: string
+  readonly isDefault?: boolean
+  readonly isPrimary?: boolean
+  readonly verificationStatus?: string
+  readonly signature?: string
 }
 
 /** Los encabezados que pide `resumenDeHilo`. */
@@ -273,7 +291,10 @@ export const gmailCon = (accessToken: string, fetcher: Fetch = fetch): Gmail => 
       if (!respuesta.ok) throw new ErrorDeGoogle('enviar', respuesta.status)
       return (await respuesta.json()) as { readonly id: string; readonly threadId: string }
     },
-    firma: async (direccion) =>
-      (await llamar<{ signature?: string }>('firma', `/settings/sendAs/${encodeURIComponent(direccion)}`)).signature ?? '',
+    alias: async () =>
+      ((await llamar<{ sendAs?: SendAs[] }>('alias', '/settings/sendAs')).sendAs ?? [])
+        // Un alias sin verificar no envía: Gmail lo rechaza.
+        .filter((a) => a.isPrimary === true || a.verificationStatus === 'accepted')
+        .map((a) => ({ direccion: a.sendAsEmail, nombre: a.displayName ?? '', predeterminado: a.isDefault === true, firma: a.signature ?? '' })),
   }
 }

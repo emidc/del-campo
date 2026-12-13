@@ -119,12 +119,13 @@ export type MailAlCliente =
       readonly destinatarios: readonly string[]
       /** Cuántos mails cargados se dejaron afuera porque no son una dirección válida. */
       readonly descartados: number
-      /** El Gmail desde el que sale. */
-      readonly de: string
+      /** Las direcciones desde las que puede salir: el Gmail de quien envía y sus alias. La primera es la predeterminada. */
+      readonly de: readonly Remitente[]
       readonly asunto: string
+      /** El texto para la primera dirección: si tiene firma de Gmail, termina en «Saludos,» y la firma va abajo. */
       readonly cuerpo: string
-      /** La firma de Gmail de quien envía, en HTML, que va debajo del texto; `null` si no tiene o no se pudo leer. */
-      readonly firma: string | null
+      /** Lo que cierra el texto en lugar de la firma de Gmail: el nombre de quien envía y «Del Campo Broker». */
+      readonly cierre: string
       /** Lo que ya se envió por el mismo motivo (de un pago, por la misma cuota). */
       readonly envios: readonly Envio[]
       /** Sólo en la renovación: si la póliza se puede adjuntar. */
@@ -133,13 +134,22 @@ export type MailAlCliente =
       readonly compartir: CompartirOfrecido | null
     }
 
+/** Una dirección de Gmail desde la que sale el mail, con su firma en HTML; `null` si no tiene o no se pudo leer. */
+export interface Remitente {
+  readonly direccion: string
+  /** El nombre que Gmail pone en «De»; vacío si es el de quien envía. */
+  readonly nombre: string
+  readonly firma: string | null
+}
+
 export type ResultadoDeEnvio =
   | { readonly estado: 'ENVIADO'; readonly hiloId: string | null }
   /**
    * `ERROR`: Google lo rechazó y no salió. `INCIERTO`: se cortó la respuesta y puede haber
-   * salido; antes de reintentar hay que mirar los Enviados.
+   * salido; antes de reintentar hay que mirar los Enviados. `REMITENTE`: la dirección elegida
+   * en «De» ya no está entre las del Gmail de quien envía.
    */
-  | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' }
+  | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' | 'REMITENTE' }
   /**
    * `ADJUNTO`: se pidió adjuntar la póliza y no se pudo bajar de Drive. `COMPARTIR`: se pidió
    * compartirla y Drive no lo aceptó, por ejemplo porque el mail no es una cuenta de Google.
@@ -314,16 +324,27 @@ export type Redaccion =
 
 const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
 
-/** La firma de Gmail de la casilla, o `null` si no tiene o no se pudo leer: entonces el texto lleva el nombre. */
-const firmaDeGmail = async (gmail: Gmail, direccion: string): Promise<string | null> => {
+/**
+ * Las direcciones del Gmail de la casilla, la predeterminada primero, cada una con su firma;
+ * `null` si no se pudieron leer.
+ */
+const remitentesDe = async (gmail: Gmail): Promise<readonly Remitente[] | null> => {
   try {
-    const firma = (await gmail.firma(direccion)).trim()
-    return firma === '' ? null : firma
+    const alias = await gmail.alias()
+    return [...alias.filter((a) => a.predeterminado), ...alias.filter((a) => !a.predeterminado)].map((a) => {
+      const firma = a.firma.trim()
+      return { direccion: a.direccion, nombre: a.nombre.trim(), firma: firma === '' ? null : firma }
+    })
   } catch (error) {
-    console.error(`[envios] no se leyó la firma de Gmail: ${motivoDe(error)}`)
+    console.error(`[envios] no se leyeron los alias de Gmail: ${motivoDe(error)}`)
     return null
   }
 }
+
+/** Sin los alias, el mail sale de la casilla y sin firma: el texto lleva el nombre. */
+const soloLaCasilla = (direccion: string): readonly Remitente[] => [{ direccion, nombre: '', firma: null }]
+
+const mismaDireccion = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 type MotivoDeDrive = 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO'
 
@@ -352,9 +373,9 @@ const motivoParaNoAdjuntar = (archivo: ArchivoDeDrive): 'NO_ES_ARCHIVO' | 'GRAND
   archivo.tamano === null || esDeGoogle(archivo.tipo) ? 'NO_ES_ARCHIVO' : archivo.tamano > ADJUNTO_MAXIMO ? 'GRANDE' : null
 
 /**
- * Lo que muestra el modal: destinatarios, el texto precargado, la firma de Gmail de quien
- * envía y los envíos anteriores. `redactar` recibe lo que va después de «Saludos,»: el
- * nombre de quien envía o, si tiene firma de Gmail, `null`.
+ * Lo que muestra el modal: destinatarios, las direcciones de quien envía con su firma de
+ * Gmail, el texto precargado y los envíos anteriores. `redactar` recibe lo que va después
+ * de «Saludos,»: el nombre de quien envía o, si la dirección predeterminada tiene firma, `null`.
  */
 export const prepararMailCon = async (
   deps: DependenciasDeEnvio,
@@ -373,17 +394,18 @@ export const prepararMailCon = async (
   if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
   if (casilla.refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
 
-  let firma: string | null = null
+  let de: readonly Remitente[] | null = null
   let token: string | null = null
   try {
     token = await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave))
-    firma = await firmaDeGmail(deps.gmail(token), casilla.emailAddress)
+    de = await remitentesDe(deps.gmail(token))
   } catch (error) {
-    // Sin token no se lee la firma; el envío lo vuelve a intentar y, si hace falta, pide reconectar.
-    console.error(`[envios] no se pidió el token para la firma: ${motivoDe(error)}`)
+    // Sin token no se leen los alias; el envío lo vuelve a intentar y, si hace falta, pide reconectar.
+    console.error(`[envios] no se pidió el token para los alias: ${motivoDe(error)}`)
   }
-  const conFirma = firma === null ? conNombre : redactar(leido, null)
-  const texto = 'estado' in conFirma ? conNombre : conFirma
+  if (de === null || de.length === 0) de = soloLaCasilla(casilla.emailAddress)
+  const conFirma = (de[0]?.firma ?? null) === null ? conNombre : redactar(leido, null)
+  if ('estado' in conFirma) return conFirma
 
   const { poliza } = leido
   let adjunto: AdjuntoOfrecido | null = null
@@ -412,14 +434,14 @@ export const prepararMailCon = async (
   return {
     estado: 'LISTO',
     poliza: { id: poliza.id, numero: poliza.numero, compania: poliza.compania, enlace: poliza.enlace },
-    cuota: texto.cuota,
+    cuota: conFirma.cuota,
     cliente: { id: poliza.clienteId, nombre: poliza.cliente ?? 'Cliente' },
     destinatarios: leido.destinatarios,
     descartados: leido.descartados,
-    de: casilla.emailAddress,
-    asunto: texto.asunto,
-    cuerpo: texto.cuerpo,
-    firma: texto === conNombre ? null : firma,
+    de,
+    asunto: conFirma.asunto,
+    cuerpo: conFirma.cuerpo,
+    cierre: cierre(firmaDe(leido.perfil)).join('\n'),
     envios: leido.envios,
     adjunto,
     compartir,
@@ -431,7 +453,9 @@ export interface PedidoDeEnvio {
   readonly para: string
   readonly asunto: string
   readonly cuerpo: string
-  /** El texto se preparó para llevar abajo la firma de Gmail de quien envía. */
+  /** La dirección de Gmail desde la que sale, una de las de `MailAlCliente.de`; sin ella, la predeterminada. */
+  readonly de?: string
+  /** El texto se preparó para llevar abajo la firma de Gmail de esa dirección. */
   readonly conFirma?: boolean
   /** Adjuntar la póliza de Drive (sólo en la renovación). */
   readonly adjuntar?: boolean
@@ -521,6 +545,14 @@ export const enviarMailCon = async (
     return fallaDeGmail(error, false)
   }
 
+  // La dirección y su firma se leen de nuevo de Gmail: del navegador sólo llega cuál se eligió.
+  // Si no se pueden leer, sale de la casilla sin firma; desde un alias, no sale.
+  const leidos = await remitentesDe(gmail)
+  const remitentes = leidos === null || leidos.length === 0 ? soloLaCasilla(casilla.emailAddress) : leidos
+  const elegido = pedido.de?.trim() ?? ''
+  const remitente = elegido === '' ? remitentes[0] : remitentes.find((r) => mismaDireccion(r.direccion, elegido))
+  if (remitente === undefined) return { estado: leidos === null ? 'ERROR' : 'REMITENTE' }
+
   // Drive, con la cuenta de quien envía y antes del mail: si no se puede bajar o compartir la
   // póliza, no sale nada, porque el texto ya dice que va adjunta o que el enlace abre.
   let adjuntos: Adjunto[] = []
@@ -549,13 +581,13 @@ export const enviarMailCon = async (
     }
   }
 
-  // La firma se lee de nuevo de Gmail: nunca llega del navegador. Si ya no está, el texto
-  // cierra con el nombre, como cuando no hay firma.
-  const firma = pedido.conFirma === true ? await firmaDeGmail(gmail, casilla.emailAddress) : null
+  // Si la firma ya no está, el texto cierra con el nombre, como cuando no hay firma.
+  const firma = pedido.conFirma === true ? remitente.firma : null
   const texto = pedido.conFirma === true && firma === null ? [cuerpo, ...cierre(firmaDe(perfil))].join('\n') : cuerpo
+  const nombre = remitente.nombre || firmaDe(perfil) || 'Del Campo Broker'
   let raw: string
   try {
-    raw = mensajeMime({ de: { nombre: firmaDe(perfil) || 'Del Campo Broker', direccion: casilla.emailAddress }, para, asunto, cuerpo: texto, firma, adjuntos })
+    raw = mensajeMime({ de: { nombre, direccion: remitente.direccion }, para, asunto, cuerpo: texto, firma, adjuntos })
   } catch {
     return { estado: 'DESTINATARIO' }
   }
