@@ -12,14 +12,18 @@ import type { Ejecutor } from '../acceso/datos.ts'
 import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import { descifrar } from '../correo/cifrado.ts'
-import { puedeEtiquetar } from '../correo/config.ts'
+import { puedeEtiquetar, usaDrive } from '../correo/config.ts'
+import { ADJUNTO_MAXIMO, esDeGoogle, idDeArchivo, type ArchivoDeDrive, type Drive } from '../correo/drive.ts'
 import { ErrorDeGoogle, PermisoRevocado, type Gmail } from '../correo/gmail.ts'
 import { casillaDeUsuario, estadoDe } from '../correo/recientes.ts'
-import { esDireccion, mensajeMime } from '../correo/redactar.ts'
+import { esDireccion, mensajeMime, type Adjunto } from '../correo/redactar.ts'
 import { guardarHilo, pedirReconexion, type Casilla, type Dependencias } from '../correo/sincronizar.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
-import { cierre } from './plantillas.ts'
+import { cierre, PARRAFO_DEL_ADJUNTO, parrafoDelEnlace } from './plantillas.ts'
+
+/** Lo que el envío necesita además del correo: Drive, para adjuntar o compartir la póliza. Sin él, va el enlace. */
+export type DependenciasDeEnvio = Dependencias & { readonly drive?: (accessToken: string) => Drive }
 
 export const ASUNTO_MAXIMO = 200
 export const CUERPO_MAXIMO = 10_000
@@ -76,6 +80,33 @@ export interface CuotaAvisada {
   readonly atrasadas: readonly { readonly numero: number; readonly vencimiento: string }[]
 }
 
+/**
+ * Si la póliza se puede adjuntar en lugar del enlace (D-0092). El modal ofrece el interruptor
+ * y, al tocarlo, cambia `parrafoDelEnlace` por `parrafoDelAdjunto` en el texto.
+ */
+export type AdjuntoOfrecido =
+  | {
+      readonly disponible: true
+      readonly nombre: string
+      readonly tamano: number
+      readonly parrafoDelEnlace: string
+      readonly parrafoDelAdjunto: string
+    }
+  /**
+   * `RECONECTAR`: la casilla se conectó sin el permiso de Drive. `NO_ES_ARCHIVO`: el enlace es
+   * una carpeta o un documento de Google. `SIN_ACCESO`: tu cuenta no lo ve en Drive.
+   * `GRANDE`: pasa el tope de Gmail.
+   */
+  | { readonly disponible: false; readonly motivo: 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO' | 'GRANDE' }
+
+/**
+ * Si la póliza se puede compartir en Drive con el destinatario (D-0092). `NO_PUEDE_COMPARTIR`:
+ * Drive no le deja a tu cuenta compartirla (no sos editor, o el Workspace no lo permite).
+ */
+export type CompartirOfrecido =
+  | { readonly disponible: true }
+  | { readonly disponible: false; readonly motivo: 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO' | 'NO_PUEDE_COMPARTIR' }
+
 export type MailAlCliente =
   | { readonly estado: Impedimento }
   | {
@@ -96,6 +127,10 @@ export type MailAlCliente =
       readonly firma: string | null
       /** Lo que ya se envió por el mismo motivo (de un pago, por la misma cuota). */
       readonly envios: readonly Envio[]
+      /** Sólo en la renovación: si la póliza se puede adjuntar. */
+      readonly adjunto: AdjuntoOfrecido | null
+      /** Sólo en la renovación: si la póliza se puede compartir en Drive con el destinatario. */
+      readonly compartir: CompartirOfrecido | null
     }
 
 export type ResultadoDeEnvio =
@@ -105,6 +140,12 @@ export type ResultadoDeEnvio =
    * salido; antes de reintentar hay que mirar los Enviados.
    */
   | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' }
+  /**
+   * `ADJUNTO`: se pidió adjuntar la póliza y no se pudo bajar de Drive. `COMPARTIR`: se pidió
+   * compartirla y Drive no lo aceptó, por ejemplo porque el mail no es una cuenta de Google.
+   * En los dos casos el mail no salió.
+   */
+  | { readonly estado: 'ADJUNTO' | 'COMPARTIR' }
 
 export interface PolizaDelEnvio {
   readonly id: string
@@ -284,13 +325,39 @@ const firmaDeGmail = async (gmail: Gmail, direccion: string): Promise<string | n
   }
 }
 
+type MotivoDeDrive = 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO'
+
+/** La póliza en Drive, vista con la cuenta de quien envía, o por qué no. Lo mejor posible: un error es `SIN_ACCESO`. */
+const polizaEnDrive = async (
+  deps: DependenciasDeEnvio,
+  token: string,
+  scopes: readonly string[],
+  enlace: string,
+): Promise<{ readonly id: string; readonly drive: Drive; readonly archivo: ArchivoDeDrive } | MotivoDeDrive> => {
+  if (!usaDrive(scopes) || deps.drive === undefined) return 'RECONECTAR'
+  const id = idDeArchivo(enlace)
+  if (id === null) return 'NO_ES_ARCHIVO'
+  const drive = deps.drive(token)
+  try {
+    const archivo = await drive.archivo(id)
+    return archivo.tipo === 'application/vnd.google-apps.folder' ? 'NO_ES_ARCHIVO' : { id, drive, archivo }
+  } catch (error) {
+    console.error(`[envios] no se leyó la póliza en Drive: ${motivoDe(error)}`)
+    return 'SIN_ACCESO'
+  }
+}
+
+/** Un documento de Google no tiene archivo propio: se manda el enlace (Emiliano, 12/12/2026). */
+const motivoParaNoAdjuntar = (archivo: ArchivoDeDrive): 'NO_ES_ARCHIVO' | 'GRANDE' | null =>
+  archivo.tamano === null || esDeGoogle(archivo.tipo) ? 'NO_ES_ARCHIVO' : archivo.tamano > ADJUNTO_MAXIMO ? 'GRANDE' : null
+
 /**
  * Lo que muestra el modal: destinatarios, el texto precargado, la firma de Gmail de quien
  * envía y los envíos anteriores. `redactar` recibe lo que va después de «Saludos,»: el
  * nombre de quien envía o, si tiene firma de Gmail, `null`.
  */
 export const prepararMailCon = async (
-  deps: Dependencias,
+  deps: DependenciasDeEnvio,
   principal: Principal,
   polizaId: string,
   motivo: Motivo,
@@ -307,8 +374,10 @@ export const prepararMailCon = async (
   if (casilla.refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
 
   let firma: string | null = null
+  let token: string | null = null
   try {
-    firma = await firmaDeGmail(deps.gmail(await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave))), casilla.emailAddress)
+    token = await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave))
+    firma = await firmaDeGmail(deps.gmail(token), casilla.emailAddress)
   } catch (error) {
     // Sin token no se lee la firma; el envío lo vuelve a intentar y, si hace falta, pide reconectar.
     console.error(`[envios] no se pidió el token para la firma: ${motivoDe(error)}`)
@@ -317,6 +386,29 @@ export const prepararMailCon = async (
   const texto = 'estado' in conFirma ? conNombre : conFirma
 
   const { poliza } = leido
+  let adjunto: AdjuntoOfrecido | null = null
+  let compartir: CompartirOfrecido | null = null
+  if (motivo.tipo === 'RENOVACION' && poliza.enlace !== null) {
+    const enDrive = token === null ? 'SIN_ACCESO' : await polizaEnDrive(deps, token, casilla.scopes, poliza.enlace)
+    if (typeof enDrive === 'string') {
+      adjunto = { disponible: false, motivo: enDrive }
+      compartir = { disponible: false, motivo: enDrive }
+    } else {
+      const { archivo } = enDrive
+      const noAdjuntar = motivoParaNoAdjuntar(archivo)
+      adjunto =
+        noAdjuntar !== null || archivo.tamano === null
+          ? { disponible: false, motivo: noAdjuntar ?? 'NO_ES_ARCHIVO' }
+          : {
+              disponible: true,
+              nombre: archivo.nombre,
+              tamano: archivo.tamano,
+              parrafoDelEnlace: parrafoDelEnlace(poliza.enlace),
+              parrafoDelAdjunto: PARRAFO_DEL_ADJUNTO,
+            }
+      compartir = archivo.puedeCompartir ? { disponible: true } : { disponible: false, motivo: 'NO_PUEDE_COMPARTIR' }
+    }
+  }
   return {
     estado: 'LISTO',
     poliza: { id: poliza.id, numero: poliza.numero, compania: poliza.compania, enlace: poliza.enlace },
@@ -329,6 +421,8 @@ export const prepararMailCon = async (
     cuerpo: texto.cuerpo,
     firma: texto === conNombre ? null : firma,
     envios: leido.envios,
+    adjunto,
+    compartir,
   }
 }
 
@@ -339,6 +433,10 @@ export interface PedidoDeEnvio {
   readonly cuerpo: string
   /** El texto se preparó para llevar abajo la firma de Gmail de quien envía. */
   readonly conFirma?: boolean
+  /** Adjuntar la póliza de Drive (sólo en la renovación). */
+  readonly adjuntar?: boolean
+  /** Compartir la póliza en Drive con el destinatario, como lector (sólo en la renovación). */
+  readonly compartir?: boolean
 }
 
 /**
@@ -375,7 +473,7 @@ const guardarEnviado = async (
  * dice si el motivo todavía vale (la póliza sigue completa, la cuota sigue impaga).
  */
 export const enviarMailCon = async (
-  deps: Dependencias,
+  deps: DependenciasDeEnvio,
   principal: Principal,
   pedido: PedidoDeEnvio,
   motivo: Motivo,
@@ -415,10 +513,40 @@ export const enviarMailCon = async (
   }
 
   let gmail: Gmail
+  let token: string
   try {
-    gmail = deps.gmail(await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave)))
+    token = await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave))
+    gmail = deps.gmail(token)
   } catch (error) {
     return fallaDeGmail(error, false)
+  }
+
+  // Drive, con la cuenta de quien envía y antes del mail: si no se puede bajar o compartir la
+  // póliza, no sale nada, porque el texto ya dice que va adjunta o que el enlace abre.
+  let adjuntos: Adjunto[] = []
+  const conDrive = motivo.tipo === 'RENOVACION' && (pedido.adjuntar === true || pedido.compartir === true)
+  if (conDrive) {
+    const enDrive = poliza.enlace === null ? 'SIN_ACCESO' : await polizaEnDrive(deps, token, casilla.scopes, poliza.enlace)
+    if (pedido.adjuntar === true) {
+      if (typeof enDrive === 'string' || motivoParaNoAdjuntar(enDrive.archivo) !== null) return { estado: 'ADJUNTO' }
+      try {
+        const contenido = await enDrive.drive.contenido(enDrive.id)
+        if (contenido.length > ADJUNTO_MAXIMO) return { estado: 'ADJUNTO' }
+        adjuntos = [{ nombre: enDrive.archivo.nombre, tipo: enDrive.archivo.tipo, contenido }]
+      } catch (error) {
+        console.error(`[envios] no se bajó la póliza de Drive: ${motivoDe(error)}`)
+        return { estado: 'ADJUNTO' }
+      }
+    }
+    if (pedido.compartir === true) {
+      if (typeof enDrive === 'string') return { estado: 'COMPARTIR' }
+      try {
+        await enDrive.drive.compartir(enDrive.id, para)
+      } catch (error) {
+        console.error(`[envios] Drive no compartió la póliza: ${motivoDe(error)}`)
+        return { estado: 'COMPARTIR' }
+      }
+    }
   }
 
   // La firma se lee de nuevo de Gmail: nunca llega del navegador. Si ya no está, el texto
@@ -427,7 +555,7 @@ export const enviarMailCon = async (
   const texto = pedido.conFirma === true && firma === null ? [cuerpo, ...cierre(firmaDe(perfil))].join('\n') : cuerpo
   let raw: string
   try {
-    raw = mensajeMime({ de: { nombre: firmaDe(perfil) || 'Del Campo Broker', direccion: casilla.emailAddress }, para, asunto, cuerpo: texto, firma })
+    raw = mensajeMime({ de: { nombre: firmaDe(perfil) || 'Del Campo Broker', direccion: casilla.emailAddress }, para, asunto, cuerpo: texto, firma, adjuntos })
   } catch {
     return { estado: 'DESTINATARIO' }
   }

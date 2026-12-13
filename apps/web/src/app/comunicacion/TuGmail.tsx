@@ -43,6 +43,15 @@ export function TuGmail({ casilla, aviso }: { readonly casilla: MiCasilla; reado
           {conectar('Reconectar mi Gmail')}
         </div>
       ) : null}
+      {casilla.configurado && casilla.estado === 'ACTIVE' && casilla.puedeEtiquetar && !casilla.usaDrive ? (
+        <div className="fila">
+          <p className="estado estado--aviso">
+            Reconectá tu Gmail para adjuntar la póliza al mail de renovación o compartirla en Drive con el cliente. Google te va a
+            pedir permiso para Drive; Broker OS sólo baja o comparte la póliza cuando lo elegís al enviar.
+          </p>
+          {conectar('Reconectar mi Gmail')}
+        </div>
+      ) : null}
       {!casilla.configurado ? null : casilla.estado === 'ACTIVE' ? (
         <div className="fila">
           <p className="meta">

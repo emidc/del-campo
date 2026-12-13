@@ -62,4 +62,17 @@ describe('clientes HTTP del correo (T-0073)', () => {
     assert.equal(llamadas[0].init?.method, 'POST')
     assert.deepEqual(JSON.parse(cuerpoDe(llamadas[0].init)), { addLabelIds: [], removeLabelIds: ['Label_7'] })
   })
+
+  it('un mail grande, con adjuntos, va por la subida de Gmail y no en el JSON', async () => {
+    const llamadas: Llamada[] = []
+    const gmail = gmailCon('at', fetchDePrueba([Response.json({ id: 'm1', threadId: 't1' }), Response.json({ id: 'm2', threadId: 't2' })], llamadas))
+    assert.deepEqual(await gmail.enviar(Buffer.from('chico').toString('base64url')), { id: 'm1', threadId: 't1' })
+    assert.equal(llamadas[0]?.url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send')
+
+    const grande = Buffer.alloc(2 * 1024 * 1024, 'a')
+    assert.deepEqual(await gmail.enviar(grande.toString('base64url')), { id: 'm2', threadId: 't2' })
+    assert.equal(llamadas[1]?.url, 'https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media')
+    assert.deepEqual(llamadas[1].init?.headers, { authorization: 'Bearer at', 'content-type': 'message/rfc822' })
+    assert.deepEqual(llamadas[1].init.body, grande)
+  })
 })

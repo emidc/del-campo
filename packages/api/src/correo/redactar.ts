@@ -14,6 +14,14 @@ export interface MailNuevo {
   readonly cuerpo: string
   /** La firma de Gmail de quien envía, en HTML, tal como la guarda Gmail. */
   readonly firma?: string | null
+  /** Archivos que van adjuntos, como la póliza bajada de Drive. */
+  readonly adjuntos?: readonly Adjunto[]
+}
+
+export interface Adjunto {
+  readonly nombre: string
+  readonly tipo: string
+  readonly contenido: Buffer
 }
 
 /** Un nombre que va tal cual en `From`: sin acentos ni los signos que separan direcciones. */
@@ -62,6 +70,41 @@ export const htmlDeTexto = (texto: string): string =>
     .map((renglon) => escapar(renglon).replace(/https?:\/\/[^\s<>"]+/g, (url) => `<a href="${url}">${url}</a>`))
     .join('<br>\n')
 
+const limiteNuevo = (): string => `limite-${randomBytes(12).toString('hex')}`
+
+/** Sólo el texto: encabezado de tipo y cuerpo. */
+const textoSolo = (cuerpo: string): string[] => ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', enBase64(cuerpo)]
+
+/** Como lo arma Gmail: el texto y, separada por un renglón, la firma en su propio bloque. */
+const textoConFirma = (cuerpo: string, firma: string): string[] => {
+  const html = `<div dir="ltr">${htmlDeTexto(cuerpo)}<br>\n<br>\n<div dir="ltr" class="gmail_signature">${firma}</div></div>`
+  const texto = `${cuerpo}\n\n${textoDeHtml(firma)}`
+  const limite = limiteNuevo()
+  const parte = (tipo: string, contenido: string): string[] =>
+    [`--${limite}`, `Content-Type: ${tipo}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', enBase64(contenido)]
+  return [`Content-Type: multipart/alternative; boundary="${limite}"`, '', ...parte('text/plain', texto), ...parte('text/html', html), `--${limite}--`]
+}
+
+/** Un nombre de archivo para `Content-Disposition`: tal cual si es ASCII llano, si no en RFC 2231. */
+const nombreDeArchivo = (nombre: string): string => {
+  const limpio = nombre.replace(/[\r\n"\\]/g, '').trim() || 'adjunto'
+  return /^[\x20-\x7e]*$/.test(limpio) ? `filename="${limpio}"` : `filename*=UTF-8''${encodeURIComponent(limpio)}`
+}
+
+/** El texto y, después, cada adjunto, en un `multipart/mixed`. */
+const conAdjuntos = (cuerpoMime: readonly string[], adjuntos: readonly Adjunto[]): string[] => {
+  const limite = limiteNuevo()
+  const partes = adjuntos.flatMap((a) => [
+    `--${limite}`,
+    `Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(a.tipo) ? a.tipo : 'application/octet-stream'}`,
+    `Content-Disposition: attachment; ${nombreDeArchivo(a.nombre)}`,
+    'Content-Transfer-Encoding: base64',
+    '',
+    enLineas(a.contenido.toString('base64')),
+  ])
+  return [`Content-Type: multipart/mixed; boundary="${limite}"`, '', `--${limite}`, ...cuerpoMime, ...partes, `--${limite}--`, '']
+}
+
 /** El mensaje en base64url, o un error si algún dato podría alterar los encabezados. */
 export const mensajeMime = (mail: MailNuevo): string => {
   if (!esDireccion(mail.de.direccion) || !esDireccion(mail.para)) throw new Error('dirección inválida')
@@ -71,24 +114,11 @@ export const mensajeMime = (mail: MailNuevo): string => {
   const asunto = llano(mail.asunto, ASUNTO_LLANO) ? mail.asunto : codificado(mail.asunto)
   const encabezados = [`From: ${nombre} <${mail.de.direccion}>`, `To: ${mail.para}`, `Subject: ${asunto}`, 'MIME-Version: 1.0']
   const firma = (mail.firma ?? '').trim()
-  if (firma === '') {
-    const mensaje = [...encabezados, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', enBase64(cuerpo)]
-    return Buffer.from(mensaje.join('\r\n'), 'utf8').toString('base64url')
-  }
-  // Como lo arma Gmail: el texto y, separada por un renglón, la firma en su propio bloque.
-  const html = `<div dir="ltr">${htmlDeTexto(cuerpo)}<br>\n<br>\n<div dir="ltr" class="gmail_signature">${firma}</div></div>`
-  const texto = `${cuerpo}\n\n${textoDeHtml(firma)}`
-  const limite = `limite-${randomBytes(12).toString('hex')}`
-  const parte = (tipo: string, contenido: string): string[] =>
-    [`--${limite}`, `Content-Type: ${tipo}; charset=UTF-8`, 'Content-Transfer-Encoding: base64', '', enBase64(contenido)]
-  const mensaje = [
-    ...encabezados,
-    `Content-Type: multipart/alternative; boundary="${limite}"`,
-    '',
-    ...parte('text/plain', texto),
-    ...parte('text/html', html),
-    `--${limite}--`,
-    '',
-  ]
+  const cuerpoMime = firma === '' ? textoSolo(cuerpo) : textoConFirma(cuerpo, firma)
+  const adjuntos = mail.adjuntos ?? []
+  const mensaje =
+    adjuntos.length === 0
+      ? [...encabezados, ...cuerpoMime, ...(firma === '' ? [] : [''])]
+      : [...encabezados, ...conAdjuntos(cuerpoMime, adjuntos)]
   return Buffer.from(mensaje.join('\r\n'), 'utf8').toString('base64url')
 }

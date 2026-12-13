@@ -60,6 +60,9 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeEnvio['estado'], 'ENVIADO'>, st
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
   ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
   INCIERTO: 'Gmail no confirmó el envío y puede haber salido. Antes de volver a enviarlo, fijate en tus Enviados de Gmail.',
+  ADJUNTO: 'No se pudo bajar la póliza de Drive y el mail no salió. Probá de nuevo o enviala con el enlace.',
+  COMPARTIR:
+    'Drive no compartió la póliza con ese mail y el mail no salió. Puede que no sea una cuenta de Google: enviala sin compartir o adjuntala.',
 }
 
 export type ResultadoDeEnvioPorMail = null | { readonly ok: true } | { readonly ok: false; readonly error: string }
@@ -76,6 +79,8 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     asunto: texto('asunto'),
     cuerpo: texto('cuerpo'),
     conFirma: texto('firma') === 'gmail',
+    adjuntar: texto('adjuntar') === 'si',
+    compartir: texto('compartir') === 'si',
   }
   // Con cuota es el recordatorio de pago; sin ella, la póliza renovada.
   const cuota = texto('cuota')

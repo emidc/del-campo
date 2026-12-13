@@ -67,6 +67,39 @@ describe('mail de texto para Gmail', () => {
     assert.equal(decodificar(partes[2] ?? ''), '<div dir="ltr">Hola.<br>\r\n<br>\r\n<div dir="ltr" class="gmail_signature"><div>Victoria<br>Del Campo</div></div></div>')
   })
 
+  it('con un adjunto va en multipart/mixed: el texto primero y el archivo después, con su nombre', () => {
+    const contenido = Buffer.from('%PDF-1.7 póliza sintética')
+    const raw = mensajeMime({
+      de: { nombre: 'Victoria', direccion: 'vgv@delcamposeguros.com' },
+      para: 'ana@bodega.test',
+      asunto: 'Hola',
+      cuerpo: 'Va adjunta.',
+      adjuntos: [{ nombre: 'Póliza "2027".pdf', tipo: 'application/pdf', contenido }],
+    })
+    const texto = leer(raw)
+    const limite = /\r\nContent-Type: multipart\/mixed; boundary="(limite-[0-9a-f]{24})"\r\n/.exec(texto)?.[1] ?? ''
+    assert.notEqual(limite, '')
+    const partes = texto.split(`--${limite}`)
+    assert.equal(partes.length, 4, 'texto, adjunto y el cierre')
+    assert.match(partes[1] ?? '', /^\r\nContent-Type: text\/plain; charset=UTF-8\r\n/)
+    assert.match(partes[2] ?? '', /^\r\nContent-Type: application\/pdf\r\nContent-Disposition: attachment; filename\*=UTF-8''P%C3%B3liza%202027\.pdf\r\n/)
+    assert.deepEqual(Buffer.from(partes[2]?.split('\r\n\r\n')[1]?.replace(/\r\n/g, '') ?? '', 'base64'), contenido)
+  })
+
+  it('un tipo de archivo raro va como binario y no puede agregar encabezados', () => {
+    const texto = leer(
+      mensajeMime({
+        de: { nombre: 'Victoria', direccion: 'vgv@delcamposeguros.com' },
+        para: 'ana@bodega.test',
+        asunto: 'Hola',
+        cuerpo: 'Va adjunta.',
+        adjuntos: [{ nombre: 'poliza.pdf\r\nBcc: x@afuera.test', tipo: 'application/pdf\r\nBcc: x@afuera.test', contenido: Buffer.from('x') }],
+      }),
+    )
+    assert.doesNotMatch(texto, /\r\nBcc:/)
+    assert.match(texto, /Content-Type: application\/octet-stream\r\nContent-Disposition: attachment; filename="poliza.pdfBcc: x@afuera.test"/)
+  })
+
   it('el texto escrito pasa a HTML sin poder meter etiquetas, y los enlaces se pueden tocar', () => {
     assert.equal(
       htmlDeTexto('Hola <b>Ana</b> & "cía":\nhttps://drive.google.com/file/d/x/view'),

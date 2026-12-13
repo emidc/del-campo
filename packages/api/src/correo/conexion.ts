@@ -14,7 +14,7 @@ import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { cifrar, descifrar } from './cifrado.ts'
-import { ETIQUETA, GMAIL_SCOPES, puedeEtiquetar, type CorreoConfig } from './config.ts'
+import { ETIQUETA, GMAIL_SCOPES, puedeEtiquetar, usaDrive, type CorreoConfig } from './config.ts'
 import { canjearCodigo, gmailCon, revocar, urlDeAutorizacion, type Fetch, type Gmail } from './gmail.ts'
 
 export const CORREO_COOKIE = 'correo_oauth'
@@ -163,6 +163,8 @@ export interface MiCasilla {
   readonly ultimaSincronizacion: Date | null
   /** Falso si conectó antes de que Broker OS pusiera la etiqueta: tiene que reconectar una vez. */
   readonly puedeEtiquetar: boolean
+  /** Falso si conectó sin el permiso de Drive: no puede adjuntar ni compartir la póliza (D-0092). */
+  readonly usaDrive: boolean
 }
 
 /** La casilla de quien mira, como la ve `broker_app`: sin el permiso. */
@@ -172,6 +174,13 @@ export const miCasillaCon = (conexion: Conexion, principal: Principal, configura
       select status as estado, email_address as email, last_sync_at as ultima, scopes
       from communication.mailbox where user_id = authz.usuario()`
     return fila === undefined
-      ? { configurado, estado: 'SIN_CONECTAR', email: null, ultimaSincronizacion: null, puedeEtiquetar: false }
-      : { configurado, estado: fila.estado, email: fila.email, ultimaSincronizacion: fila.ultima, puedeEtiquetar: puedeEtiquetar(fila.scopes) }
+      ? { configurado, estado: 'SIN_CONECTAR', email: null, ultimaSincronizacion: null, puedeEtiquetar: false, usaDrive: false }
+      : {
+          configurado,
+          estado: fila.estado,
+          email: fila.email,
+          ultimaSincronizacion: fila.ultima,
+          puedeEtiquetar: puedeEtiquetar(fila.scopes),
+          usaDrive: usaDrive(fila.scopes),
+        }
   })

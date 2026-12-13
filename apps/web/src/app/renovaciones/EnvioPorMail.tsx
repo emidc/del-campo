@@ -21,6 +21,24 @@ import { enviarPorMail, prepararEnvioPorMail } from './acciones'
 const ASUNTO_MAXIMO = 200
 const CUERPO_MAXIMO = 10_000
 
+type Listo = Extract<MailPreparado, { estado: 'LISTO' }>
+
+const SIN_ADJUNTAR: Readonly<Record<Extract<NonNullable<Listo['adjunto']>, { disponible: false }>['motivo'], string>> = {
+  RECONECTAR: 'Para adjuntarla, reconectá tu Gmail en Comunicación y aceptá el permiso de Drive.',
+  NO_ES_ARCHIVO: 'El enlace es un documento de Google, no un archivo: va como enlace.',
+  SIN_ACCESO: 'Tu cuenta de Google no puede abrir el archivo en Drive.',
+  GRANDE: 'El archivo pasa los 18 MB que admite Gmail.',
+}
+
+const SIN_COMPARTIR: Readonly<Record<Extract<NonNullable<Listo['compartir']>, { disponible: false }>['motivo'], string>> = {
+  RECONECTAR: 'Para compartirla, reconectá tu Gmail en Comunicación y aceptá el permiso de Drive.',
+  NO_ES_ARCHIVO: 'El enlace no lleva a un archivo de Drive.',
+  SIN_ACCESO: 'Tu cuenta de Google no puede abrir el archivo en Drive.',
+  NO_PUEDE_COMPARTIR: 'Drive no te deja compartir este archivo.',
+}
+
+const megas = (bytes: number): string => `${(bytes / (1024 * 1024)).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB`
+
 const IMPEDIMENTOS: Readonly<Record<Exclude<MailPreparado['estado'], 'LISTO'>, string>> = {
   SIN_CONFIGURAR: 'El envío por mail no está disponible.',
   SIN_CONECTAR: 'El mail sale desde tu Gmail: primero conectalo en Comunicación.',
@@ -51,6 +69,9 @@ export function EnvioPorMail({
   // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido,
   // y se perdería lo que la persona corrigió.
   const [texto, setTexto] = useState({ para: '', asunto: '', cuerpo: '' })
+  // La póliza va como enlace salvo que la persona elija adjuntarla o compartirla.
+  const [adjuntar, setAdjuntar] = useState(false)
+  const [compartir, setCompartir] = useState(false)
   const [estado, enviar] = useActionState<ResultadoDeEnvioPorMail, FormData>(enviarPorMail, null)
   const ultimo = useRef<ResultadoDeEnvioPorMail>(null)
 
@@ -62,6 +83,8 @@ export function EnvioPorMail({
     dialogo.current?.showModal()
     let vigente = true
     setMail(null)
+    setAdjuntar(false)
+    setCompartir(false)
     prepararEnvioPorMail(poliza, cuota).then(
       (preparado) => {
         if (!vigente) return
@@ -110,6 +133,8 @@ export function EnvioPorMail({
               <input type="hidden" name="poliza" value={mail.poliza.id} />
               <input type="hidden" name="cuota" value={mail.cuota === null ? '' : String(mail.cuota.numero)} />
               <input type="hidden" name="firma" value={mail.firma === null ? '' : 'gmail'} />
+              <input type="hidden" name="adjuntar" value={adjuntar ? 'si' : ''} />
+              <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
               {mail.envios.length > 0 ? (
                 <p className="meta">
                   Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
@@ -158,6 +183,58 @@ export function EnvioPorMail({
                   </div>
                 )}
               </div>
+              {mail.adjunto === null ? null : (
+                <div className="opciones-de-drive">
+                  <label className="interruptor">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={adjuntar}
+                      disabled={!mail.adjunto.disponible}
+                      onChange={(e) => {
+                        const { adjunto } = mail
+                        if (!adjunto?.disponible) return
+                        const encendido = e.target.checked
+                        setAdjuntar(encendido)
+                        // Cambia el párrafo del enlace por el del adjunto, si la persona no lo reescribió.
+                        const [de, a] = encendido
+                          ? [adjunto.parrafoDelEnlace, adjunto.parrafoDelAdjunto]
+                          : [adjunto.parrafoDelAdjunto, adjunto.parrafoDelEnlace]
+                        setTexto((t) => ({ ...t, cuerpo: t.cuerpo.replace(de, a) }))
+                      }}
+                    />
+                    <span>
+                      Adjuntar la póliza
+                      {mail.adjunto.disponible ? (
+                        <span className="meta"> ({mail.adjunto.nombre}, {megas(mail.adjunto.tamano)})</span>
+                      ) : (
+                        <span className="meta"> · {SIN_ADJUNTAR[mail.adjunto.motivo]}</span>
+                      )}
+                    </span>
+                  </label>
+                  {mail.compartir === null ? null : (
+                    <label className="interruptor">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={compartir}
+                        disabled={!mail.compartir.disponible}
+                        onChange={(e) => {
+                          setCompartir(e.target.checked)
+                        }}
+                      />
+                      <span>
+                        Compartir la póliza en Drive con {texto.para}
+                        {mail.compartir.disponible ? (
+                          <span className="meta"> · Como lector. Sólo la abre si ese mail tiene cuenta de Google.</span>
+                        ) : (
+                          <span className="meta"> · {SIN_COMPARTIR[mail.compartir.motivo]}</span>
+                        )}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
               {mail.descartados > 0 ? (
                 <p className="meta">
                   {mail.descartados === 1 ? 'Un mail cargado no se ofrece' : `${String(mail.descartados)} mails cargados no se ofrecen`} porque

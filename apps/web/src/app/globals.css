@@ -4129,3 +4129,65 @@ a.leyenda-resumen__fila:hover {
 .tabla-polizas-cliente .vigencia {
   white-space: nowrap;
 }
+
+/* Las opciones de Drive del mail de renovación: adjuntar y compartir la póliza (D-0092). */
+.opciones-de-drive {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.interruptor {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.interruptor input[role='switch'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--borde-control);
+  border-radius: 999px;
+  background: var(--borde);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.interruptor input[role='switch']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+  transition: transform 0.15s;
+}
+
+.interruptor input[role='switch']:checked {
+  border-color: var(--marca);
+  background: var(--marca);
+}
+
+.interruptor input[role='switch']:checked::after {
+  transform: translateX(16px);
+}
+
+.interruptor input[role='switch']:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.interruptor input[role='switch']:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}

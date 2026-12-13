@@ -364,8 +364,10 @@ para que el historial de Gmail no venza si nadie entra. El plan Hobby sólo admi
 diarios; con Pro, el cron podría correr cada pocos minutos.
 
 - **Proyecto de Google Cloud aparte, con audiencia Interna**, dentro de la organización de
-  delcamposeguros.com: API de Gmail habilitada, permiso `gmail.modify` (leer y poner o
-  sacar la etiqueta; desde el 10/12/2026 reemplaza a `gmail.readonly` y `gmail.labels`), y
+  delcamposeguros.com: API de Gmail y API de Google Drive habilitadas, permisos
+  `gmail.modify` (leer y poner o sacar la etiqueta; desde el 10/12/2026 reemplaza a
+  `gmail.readonly` y `gmail.labels`) y `drive` (adjuntar y compartir la póliza en el mail de
+  renovación, D-0092; quien conectó antes lo da al reconectar), y
   un cliente OAuth web con estas URI de redirección:
 
   ```
