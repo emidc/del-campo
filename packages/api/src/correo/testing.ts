@@ -2,7 +2,7 @@
 // dato es real: direcciones `.test` y textos inventados.
 
 import type { ArchivoDeDrive, Drive } from './drive.ts'
-import type { Gmail, GmailHistoryRecord, GmailMessage, GmailPart, GmailThread } from './gmail.ts'
+import type { AliasDeGmail, Gmail, GmailHistoryRecord, GmailMessage, GmailPart, GmailThread } from './gmail.ts'
 import { ErrorDeGoogle, HistorialVencido } from './gmail.ts'
 
 const b64 = (texto: string | Buffer): string => Buffer.from(texto).toString('base64url')
@@ -143,6 +143,8 @@ export class GmailDePrueba implements Gmail {
     readonly html?: string
     readonly adjuntos?: readonly { readonly nombre: string; readonly tipo: string; readonly contenido: string }[]
   }[] = []
+  /** El encabezado `From` de cada mail enviado, en el mismo orden. */
+  readonly remitentes: string[] = []
   /** Si se pone, `enviar` falla con este error. */
   falloAlEnviar: Error | null = null
   enviar(raw: string): Promise<{ id: string; threadId: string }> {
@@ -183,6 +185,7 @@ export class GmailDePrueba implements Gmail {
       ...(adjuntos.length === 0 ? {} : { adjuntos }),
     }
     this.enviados.push(enviado)
+    this.remitentes.push(encabezado('From').trim())
     this.agregar({
       id: `enviado-${n}`,
       threadId: `hilo-enviado-${n}`,
@@ -198,10 +201,14 @@ export class GmailDePrueba implements Gmail {
 
   /** La firma de Gmail de la casilla; vacía, como la de quien no cargó una. */
   firmaDeGmail = ''
-  /** Si se pone, `firma` falla con este error. */
-  falloAlLeerFirma: Error | null = null
-  firma(): Promise<string> {
-    return this.falloAlLeerFirma === null ? Promise.resolve(this.firmaDeGmail) : Promise.reject(this.falloAlLeerFirma)
+  /** Los alias además de la dirección propia, que va primera y es la predeterminada salvo que otro lo sea. */
+  otrosAlias: AliasDeGmail[] = []
+  /** Si se pone, `alias` falla con este error. */
+  falloAlLeerAlias: Error | null = null
+  alias(): Promise<readonly AliasDeGmail[]> {
+    if (this.falloAlLeerAlias !== null) return Promise.reject(this.falloAlLeerAlias)
+    const propia = { direccion: this.email, nombre: '', predeterminado: !this.otrosAlias.some((a) => a.predeterminado), firma: this.firmaDeGmail }
+    return Promise.resolve([propia, ...this.otrosAlias])
   }
 
   /** Registra en el historial que se puso la etiqueta a un hilo. */

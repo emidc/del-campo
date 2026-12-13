@@ -75,4 +75,19 @@ describe('clientes HTTP del correo (T-0073)', () => {
     assert.deepEqual(llamadas[1].init?.headers, { authorization: 'Bearer at', 'content-type': 'message/rfc822' })
     assert.deepEqual(llamadas[1].init.body, grande)
   })
+
+  it('los alias son la dirección propia y los verificados, con su nombre y su firma', async () => {
+    const llamadas: Llamada[] = []
+    const sendAs = [
+      { sendAsEmail: 'ana@delcampo.test', displayName: '', isPrimary: true, isDefault: false, signature: '<b>Ana</b>' },
+      { sendAsEmail: 'info@delcampo.test', displayName: 'Del Campo Broker', isDefault: true, verificationStatus: 'accepted' },
+      { sendAsEmail: 'pendiente@delcampo.test', verificationStatus: 'pending' },
+    ]
+    const gmail = gmailCon('at', fetchDePrueba([Response.json({ sendAs })], llamadas))
+    assert.deepEqual(await gmail.alias(), [
+      { direccion: 'ana@delcampo.test', nombre: '', predeterminado: false, firma: '<b>Ana</b>' },
+      { direccion: 'info@delcampo.test', nombre: 'Del Campo Broker', predeterminado: true, firma: '' },
+    ])
+    assert.equal(llamadas[0]?.url, 'https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs')
+  })
 })

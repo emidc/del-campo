@@ -1490,6 +1490,17 @@ button.boton--peligro-suave {
   margin-top: 0;
 }
 
+.dialogo__cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.dialogo__cabecera .boton-icono {
+  margin: -6px -8px 0 0;
+}
+
 .fila--fin {
   justify-content: flex-end;
   margin-top: 14px;

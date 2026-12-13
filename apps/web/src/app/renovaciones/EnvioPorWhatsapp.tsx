@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+import { CabeceraDeDialogo } from '@/app/_componentes/CabeceraDeDialogo'
 import { fecha, instante } from '@/lib/formato'
 
 import { Campo } from '../poliza/FormularioDePoliza'
@@ -88,7 +89,7 @@ export function EnvioPorWhatsapp({
   return (
     <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
       <form action={enviar}>
-        <h2>{titulo}</h2>
+        <CabeceraDeDialogo titulo={titulo} onCerrar={onCerrar} />
         {mensaje === null ? (
           <p className="meta" role="status">
             Preparando el mensaje…
