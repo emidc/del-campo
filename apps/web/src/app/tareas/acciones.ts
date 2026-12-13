@@ -4,6 +4,8 @@
 // `conDatos`: lo que la persona puede escribir lo decide RLS, no el formulario.
 
 import {
+  AVISOS_DE_AGENDA,
+  agendarEnCalendar,
   cambiarEstadoTarea,
   cambiarGestionTarea,
   cambiarPrioridadTarea,
@@ -24,6 +26,7 @@ import {
   isProspectOrigin,
   marcarTareaDeLaSemana,
   pasarTarea,
+  polizasParaTarea,
   renombrarTarea,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
@@ -205,28 +208,48 @@ export async function eliminar(_previo: Resultado, form: FormData): Promise<Resu
   redirect('/tareas')
 }
 
-/** La Nueva tarea del listado: el cliente se elige en el mismo formulario. */
+/**
+ * La Nueva tarea del listado. El cliente es opcional y se elige en el mismo formulario; con
+ * «Más campos» se cargan también estado, prioridad, seguimiento, póliza y tarea de la
+ * semana. Si se pidió, se agenda en el Google Calendar de quien la crea.
+ */
 export async function crearDesdeListado(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const titulo = texto(form, 'titulo')
-  const parte = texto(form, 'parte')
+  const parte = opcional(form, 'parte')
   const vence = opcional(form, 'vence')
   const responsable = opcional(form, 'responsable')
+  const estado = opcional(form, 'estado') ?? 'PENDIENTE'
+  const prioridad = opcional(form, 'prioridad')
+  const seguimiento = opcional(form, 'seguimiento')
+  const poliza = opcional(form, 'poliza')
   if (titulo === '') return fallo('Escribí qué hay que hacer.')
-  if (!esUuid(parte)) return fallo('Elegí el cliente de la lista.')
+  if (parte !== null && !esUuid(parte)) return fallo('Elegí el cliente de la lista.')
   if (vence !== null && !FECHA.test(vence)) return fallo('La fecha no es válida.')
   if (responsable !== null && !esUuid(responsable)) return fallo('Elegí un responsable de la lista.')
+  if (!esEstadoDeTarea(estado)) return fallo('Elegí un estado.')
+  if (prioridad !== null && !esPrioridadDeTarea(prioridad)) return fallo('Elegí Alta, Media o Baja.')
+  if (seguimiento !== null && !esSeguimientoDeTarea(seguimiento)) return fallo('Elegí una etapa de seguimiento.')
+  if (poliza !== null && (parte === null || !esUuid(poliza))) return fallo('Elegí la póliza de la lista del cliente.')
   let id: string
   try {
+    if (poliza !== null && parte !== null) {
+      const delCliente = await consultar(polizasParaTarea(principal, parte))
+      if (!delCliente.some((p) => p.policyId === poliza)) return fallo('Elegí la póliza de la lista del cliente.')
+    }
     id = await consultar(
       crearTarea(principal, {
         title: titulo.slice(0, 200),
         partyId: parte,
-        policyId: null,
+        policyId: poliza,
         serviceCaseId: null,
         dueDate: vence,
         assignedUserId: responsable,
         comment: opcional(form, 'comentario'),
+        status: estado,
+        priority: prioridad,
+        followUp: seguimiento,
+        weekly: texto(form, 'semana') === '1',
       }),
     )
   } catch (error) {
@@ -235,7 +258,44 @@ export async function crearDesdeListado(_previo: Resultado, form: FormData): Pro
     return fallo('No se pudo crear la tarea. Probá de nuevo en un momento.')
   }
   revalidatePath('/tareas')
-  redirect(`/tareas/${id}`)
+  let destino = `/tareas/${id}`
+  if (vence !== null && texto(form, 'agendar') === '1') {
+    const hora = opcional(form, 'hora')
+    const avisoPedido = Number(texto(form, 'aviso'))
+    const resultado = await consultar(
+      agendarEnCalendar(principal, {
+        que: 'TAREA',
+        id,
+        fecha: vence,
+        hora,
+        aviso: AVISOS_DE_AGENDA.find((a) => a === avisoPedido) ?? null,
+      }),
+    ).catch(() => ({ estado: 'ERROR' as const }))
+    if (resultado.estado !== 'AGENDADO' && resultado.estado !== 'ACTUALIZADO') {
+      // La tarea quedó creada; la ficha avisa por qué no se agendó.
+      destino += `?agenda=${resultado.estado}`
+    }
+  }
+  redirect(destino)
+}
+
+export interface PolizaParaElegir {
+  readonly policyId: string
+  readonly etiqueta: string
+}
+
+/** Las pólizas del cliente elegido, para «Más campos» de Nueva tarea. */
+export async function polizasDelCliente(parte: string): Promise<PolizaParaElegir[]> {
+  const principal = await requireAdmitted()
+  if (!esUuid(parte)) return []
+  try {
+    const polizas = await consultar(polizasParaTarea(principal, parte))
+    return polizas.map((p) => ({ policyId: p.policyId, etiqueta: `${p.policyNumber} · ${p.insurer}${p.current ? '' : ' (no vigente)'}` }))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('tarea: no se pudo leer las pólizas del cliente', error)
+    return []
+  }
 }
 
 export interface ClienteSugerido {

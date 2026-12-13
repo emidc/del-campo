@@ -5,6 +5,7 @@ import type {
   NewTask,
   TaskAction,
   TaskCounts,
+  TaskPolicyOption,
   TaskDetail,
   TaskEvent,
   TaskFilter,
@@ -30,6 +31,7 @@ import {
   deleteTask,
   getTask,
   involveInTask,
+  listPartyPolicyOptions,
   listTaskAssignees,
   listTasks,
   listTeamMembers,
@@ -47,7 +49,7 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { NewTask, TaskAction, TaskCounts, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
+export type { NewTask, TaskAction, TaskCounts, TaskPolicyOption, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
 export { PRIORIDADES_DE_TAREA, SEGUIMIENTOS_DE_TAREA, TASK_FOLLOW_UPS, TASK_PRIORITIES, TASK_STATUSES }
 
 export const ESTADOS_DE_TAREA: Readonly<Record<TaskStatus, string>> = {
@@ -97,8 +99,9 @@ export const pasarTarea = async (
   comentario: string | null,
 ): Promise<void> => conDatos(sql(), principal, (ejecutor) => assignTask(ejecutor, id, usuario, comentario))
 
-export const responsablesPosibles = async (principal: Principal, parte: string): Promise<TeamMemberProfile[]> =>
-  conDatos(sql(), principal, (ejecutor) => listTaskAssignees(ejecutor, parte))
+/** Quiénes pueden ser responsables: los que ven al cliente; sin cliente, todo el equipo. */
+export const responsablesPosibles = async (principal: Principal, parte: string | null): Promise<TeamMemberProfile[]> =>
+  conDatos(sql(), principal, (ejecutor) => (parte === null ? listTeamMembers(ejecutor) : listTaskAssignees(ejecutor, parte)))
 
 export const renombrarTarea = async (principal: Principal, id: string, nombre: string): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => renameTask(ejecutor, id, nombre))
@@ -151,3 +154,7 @@ export const tareaDeLimpiezaSemanal = async (
 
 export const cambiarGestionTarea = async (principal: Principal, id: string, gestion: string | null): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => setTaskServiceCase(ejecutor, id, gestion))
+
+/** Las pólizas del cliente, para citar una al crear la tarea. */
+export const polizasParaTarea = async (principal: Principal, parte: string): Promise<TaskPolicyOption[]> =>
+  conDatos(sql(), principal, (ejecutor) => listPartyPolicyOptions(ejecutor, parte))

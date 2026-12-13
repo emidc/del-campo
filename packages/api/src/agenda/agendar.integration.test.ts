@@ -8,12 +8,12 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
-import type { Calendar, EventoDeCalendar } from '../correo/calendar.ts'
+import type { Calendar, EventoAgendado, EventoDeCalendar } from '../correo/calendar.ts'
 import { cifrar } from '../correo/cifrado.ts'
 import { PERMISO_DE_CALENDAR, PERMISO_DE_DRIVE, PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { PermisoRevocado } from '../correo/gmail.ts'
 import type { Principal } from '../session/admission.ts'
-import { agendarCon, type DependenciasDeAgenda } from './agendar.ts'
+import { agendarCon, estadoEnCalendarCon, quitarDeCalendarCon, type DependenciasDeAgenda } from './agendar.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -80,9 +80,14 @@ class CalendarDePrueba implements Calendar {
   readonly eventos = new Map<string, EventoDeCalendar>()
   falla: Error | null = null
 
-  buscar(clave: string): Promise<string | null> {
+  buscar(clave: string): Promise<EventoAgendado | null> {
     if (this.falla !== null) return Promise.reject(this.falla)
-    return Promise.resolve(this.eventos.has(clave) ? `ev-${clave}` : null)
+    return Promise.resolve(this.eventos.has(clave) ? { id: `ev-${clave}`, enlace: `https://calendar.google.com/ev-${clave}` } : null)
+  }
+
+  borrar(idDelEvento: string): Promise<void> {
+    this.eventos.delete(idDelEvento.replace(/^ev-/, ''))
+    return Promise.resolve()
   }
 
   crear(evento: EventoDeCalendar): Promise<string> {
@@ -171,6 +176,42 @@ describe('Agendar en Google Calendar', () => {
       )
       const [casilla] = await tx<{ status: string }[]>`select status from communication.mailbox where email_address = ${VGV}`
       assert.equal(casilla?.status, 'RECONNECT')
+    })
+  })
+
+  it('dice si la tarea ya está agendada y la borra del calendario', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const calendar = new CalendarDePrueba()
+      const deps = dependencias(tx, calendar)
+      assert.deepEqual(await estadoEnCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), { estado: 'SIN_AGENDAR' })
+      await agendarCon(deps, principal(VGV), { que: 'TAREA', id: m.tarea, fecha: '2026-12-20', hora: null, aviso: null })
+      assert.deepEqual(await estadoEnCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), {
+        estado: 'AGENDADO',
+        enlace: `https://calendar.google.com/ev-tarea:${m.tarea}`,
+      })
+      // Sin permiso de Calendar no se sabe: se ofrece agendar.
+      assert.deepEqual(await estadoEnCalendarCon(deps, principal(MJC), 'TAREA', m.tarea), { estado: 'SIN_AGENDAR' })
+
+      assert.deepEqual(await quitarDeCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), { estado: 'BORRADO' })
+      assert.equal(calendar.eventos.size, 0)
+      assert.deepEqual(await estadoEnCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), { estado: 'SIN_AGENDAR' })
+      // Borrar lo que ya no está no falla.
+      assert.deepEqual(await quitarDeCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), { estado: 'BORRADO' })
+      assert.deepEqual(await quitarDeCalendarCon(deps, principal(MJC), 'TAREA', m.tarea), { estado: 'RECONECTAR' })
+    })
+  })
+
+  it('agenda una tarea sin cliente', async () => {
+    await descartable(async (tx) => {
+      await sembrar(tx)
+      const [vgv] = await tx<{ id: string }[]>`select id from app_user where email = ${VGV}`
+      const tarea = id(await tx<{ id: string }[]>`
+        insert into task (title, created_by_user_id) values ('Renovar matrícula', ${vgv?.id ?? ''}) returning id`)
+      const calendar = new CalendarDePrueba()
+      const r = await agendarCon(dependencias(tx, calendar), principal(VGV), { que: 'TAREA', id: tarea, fecha: '2026-12-20', hora: null, aviso: null })
+      assert.equal(r.estado, 'AGENDADO')
+      assert.equal(calendar.eventos.get(`tarea:${tarea}`)?.descripcion, '')
     })
   })
 })

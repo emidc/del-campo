@@ -165,6 +165,7 @@ export {
   involucrarEnTarea,
   marcarTareaDeLaSemana,
   pasarTarea,
+  polizasParaTarea,
   responsablesPosibles,
   tarea,
   tareaDeLimpiezaSemanal,
@@ -174,6 +175,7 @@ export type {
   NewTask,
   TaskAction,
   TaskCounts,
+  TaskPolicyOption,
   TaskDetail,
   TaskEvent,
   TaskFilter,
@@ -430,11 +432,13 @@ export {
   enviarMailDePago,
   enviarMailDeRenovacion,
   enviosDePolizas,
+  estadoEnCalendar,
   guardarCorreoReciente,
   miCasilla,
   misCorreosRecientes,
   prepararMailDePago,
   prepararMailDeRenovacion,
+  quitarDeCalendar,
   quitarHilo,
   tareaDeCorreo,
   volverDeGoogle,
@@ -463,7 +467,7 @@ export {
   esperaPronunciamiento,
   plazoSugerido,
 } from './agenda/agendar.ts'
-export type { AvisoDeAgenda, PedidoDeAgenda, QueSeAgenda, ResultadoDeAgenda } from './agenda/agendar.ts'
+export type { AvisoDeAgenda, EstadoEnCalendar, FalloDeAgenda, PedidoDeAgenda, QueSeAgenda, ResultadoDeAgenda, ResultadoDeQuitar } from './agenda/agendar.ts'
 export { ASUNTO_MAXIMO as ASUNTO_DE_ENVIO_MAXIMO, CUERPO_MAXIMO as CUERPO_DE_ENVIO_MAXIMO } from './envios/mail.ts'
 export type { AdjuntoOfrecido, CompartirOfrecido, CuotaAvisada, Envio, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
 export {

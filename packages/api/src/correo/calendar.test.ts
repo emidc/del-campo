@@ -72,8 +72,8 @@ describe('agendar en Google Calendar', () => {
 
   it('busca el evento por la clave privada, en el calendario principal, sin los borrados', async () => {
     const llamadas: Llamada[] = []
-    const calendar = calendarCon('at', fetchDePrueba([Response.json({ items: [{ id: 'ev1' }] })], llamadas))
-    assert.equal(await calendar.buscar('tarea:t1'), 'ev1')
+    const calendar = calendarCon('at', fetchDePrueba([Response.json({ items: [{ id: 'ev1', htmlLink: 'https://calendar.google.com/ev1' }] })], llamadas))
+    assert.deepEqual(await calendar.buscar('tarea:t1'), { id: 'ev1', enlace: 'https://calendar.google.com/ev1' })
     const url = new URL(llamadas[0]?.url ?? '')
     assert.equal(url.pathname, '/calendar/v3/calendars/primary/events')
     assert.equal(url.searchParams.get('privateExtendedProperty'), 'brokerOs=tarea:t1')
@@ -94,6 +94,16 @@ describe('agendar en Google Calendar', () => {
     assert.equal(await calendar.actualizar('ev 1', EVENTO), 'https://calendar.google.com/e2')
     assert.equal(llamadas[2]?.init?.method, 'PATCH')
     assert.equal(new URL(llamadas[2].url).pathname, '/calendar/v3/calendars/primary/events/ev%201')
+  })
+
+  it('borra el evento; si ya no estaba, no falla', async () => {
+    const llamadas: Llamada[] = []
+    const calendar = calendarCon('at', fetchDePrueba([new Response(null, { status: 204 }), new Response(null, { status: 410 })], llamadas))
+    await calendar.borrar('ev 1')
+    assert.equal(llamadas[0]?.init?.method, 'DELETE')
+    assert.equal(new URL(llamadas[0].url).pathname, '/calendar/v3/calendars/primary/events/ev%201')
+    await calendar.borrar('ev1')
+    await assert.rejects(calendarCon('at', fetchDePrueba([new Response(null, { status: 500 })], [])).borrar('ev1'), ErrorDeGoogle)
   })
 
   it('un 401 es permiso revocado; otro error, de Google', async () => {

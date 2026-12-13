@@ -28,7 +28,8 @@ export interface TaskSummary {
   readonly id: string
   readonly title: string
   readonly status: TaskStatus
-  readonly partyId: string
+  /** `null`: una tarea interna, sin cliente. */
+  readonly partyId: string | null
   readonly partyName: string | null
   readonly policyId: string | null
   readonly policyNumber: string | null
@@ -59,6 +60,7 @@ export interface TaskCounts {
   readonly bloqueadas: number
   /** Las de la semana a mi nombre, que es lo que abre la pestaña. */
   readonly semana: number
+  readonly hechas: number
 }
 
 /** Una acción puntual de la tarea a cargo de otra persona («Involucrar a alguien»). */
@@ -92,6 +94,10 @@ export interface TaskDetail extends TaskSummary {
 export interface TaskFilter {
   /** Por defecto sólo las no hechas. */
   readonly includeDone?: boolean
+  /** Sólo las hechas, la última cerrada primero. */
+  readonly onlyDone?: boolean
+  /** Cuántas como mucho; por defecto, 500. */
+  readonly limit?: number
   readonly onlyMine?: boolean
   /** Sólo aquellas en las que la persona fue involucrada y tiene su acción pendiente. */
   readonly involved?: boolean
@@ -104,20 +110,26 @@ export interface TaskFilter {
 
 export interface NewTask {
   readonly title: string
-  readonly partyId: string
+  /** `null`: una tarea interna, sin cliente. */
+  readonly partyId: string | null
   readonly policyId: string | null
   readonly serviceCaseId: string | null
   readonly dueDate: string | null
   /** `null`: queda a nombre de quien la crea. */
   readonly assignedUserId: string | null
   readonly comment: string | null
+  /** Por defecto, Pendiente. */
+  readonly status?: TaskStatus
+  readonly priority?: TaskPriority | null
+  readonly followUp?: TaskFollowUp | null
+  readonly weekly?: boolean
 }
 
 interface SummaryRow {
   readonly id: string
   readonly title: string
   readonly status: TaskStatus
-  readonly party_id: string
+  readonly party_id: string | null
   readonly party_name: string | null
   readonly policy_id: string | null
   readonly policy_number: string | null
@@ -218,7 +230,8 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
   for (const id of [filter.partyId, filter.serviceCaseId]) if (id !== undefined && !UUID.test(id)) return []
   const rows = await sql<SummaryRow[]>`
     ${seleccion(sql)}
-    where (${filter.includeDone === true || filter.weekly === true || filter.status === 'HECHA'} or t.status <> 'HECHA')
+    where (${filter.includeDone === true || filter.onlyDone === true || filter.weekly === true || filter.status === 'HECHA'} or t.status <> 'HECHA')
+      and (${filter.onlyDone !== true} or t.status = 'HECHA')
       and (${filter.weekly !== true} or t.weekly)
       and (${filter.status ?? null}::text is null or t.status = ${filter.status ?? null}::text)
       and (${filter.onlyMine !== true} or t.assigned_user_id = authz.usuario())
@@ -226,8 +239,9 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
         select 1 from task_action a where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA'))
       and (${filter.partyId ?? null}::uuid is null or t.party_id = ${filter.partyId ?? null}::uuid)
       and (${filter.serviceCaseId ?? null}::uuid is null or t.service_case_id = ${filter.serviceCaseId ?? null}::uuid)
-    order by (t.status = 'HECHA'), t.due_date nulls last, t.updated_at desc
-    limit 500
+    order by
+      ${filter.onlyDone === true ? sql`t.done_at desc` : sql`(t.status = 'HECHA'), t.due_date nulls last, t.updated_at desc`}
+    limit ${filter.limit ?? 500}
   `
   return rows.map(resumen)
 }
@@ -236,15 +250,16 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
 export const countTasks = async (sql: QueryExecutor): Promise<TaskCounts> => {
   const [row] = await sql<TaskCounts[]>`
     select
-      count(*)::int as todas,
+      count(*) filter (where t.status <> 'HECHA')::int as todas,
       count(*) filter (where t.status <> 'HECHA' and t.assigned_user_id = authz.usuario())::int as mias,
       count(*) filter (where t.status <> 'HECHA' and exists (
         select 1 from task_action a where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA'))::int as asignaciones,
       count(*) filter (where t.status = 'TRABADA')::int as bloqueadas,
-      count(*) filter (where t.weekly and t.assigned_user_id = authz.usuario())::int as semana
+      count(*) filter (where t.weekly and t.assigned_user_id = authz.usuario())::int as semana,
+      count(*) filter (where t.status = 'HECHA')::int as hechas
     from task t
   `
-  return row ?? { todas: 0, mias: 0, asignaciones: 0, bloqueadas: 0, semana: 0 }
+  return row ?? { todas: 0, mias: 0, asignaciones: 0, bloqueadas: 0, semana: 0, hechas: 0 }
 }
 
 export const getTask = async (sql: QueryExecutor, id: string): Promise<TaskDetail | null> => {
@@ -322,11 +337,16 @@ const tocar = async (sql: QueryExecutor, id: string): Promise<void> => {
 
 /** Crea la tarea. Sin responsable explícito queda a nombre de quien la crea. Devuelve su id. */
 export const createTask = async (sql: QueryExecutor, input: NewTask): Promise<string> => {
+  const status = input.status ?? 'PENDIENTE'
   const [row] = await sql<{ id: string }[]>`
-    insert into task (title, party_id, policy_id, service_case_id, due_date, assigned_user_id, created_by_user_id)
+    insert into task (
+      title, party_id, policy_id, service_case_id, due_date, assigned_user_id, created_by_user_id,
+      status, done_at, priority, follow_up, weekly
+    )
     values (
       ${input.title.trim()}, ${input.partyId}, ${input.policyId}, ${input.serviceCaseId}, ${input.dueDate},
-      coalesce(${input.assignedUserId}::uuid, authz.usuario()), authz.usuario()
+      coalesce(${input.assignedUserId}::uuid, authz.usuario()), authz.usuario(),
+      ${status}, ${status === 'HECHA' ? sql`now()` : sql`null`}, ${input.priority ?? null}, ${input.followUp ?? null}, ${input.weekly ?? false}
     )
     returning id
   `
@@ -334,7 +354,7 @@ export const createTask = async (sql: QueryExecutor, input: NewTask): Promise<st
   const comment = input.comment?.trim() ?? ''
   await sql`
     insert into task_event (task_id, kind, body, to_status, author_user_id)
-    values (${row.id}, 'ALTA', ${comment === '' ? null : comment}, 'PENDIENTE', authz.usuario())
+    values (${row.id}, 'ALTA', ${comment === '' ? null : comment}, ${status}, authz.usuario())
   `
   return row.id
 }
@@ -552,4 +572,30 @@ export const setTaskServiceCase = async (sql: QueryExecutor, id: string, service
   await sql`update task set service_case_id = ${serviceCaseId}, updated_at = now() where id = ${id}`
   const [gestion] = await sql<{ title: string }[]>`select title from service_case where id = ${serviceCaseId}`
   await registrarCambio(sql, id, `Gestión: ${gestion?.title ?? 'sin gestión'}`)
+}
+
+/** Una póliza para elegir al crear una tarea. */
+export interface TaskPolicyOption {
+  readonly policyId: string
+  readonly policyNumber: string
+  readonly insurer: string
+  /** Tiene una versión vigente hoy. */
+  readonly current: boolean
+}
+
+/** Las pólizas de las que el cliente fue tomador, las vigentes primero. */
+export const listPartyPolicyOptions = async (sql: QueryExecutor, partyId: string): Promise<TaskPolicyOption[]> => {
+  if (!UUID.test(partyId)) return []
+  const rows = await sql<{ policy_id: string; policy_number: string; insurer: string; current: boolean }[]>`
+    select p.id as policy_id, p.policy_number, i.canonical_name as insurer,
+      bool_or(v.effective_from <= current_date and (v.effective_to is null or v.effective_to > current_date)) as current
+    from policy_version v
+    join policy p on p.id = v.policy_id
+    join insurer i on i.id = p.insurer_id
+    where v.holder_party_id = ${partyId}::uuid
+    group by p.id, p.policy_number, i.canonical_name
+    order by current desc, max(v.effective_from) desc
+    limit 200
+  `
+  return rows.map((r) => ({ policyId: r.policy_id, policyNumber: r.policy_number, insurer: r.insurer, current: r.current }))
 }

@@ -431,4 +431,37 @@ describe('tareas (0017)', () => {
       )
     })
   })
+
+  it('una tarea sin cliente la ve y la edita el equipo, nunca un cliente del portal; se crea con estado, prioridad y semana', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const portal = uno(await tx<Id[]>`
+        insert into app_user (email, status, auth_provider, role) values ('cliente@sintetico.test', 'ACTIVE', 'google', 'CLIENTE') returning id`).id
+      await como(tx, m.op)
+      const id = await createTask(tx, {
+        title: 'Renovar la matrícula', partyId: null, policyId: null, serviceCaseId: null, dueDate: null,
+        assignedUserId: m.op2, comment: null, status: 'HECHA', priority: 'ALTA', followUp: 'EN_SEGUIMIENTO', weekly: true,
+      })
+      const t = await getTask(tx, id)
+      assert.ok(t)
+      assert.deepEqual(
+        [t.partyId, t.partyName, t.status, t.priority, t.followUp, t.weekly, t.doneAt !== null, t.events.map((e) => [e.kind, e.toStatus])],
+        [null, null, 'HECHA', 'ALTA', 'EN_SEGUIMIENTO', true, true, [['ALTA', 'HECHA']]],
+      )
+      // «Todas» ya no cuenta las hechas; «Hechas», sí, y las trae la última cerrada primero.
+      const abierta = await createTask(tx, {
+        title: 'Preparar reunión', partyId: null, policyId: null, serviceCaseId: null, dueDate: null, assignedUserId: null, comment: null,
+      })
+      assert.deepEqual((await listTasks(tx)).map((x) => x.id), [abierta])
+      assert.deepEqual((await listTasks(tx, { onlyDone: true })).map((x) => x.id), [id])
+      const conteo = await countTasks(tx)
+      assert.deepEqual([conteo.todas, conteo.hechas], [1, 1])
+      await setTaskPriority(tx, abierta, 'BAJA')
+
+      await como(tx, portal)
+      assert.equal(await getTask(tx, id), null)
+      assert.deepEqual(await listTasks(tx, { includeDone: true }), [])
+    })
+  })
 })
+

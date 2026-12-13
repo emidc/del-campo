@@ -16,6 +16,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
+import { errorDeAgenda } from '@/app/agenda/errores'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, TituloEditable } from '@/app/_componentes/Edicion'
@@ -31,13 +32,23 @@ import { Historia } from './Historia'
 
 export const dynamic = 'force-dynamic'
 
-export default async function TareaPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
+export default async function TareaPage({
+  params,
+  searchParams,
+}: {
+  readonly params: Promise<{ readonly id: string }>
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const principal = await requireAdmitted()
   const { id } = await params
+  const sinAgendar = (await searchParams).agenda
   const [lote, t] = await consultar(Promise.all([latestBatch(principal), tarea(principal, id)]))
   if (t === null) notFound()
   const [integrantes, gestionesDelCliente] = await consultar(
-    Promise.all([responsablesPosibles(principal, t.partyId), gestiones(principal, { partyId: t.partyId, includeClosed: true })]),
+    Promise.all([
+      responsablesPosibles(principal, t.partyId),
+      t.partyId === null ? Promise.resolve([]) : gestiones(principal, { partyId: t.partyId, includeClosed: true }),
+    ]),
   )
   const etiquetas = etiquetasDeIntegrantes(integrantes)
   const responsable = integrantes.find((i) => i.userId === t.assignedUserId)
@@ -70,12 +81,18 @@ export default async function TareaPage({ params }: { readonly params: Promise<{
         </div>
       </header>
 
+      {typeof sinAgendar === 'string' ? (
+        <p className="estado estado--aviso" role="alert">
+          La tarea se creó, pero no se pudo agendar en Google Calendar. {errorDeAgenda(sinAgendar)}
+        </p>
+      ) : null}
+
       <section className="tarjeta ficha-datos">
         <div className="datos-tarea">
           <dl className="kv">
             <dt>Cliente</dt>
             <dd className="nombre">
-              <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>
+              {t.partyId === null ? 'Sin cliente' : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}
             </dd>
             <CampoEditable
               etiqueta="Estado"

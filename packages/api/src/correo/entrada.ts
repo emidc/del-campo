@@ -24,7 +24,17 @@ import {
 import { gmailCon, tokenDeAcceso } from './gmail.ts'
 import { driveCon } from './drive.ts'
 import { calendarCon } from './calendar.ts'
-import { agendarCon, type PedidoDeAgenda, type ResultadoDeAgenda } from '../agenda/agendar.ts'
+import {
+  agendarCon,
+  estadoEnCalendarCon,
+  quitarDeCalendarCon,
+  type DependenciasDeAgenda,
+  type EstadoEnCalendar,
+  type PedidoDeAgenda,
+  type QueSeAgenda,
+  type ResultadoDeAgenda,
+  type ResultadoDeQuitar,
+} from '../agenda/agendar.ts'
 import { sacarEtiquetasCon } from './etiqueta.ts'
 import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
 import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
@@ -209,21 +219,33 @@ export const enviarMailDeRenovacion = (principal: Principal, pedido: PedidoDeEnv
   return enviarMailDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, pedido)
 }
 
+const dependenciasDeAgenda = (config: CorreoConfig): DependenciasDeAgenda => ({
+  sql: baseDeLaApp(),
+  clave: config.tokenKey,
+  tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
+  calendar: (token) => calendarCon(token),
+  baseUrl: config.google.baseUrl,
+})
+
 /** Agenda una tarea o el plazo de un siniestro en el Calendar de quien está en sesión. */
 export const agendarEnCalendar = (principal: Principal, pedido: PedidoDeAgenda, env: Env = process.env): Promise<ResultadoDeAgenda> => {
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
-  return agendarCon(
-    {
-      sql: baseDeLaApp(),
-      clave: config.tokenKey,
-      tokenDeAcceso: (permiso) => tokenDeAcceso(config.google, permiso),
-      calendar: (token) => calendarCon(token),
-      baseUrl: config.google.baseUrl,
-    },
-    principal,
-    pedido,
-  )
+  return agendarCon(dependenciasDeAgenda(config), principal, pedido)
+}
+
+/** Si la tarea o el plazo ya está en el Calendar de quien está en sesión. */
+export const estadoEnCalendar = (principal: Principal, que: QueSeAgenda, id: string, env: Env = process.env): Promise<EstadoEnCalendar> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_AGENDAR' })
+  return estadoEnCalendarCon(dependenciasDeAgenda(config), principal, que, id)
+}
+
+/** Borra la tarea o el plazo del Calendar de quien está en sesión. */
+export const quitarDeCalendar = (principal: Principal, que: QueSeAgenda, id: string, env: Env = process.env): Promise<ResultadoDeQuitar> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return quitarDeCalendarCon(dependenciasDeAgenda(config), principal, que, id)
 }
 
 /** El recordatorio de una cuota, con el texto precargado, para revisarlo antes de enviar. */
