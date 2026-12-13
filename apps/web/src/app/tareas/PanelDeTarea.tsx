@@ -4,7 +4,9 @@
 
 import type { ServiceCaseSummary, TaskDetail, TeamMemberProfile } from '@del-campo/api'
 import {
+  AVISOS_DE_AGENDA,
   ESTADOS_DE_TAREA,
+  ETIQUETAS_DE_AVISO,
   PRIORIDADES_DE_TAREA,
   SEGUIMIENTOS_DE_TAREA,
   TASK_FOLLOW_UPS,
@@ -13,6 +15,7 @@ import {
 } from '@del-campo/api'
 import Link from 'next/link'
 
+import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { CampoEditable, TituloEditable } from '@/app/_componentes/Edicion'
 import { IconoCruz } from '@/app/_componentes/Iconos'
@@ -108,7 +111,7 @@ export function PanelDeTarea({
           </CampoEditable>
           <dt>Cliente</dt>
           <dd className="nombre">
-            <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>
+            {t.partyId === null ? 'Sin cliente' : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}
           </dd>
           <CampoEditable
             etiqueta="Gestión"
@@ -127,6 +130,17 @@ export function PanelDeTarea({
             <CasillaSemanal key={String(t.weekly)} tarea={t.id} semanal={t.weekly} />
           </dd>
         </dl>
+
+        {t.status === 'HECHA' ? null : (
+          <AgendarEnCalendar
+            key={t.dueDate ?? ''}
+            que="TAREA"
+            id={t.id}
+            fecha={t.dueDate ?? ''}
+            aviso="1"
+            avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+          />
+        )}
 
         <form action={comentar} className="panel-tarea__comentario">
           <input type="hidden" name="id" value={t.id} />

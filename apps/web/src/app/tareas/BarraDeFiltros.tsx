@@ -33,6 +33,8 @@ export function BarraDeFiltros({
 
   const aplicar = (cambios: Readonly<Record<string, string>>) => {
     const nuevos = new URLSearchParams(parametros.toString())
+    // Otro filtro, otra lista: se vuelve a la primera página.
+    nuevos.delete('pagina')
     for (const [clave, valor] of Object.entries(cambios)) {
       if (valor === '') nuevos.delete(clave)
       else nuevos.set(clave, valor)

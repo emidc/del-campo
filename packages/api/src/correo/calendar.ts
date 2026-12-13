@@ -1,5 +1,5 @@
 // Lo poco que Broker OS hace en Google Calendar: poner en el calendario de quien toca el
-// botón una tarea o el plazo de un siniestro, y actualizarlo si ya estaba. Con el permiso de
+// botón una tarea o el plazo de un siniestro, actualizarlo si ya estaba y borrarlo. Con el permiso de
 // esa persona (D-0092), sobre su calendario principal. Contra `fetch` inyectable, para
 // probarlo sin red.
 
@@ -25,13 +25,22 @@ export interface EventoDeCalendar {
   readonly clave: string
 }
 
+/** Un evento que ya está en el calendario. */
+export interface EventoAgendado {
+  readonly id: string
+  /** Su link en Calendar. */
+  readonly enlace: string
+}
+
 export interface Calendar {
-  /** El id del evento que ya tiene esa clave en el calendario, o `null`. */
-  buscar(clave: string): Promise<string | null>
+  /** El evento que ya tiene esa clave en el calendario, o `null`. */
+  buscar(clave: string): Promise<EventoAgendado | null>
   /** Crea el evento y devuelve su link en Calendar. */
   crear(evento: EventoDeCalendar): Promise<string>
   /** Reemplaza fecha, título y aviso del evento y devuelve su link en Calendar. */
   actualizar(id: string, evento: EventoDeCalendar): Promise<string>
+  /** Borra el evento. Si ya no estaba, no falla. */
+  borrar(id: string): Promise<void>
 }
 
 export const ZONA = 'America/Argentina/Mendoza'
@@ -77,7 +86,8 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
     if (!respuesta.ok) throw new ErrorDeGoogle(operacion, respuesta.status)
     return respuesta
   }
-  const link = async (respuesta: Response): Promise<string> => ((await respuesta.json()) as { htmlLink?: string }).htmlLink ?? 'https://calendar.google.com/'
+  const LINK_POR_DEFECTO = 'https://calendar.google.com/'
+  const link = async (respuesta: Response): Promise<string> => ((await respuesta.json()) as { htmlLink?: string }).htmlLink ?? LINK_POR_DEFECTO
 
   return {
     buscar: async (clave) => {
@@ -85,10 +95,11 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
         privateExtendedProperty: `${CLAVE_DE_BROKER_OS}=${clave}`,
         showDeleted: 'false',
         maxResults: '1',
-        fields: 'items(id)',
+        fields: 'items(id,htmlLink)',
       })
-      const r = (await (await pedir('buscar en Calendar', `${API}?${q.toString()}`)).json()) as { items?: { id?: string }[] }
-      return r.items?.[0]?.id ?? null
+      const r = (await (await pedir('buscar en Calendar', `${API}?${q.toString()}`)).json()) as { items?: { id?: string; htmlLink?: string }[] }
+      const item = r.items?.[0]
+      return item?.id === undefined ? null : { id: item.id, enlace: item.htmlLink ?? LINK_POR_DEFECTO }
     },
     crear: async (evento) => link(await pedir('crear en Calendar', `${API}?fields=htmlLink`, { method: 'POST', body: JSON.stringify(cuerpoDeEvento(evento)) })),
     actualizar: async (id, evento) =>
@@ -98,5 +109,11 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
           body: JSON.stringify(cuerpoDeEvento(evento)),
         }),
       ),
+    borrar: async (id) => {
+      const respuesta = await fetcher(`${API}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { authorization: `Bearer ${accessToken}` } })
+      if (respuesta.status === 401) throw new PermisoRevocado()
+      // 404 y 410: ya no estaba; para quien lo pidió, el resultado es el mismo.
+      if (!respuesta.ok && respuesta.status !== 404 && respuesta.status !== 410) throw new ErrorDeGoogle('borrar en Calendar', respuesta.status)
+    },
   }
 }

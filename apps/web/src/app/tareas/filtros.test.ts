@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import type { TaskSummary } from '@del-campo/api'
 
-import { enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros.ts'
+import { agruparPorMesDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros.ts'
 
 const tarea = (cambios: Partial<TaskSummary>): TaskSummary => ({
   id: 't',
@@ -77,4 +77,21 @@ describe('filtros de tareas', () => {
     assert.equal(enlaceDeTareas(params, { tarea: 'y' }), '/tareas?semana=1&q=flota&tarea=y')
     assert.equal(enlaceDeTareas({}, {}), '/tareas')
   })
+
+  it('agrupa las hechas por el mes en que se cerraron, en hora de Mendoza', () => {
+    const meses = agruparPorMesDeCierre([
+      tarea({ id: 'a', status: 'HECHA', doneAt: '2026-12-13 21:56:06.62+00' }),
+      tarea({ id: 'b', status: 'HECHA', doneAt: '2026-12-01 02:00:00+00' }),
+      tarea({ id: 'c', status: 'HECHA', doneAt: '2026-11-20 10:00:00+00' }),
+    ])
+    assert.deepEqual(
+      meses.map((m) => [m.clave, m.etiqueta, ids(m.tareas)]),
+      [
+        ['2026-12', 'Diciembre de 2026', ['a']],
+        // Las 02:00 UTC del 1 de diciembre son las 23:00 del 30 de noviembre en Mendoza.
+        ['2026-11', 'Noviembre de 2026', ['b', 'c']],
+      ],
+    )
+  })
 })
+

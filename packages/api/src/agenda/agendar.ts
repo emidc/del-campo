@@ -3,7 +3,8 @@
 // de Seguros 17.418). Va al calendario de quien toca el botón, con su permiso (D-0092). Si
 // ya estaba agendado, se actualiza el mismo evento: Broker OS lo encuentra por una propiedad
 // privada, así que volver a tocar el botón nunca duplica. Broker OS no lee el calendario ni
-// lo sincroniza: si alguien mueve el evento en Calendar, queda como lo dejó.
+// lo sincroniza: si alguien mueve el evento en Calendar, queda como lo dejó. Sólo lo busca
+// por esa propiedad, para mostrar en la ficha si ya está agendado, y lo borra si se pide.
 
 import { getServiceCase, getTask } from '@del-campo/db'
 
@@ -49,10 +50,10 @@ export interface PedidoDeAgenda {
   readonly aviso: AvisoDeAgenda
 }
 
-export type ResultadoDeAgenda =
-  | { readonly estado: 'AGENDADO' | 'ACTUALIZADO'; readonly enlace: string }
-  /** `RECONECTAR`: falta el permiso de Calendar o Google lo cortó. */
-  | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'INVALIDO' | 'ERROR' }
+/** Por qué no se pudo. `RECONECTAR`: falta el permiso de Calendar o Google lo cortó. */
+export type FalloDeAgenda = 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'INVALIDO' | 'ERROR'
+
+export type ResultadoDeAgenda = { readonly estado: 'AGENDADO' | 'ACTUALIZADO'; readonly enlace: string } | { readonly estado: FalloDeAgenda }
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -81,7 +82,7 @@ const contenidoDe = async (deps: DependenciasDeAgenda, principal: Principal, que
       if (t === null) return null
       return {
         titulo: t.title,
-        descripcion: [`Cliente: ${t.partyName ?? 'sin nombre'}`, t.policyNumber === null ? null : `Póliza: ${t.policyNumber}`]
+        descripcion: [t.partyId === null ? null : `Cliente: ${t.partyName ?? 'sin nombre'}`, t.policyNumber === null ? null : `Póliza: ${t.policyNumber}`]
           .filter((l) => l !== null)
           .join('\n'),
         enlace: `${base}/tareas/${id}`,
@@ -106,37 +107,87 @@ const contenidoDe = async (deps: DependenciasDeAgenda, principal: Principal, que
 
 const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
 
-/** Pone la tarea o el plazo en el calendario de quien está en sesión, o actualiza el evento que ya estaba. */
-export const agendarCon = async (deps: DependenciasDeAgenda, principal: Principal, pedido: PedidoDeAgenda): Promise<ResultadoDeAgenda> => {
-  if (!esUuid(pedido.id) || !FECHA.test(pedido.fecha) || (pedido.hora !== null && !HORA.test(pedido.hora))) return { estado: 'INVALIDO' }
-  if (pedido.aviso !== null && !AVISOS_DE_AGENDA.includes(pedido.aviso)) return { estado: 'INVALIDO' }
-
-  const contenido = await contenidoDe(deps, principal, pedido.que, pedido.id)
-  if (contenido === null) return { estado: 'INEXISTENTE' }
-
+/** El Calendar de quien está en sesión y lo que se agenda, o por qué no se puede. */
+const prepararCon = async (
+  deps: DependenciasDeAgenda,
+  principal: Principal,
+  que: QueSeAgenda,
+  id: string,
+): Promise<{ readonly fallo: FalloDeAgenda } | { readonly fallo: null; readonly contenido: Contenido; readonly casilla: string; readonly calendar: () => Promise<Calendar> }> => {
+  if (!esUuid(id)) return { fallo: 'INVALIDO' }
+  const contenido = await contenidoDe(deps, principal, que, id)
+  if (contenido === null) return { fallo: 'INEXISTENTE' }
   const casilla = await casillaDe(deps.sql, principal)
   const estado = estadoDe(casilla)
-  if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
-  if (casilla.refreshToken === null || !usaCalendar(casilla.scopes)) return { estado: 'RECONECTAR' }
+  if (casilla === null || estado !== null) return { fallo: estado ?? 'SIN_CONECTAR' }
+  const refresh = casilla.refreshToken
+  if (refresh === null || !usaCalendar(casilla.scopes)) return { fallo: 'RECONECTAR' }
+  return { fallo: null, contenido, casilla: casilla.id, calendar: async () => deps.calendar(await deps.tokenDeAcceso(descifrar(refresh, deps.clave))) }
+}
+
+/** Corre la llamada a Google; un permiso revocado pide reconectar y cualquier otro error queda en el log. */
+const conGoogle = async <T>(deps: DependenciasDeAgenda, casilla: string, que: string, llamada: () => Promise<T>): Promise<T | 'RECONECTAR' | 'ERROR'> => {
+  try {
+    return await llamada()
+  } catch (error) {
+    if (error instanceof PermisoRevocado) {
+      await pedirReconexion(deps.sql, casilla)
+      return 'RECONECTAR'
+    }
+    console.error(`[agenda] no se ${que}: ${motivoDe(error)}`)
+    return 'ERROR'
+  }
+}
+
+/** Pone la tarea o el plazo en el calendario de quien está en sesión, o actualiza el evento que ya estaba. */
+export const agendarCon = async (deps: DependenciasDeAgenda, principal: Principal, pedido: PedidoDeAgenda): Promise<ResultadoDeAgenda> => {
+  if (!FECHA.test(pedido.fecha) || (pedido.hora !== null && !HORA.test(pedido.hora))) return { estado: 'INVALIDO' }
+  if (pedido.aviso !== null && !AVISOS_DE_AGENDA.includes(pedido.aviso)) return { estado: 'INVALIDO' }
+
+  const listo = await prepararCon(deps, principal, pedido.que, pedido.id)
+  if (listo.fallo !== null) return { estado: listo.fallo }
 
   const evento: EventoDeCalendar = {
-    ...contenido,
+    ...listo.contenido,
     fecha: pedido.fecha,
     hora: pedido.hora,
     avisoMinutos: minutosDeAviso(pedido.aviso, pedido.hora !== null),
   }
-  try {
-    const calendar = deps.calendar(await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave)))
-    const existente = await calendar.buscar(contenido.clave)
+  const r = await conGoogle(deps, listo.casilla, 'agendó', async (): Promise<ResultadoDeAgenda> => {
+    const calendar = await listo.calendar()
+    const existente = await calendar.buscar(listo.contenido.clave)
     return existente === null
       ? { estado: 'AGENDADO', enlace: await calendar.crear(evento) }
-      : { estado: 'ACTUALIZADO', enlace: await calendar.actualizar(existente, evento) }
-  } catch (error) {
-    if (error instanceof PermisoRevocado) {
-      await pedirReconexion(deps.sql, casilla.id)
-      return { estado: 'RECONECTAR' }
-    }
-    console.error(`[agenda] no se agendó: ${motivoDe(error)}`)
-    return { estado: 'ERROR' }
-  }
+      : { estado: 'ACTUALIZADO', enlace: await calendar.actualizar(existente.id, evento) }
+  })
+  return typeof r === 'string' ? { estado: r } : r
+}
+
+export type EstadoEnCalendar =
+  /** Está en el calendario de quien consulta. */
+  | { readonly estado: 'AGENDADO'; readonly enlace: string }
+  /** No está, o no se puede saber (sin Gmail conectado, sin permiso, Google caído): se ofrece agendar. */
+  | { readonly estado: 'SIN_AGENDAR' }
+
+/** Si la tarea o el plazo ya está en el calendario de quien consulta. Nunca falla: ante la duda, ofrece agendar. */
+export const estadoEnCalendarCon = async (deps: DependenciasDeAgenda, principal: Principal, que: QueSeAgenda, id: string): Promise<EstadoEnCalendar> => {
+  const listo = await prepararCon(deps, principal, que, id)
+  if (listo.fallo !== null) return { estado: 'SIN_AGENDAR' }
+  const r = await conGoogle(deps, listo.casilla, 'consultó', async () => (await listo.calendar()).buscar(listo.contenido.clave))
+  return r === null || typeof r === 'string' ? { estado: 'SIN_AGENDAR' } : { estado: 'AGENDADO', enlace: r.enlace }
+}
+
+export type ResultadoDeQuitar = { readonly estado: 'BORRADO' } | { readonly estado: FalloDeAgenda }
+
+/** Borra el evento de la tarea o del plazo del calendario de quien está en sesión. Si no estaba, también es «borrado». */
+export const quitarDeCalendarCon = async (deps: DependenciasDeAgenda, principal: Principal, que: QueSeAgenda, id: string): Promise<ResultadoDeQuitar> => {
+  const listo = await prepararCon(deps, principal, que, id)
+  if (listo.fallo !== null) return { estado: listo.fallo }
+  const r = await conGoogle(deps, listo.casilla, 'borró', async () => {
+    const calendar = await listo.calendar()
+    const existente = await calendar.buscar(listo.contenido.clave)
+    if (existente !== null) await calendar.borrar(existente.id)
+    return 'BORRADO' as const
+  })
+  return { estado: r }
 }

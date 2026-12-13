@@ -4265,3 +4265,11 @@ a.leyenda-resumen__fila:hover {
 .agenda[open] > form {
   margin-top: 0.6rem;
 }
+.agenda--agendada {
+  align-items: center;
+  gap: 0.75rem;
+}
+.agenda__marca {
+  color: var(--acento);
+  font-weight: 600;
+}

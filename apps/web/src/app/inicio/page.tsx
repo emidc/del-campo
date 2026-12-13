@@ -63,8 +63,7 @@ export default async function InicioPage() {
                       <span className={trabada || cuando.urgente ? 'pendiente' : undefined}>
                         {trabada ? `Bloqueada · ${cuando.texto}` : cuando.texto}
                       </span>
-                      {' · '}
-                      {t.partyName ?? 'sin nombre'}
+                      {t.partyId === null ? null : ` · ${t.partyName ?? 'sin nombre'}`}
                     </p>
                   </li>
                 )
@@ -92,8 +91,7 @@ export default async function InicioPage() {
                     <p className="meta">{t.myPendingActions}</p>
                     <p className="meta">
                       <span className={cuando.urgente ? 'pendiente' : undefined}>{cuando.texto}</span>
-                      {' · '}
-                      {t.partyName ?? 'sin nombre'}
+                      {t.partyId === null ? null : ` · ${t.partyName ?? 'sin nombre'}`}
                       {t.assignedName === null ? null : ` · de ${t.assignedName}`}
                     </p>
                   </li>
