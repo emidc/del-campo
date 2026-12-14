@@ -145,7 +145,7 @@ export default async function InicioPage() {
             <ul className="lista">
               {eventos.slice(0, TOPE).map((e) => (
                 <li key={e.id}>
-                  <Link href={`/calendario/${e.id}`} className="nombre">
+                  <Link href={`/calendario?mes=${e.startsOn.slice(0, 7)}&evento=${e.id}`} className="nombre">
                     {e.title}
                   </Link>
                   <p className="meta">
