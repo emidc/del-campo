@@ -2,6 +2,7 @@ import { TIPOS_DE_EVENTO, calendario, latestBatch } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
+import { fechaLarga } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { hoyEnMendoza } from './hoy'
@@ -73,14 +74,19 @@ export default async function CalendarioPage({
                     .join(' ')
                   return (
                     <td key={dia.fecha} className={clases} aria-current={dia.fecha === hoy ? 'date' : undefined}>
-                      <Link className="calendario__numero" href={`/calendario/nuevo?fecha=${dia.fecha}`} title="Nuevo evento este día">
+                      <Link
+                        className="calendario__numero"
+                        href={`/calendario/nuevo?fecha=${dia.fecha}`}
+                        aria-label={`Nuevo evento el ${fechaLarga(dia.fecha)}`}
+                        title="Nuevo evento este día"
+                      >
                         {Number(dia.fecha.slice(8, 10))}
                       </Link>
                       <ul className="calendario__items">
                         {eventos.map((e) => (
                           <li key={e.id}>
                             <Link className={`calendario__evento calendario__evento--${e.kind.toLowerCase()}`} href={`/calendario/${e.id}`}>
-                              {e.startsAt === null || e.startsOn !== dia.fecha ? null : <span className="calendario__hora">{e.startsAt} </span>}
+                              {e.startsAt === null ? null : <span className="calendario__hora">{e.startsAt} </span>}
                               {e.title}
                               <span className="sr"> · {TIPOS_DE_EVENTO[e.kind]}</span>
                             </Link>

@@ -13,10 +13,12 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 export const dynamic = 'force-dynamic'
 
-/** «Del 28/12 al 2/1» o «15/12, 10:00 a 11:00». */
+/** «Del 28/12 al 2/1, todo el día» o «15/12, 10:00 a 11:00»; con varios días, ese horario cada día. */
 const cuando = (desde: string, hasta: string, horaDesde: string | null, horaHasta: string | null): string => {
   const dias = desde === hasta ? fecha(desde) : `Del ${fecha(desde)} al ${fecha(hasta)}`
-  return horaDesde === null || horaHasta === null ? `${dias}, todo el día` : `${dias}, ${horaDesde} a ${horaHasta}`
+  return horaDesde === null || horaHasta === null
+    ? `${dias}, todo el día`
+    : `${dias}, ${horaDesde} a ${horaHasta}${desde === hasta ? '' : ' cada día'}`
 }
 
 /** Un evento del calendario interno: lo ve y lo edita todo el equipo. */
@@ -50,7 +52,7 @@ export default async function EventoPage({ params }: { readonly params: Promise<
             id={evento.id}
             fecha={evento.startsOn}
             fijo
-            aviso="1"
+            aviso={evento.startsAt === null ? '1' : ''}
             avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
             boton="Agregar a Google Calendar"
             ayuda="Va a tu Google Calendar, no al de los invitados. Si después cambia el evento, volvé a tocar «Actualizar en Calendar»."
@@ -75,6 +77,7 @@ export default async function EventoPage({ params }: { readonly params: Promise<
           titulo: evento.title,
           desde: evento.startsOn,
           hasta: evento.endsOn,
+          todoElDia: evento.startsAt === null,
           horaDesde: evento.startsAt ?? '',
           horaHasta: evento.endsAt ?? '',
           nota: evento.note ?? '',

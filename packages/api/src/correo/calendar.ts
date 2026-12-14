@@ -17,7 +17,10 @@ export interface EventoDeCalendar {
   readonly fecha: string
   /** `HH:MM` en hora de Mendoza; `null`: todo el día. */
   readonly hora: string | null
-  /** Cuándo termina, si dura más de lo habitual (un día entero, o media hora con hora): el último día y su hora. */
+  /**
+   * Cuándo termina, si no es lo habitual (un día entero, o media hora con hora): el último
+   * día y la hora de fin. Con hora y varios días, se repite el mismo horario cada día.
+   */
   readonly hasta?: { readonly fecha: string; readonly hora: string | null } | null
   /** Minutos antes del comienzo; `null`: sin aviso. */
   readonly avisoMinutos: number | null
@@ -39,7 +42,7 @@ export interface Calendar {
   buscar(clave: string): Promise<EventoAgendado | null>
   /** Crea el evento y devuelve su link en Calendar. */
   crear(evento: EventoDeCalendar): Promise<string>
-  /** Reemplaza fecha, título y aviso del evento y devuelve su link en Calendar. */
+  /** Reemplaza el evento entero (de todo el día a con hora, también) y devuelve su link en Calendar. */
   actualizar(id: string, evento: EventoDeCalendar): Promise<string>
   /** Borra el evento. Si ya no estaba, no falla. */
   borrar(id: string): Promise<void>
@@ -70,10 +73,14 @@ export const cuerpoDeEvento = (evento: EventoDeCalendar): Record<string, unknown
     : {
         start: { dateTime: `${evento.fecha}T${evento.hora}:00`, timeZone: ZONA },
         end: {
-          dateTime:
-            evento.hasta?.hora == null ? sumarMinutos(evento.fecha, evento.hora, DURACION_MINUTOS) : `${evento.hasta.fecha}T${evento.hasta.hora}:00`,
+          dateTime: evento.hasta?.hora == null ? sumarMinutos(evento.fecha, evento.hora, DURACION_MINUTOS) : `${evento.fecha}T${evento.hasta.hora}:00`,
           timeZone: ZONA,
         },
+        // Con hora y varios días, el mismo horario cada día hasta el último.
+        ...(evento.hasta == null || evento.hasta.fecha <= evento.fecha
+          ? {}
+          : // UNTIL va en UTC: las 23:59:59 de Mendoza del último día.
+          { recurrence: [`RRULE:FREQ=DAILY;UNTIL=${diaSiguiente(evento.hasta.fecha).replaceAll('-', '')}T025959Z`] }),
       }),
   // Un evento de todo el día no ocupa la agenda: los demás te siguen viendo libre.
   transparency: evento.hora === null ? 'transparent' : 'opaque',
@@ -111,7 +118,7 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
     actualizar: async (id, evento) =>
       link(
         await pedir('actualizar en Calendar', `${API}/${encodeURIComponent(id)}?fields=htmlLink`, {
-          method: 'PATCH',
+          method: 'PUT',
           body: JSON.stringify(cuerpoDeEvento(evento)),
         }),
       ),

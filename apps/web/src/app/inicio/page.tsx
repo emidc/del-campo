@@ -25,8 +25,9 @@ const motivo = (vence: string | null, hoy: string): { readonly texto: string; re
 export default async function InicioPage() {
   const principal = await requireAdmitted()
   const hoy = fechaDeHoy()
+  const hoyLocal = hoyEnMendoza()
   const [lote, datos, perfil, eventos] = await consultar(
-    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyEnMendoza())]),
+    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal)]),
   )
 
   // El nombre guardado en Equipo; si nadie lo cargó, el de la cuenta de Google.
@@ -137,7 +138,7 @@ export default async function InicioPage() {
         </section>
 
         <section className="tarjeta">
-          <h2>Mis eventos ({eventos.length})</h2>
+          <h2>Eventos a los que te invitaron</h2>
           {eventos.length === 0 ? (
             <p className="meta">No te invitaron a ningún evento próximo.</p>
           ) : (

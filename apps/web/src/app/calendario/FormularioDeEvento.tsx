@@ -14,21 +14,14 @@ export interface ValoresDeEvento {
   readonly titulo: string
   readonly desde: string
   readonly hasta: string
+  readonly todoElDia: boolean
   readonly horaDesde: string
   readonly horaHasta: string
   readonly nota: string
   readonly invitados: readonly string[]
 }
 
-export function FormularioDeEvento({
-  accion,
-  valores,
-  tipos,
-  integrantes,
-  id,
-  boton,
-  pie,
-}: {
+export function FormularioDeEvento(propiedades: {
   readonly accion: (previo: ResultadoDeEvento, form: FormData) => Promise<ResultadoDeEvento>
   readonly valores: ValoresDeEvento
   readonly tipos: readonly { readonly valor: string; readonly etiqueta: string }[]
@@ -37,10 +30,41 @@ export function FormularioDeEvento({
   readonly boton: string
   readonly pie?: ReactNode
 }) {
-  const [estado, enviar] = useActionState(accion, null)
-  const [todoElDia, setTodoElDia] = useState(valores.horaDesde === '')
-  const [desde, setDesde] = useState(valores.desde)
+  const [estado, enviar] = useActionState(propiedades.accion, null)
+  // Si la acción devolvió un error, el formulario se vuelve a armar con lo que se había escrito.
+  return (
+    <Campos
+      key={estado?.intento ?? 'inicial'}
+      {...propiedades}
+      enviar={enviar}
+      valores={estado?.valores ?? propiedades.valores}
+      error={estado?.error ?? null}
+    />
+  )
+}
 
+function Campos({
+  enviar,
+  valores,
+  tipos,
+  integrantes,
+  id,
+  boton,
+  pie,
+  error,
+}: {
+  readonly enviar: (form: FormData) => void
+  readonly valores: ValoresDeEvento
+  readonly tipos: readonly { readonly valor: string; readonly etiqueta: string }[]
+  readonly integrantes: readonly { readonly userId: string; readonly nombre: string }[]
+  readonly id?: string
+  readonly boton: string
+  readonly pie?: ReactNode
+  readonly error: string | null
+}) {
+  const [todoElDia, setTodoElDia] = useState(valores.todoElDia)
+  const [desde, setDesde] = useState(valores.desde)
+  const [hasta, setHasta] = useState(valores.hasta)
   return (
     <form action={enviar} className="tarjeta formulario-evento">
       {id === undefined ? null : <input type="hidden" name="id" value={id} />}
@@ -63,15 +87,39 @@ export function FormularioDeEvento({
       </div>
       <div className="campo">
         <label htmlFor="evento-desde">Desde</label>
-        <input id="evento-desde" name="desde" type="date" required value={desde} onChange={(e) => { setDesde(e.target.value) }} />
+        <input
+          id="evento-desde"
+          name="desde"
+          type="date"
+          required
+          value={desde}
+          onChange={(e) => {
+            const nuevo = e.target.value
+            setDesde(nuevo)
+            // «Hasta» acompaña a «Desde»: nunca queda antes.
+            if (hasta === '' || hasta < nuevo) setHasta(nuevo)
+          }}
+        />
       </div>
       <div className="campo">
         <label htmlFor="evento-hasta">Hasta</label>
-        <input id="evento-hasta" name="hasta" type="date" min={desde} defaultValue={valores.hasta} />
+        <input
+          id="evento-hasta"
+          name="hasta"
+          type="date"
+          min={desde}
+          value={hasta}
+          onChange={(e) => {
+            setHasta(e.target.value)
+          }}
+        />
       </div>
       <label className="casilla">
         <input type="checkbox" name="todoElDia" value="1" checked={todoElDia} onChange={(e) => { setTodoElDia(e.target.checked) }} /> Todo el día
       </label>
+      {todoElDia ? null : (
+        <p className="meta campo--ancho">Si dura varios días, es el mismo horario cada día.</p>
+      )}
       {todoElDia ? null : (
         <>
           <div className="campo">
@@ -96,11 +144,11 @@ export function FormularioDeEvento({
         <label htmlFor="evento-nota">Nota (opcional)</label>
         <textarea id="evento-nota" name="nota" rows={3} maxLength={2000} defaultValue={valores.nota} />
       </div>
-      {estado?.ok === false ? (
+      {error === null ? null : (
         <p className="estado estado--aviso" role="alert">
-          {estado.error}
+          {error}
         </p>
-      ) : null}
+      )}
       <div className="acciones fila">
         <BotonEnviar>{boton}</BotonEnviar>
         {pie}

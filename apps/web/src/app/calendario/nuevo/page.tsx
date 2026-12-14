@@ -44,6 +44,7 @@ export default async function NuevoEventoPage({
           titulo: '',
           desde: fecha,
           hasta: fecha,
+          todoElDia: false,
           horaDesde: '',
           horaHasta: '',
           nota: '',

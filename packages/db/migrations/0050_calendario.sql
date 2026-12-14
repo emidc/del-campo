@@ -4,6 +4,8 @@
 -- integrantes, que lo ven en Inicio.
 --
 --   * `team_event`: el evento. Sin horas es de todo el día (unas vacaciones de varios días).
+--     Con horas y varios días, es el mismo horario cada día (una inspección de 9 a 13 del 15
+--     al 17).
 --   * `team_event_guest`: los integrantes invitados.
 --
 -- Un cliente del portal nunca los ve: todas las políticas piden `authz.es_admin()`, que es
@@ -24,7 +26,7 @@ create table team_event (
   updated_at timestamptz not null default now(),
   constraint team_event_fin_despues check (ends_on >= starts_on),
   constraint team_event_horas_juntas check ((starts_at is null) = (ends_at is null)),
-  constraint team_event_hora_fin_despues check (starts_at is null or ends_on > starts_on or ends_at > starts_at)
+  constraint team_event_hora_fin_despues check (starts_at is null or ends_at > starts_at)
 );
 
 create index team_event_rango_idx on team_event (starts_on, ends_on);

@@ -111,22 +111,38 @@ describe('Calendario interno', () => {
       await integrante(tx, VGV, 'OPERADOR', 'Victoria González')
       const crear = (e: TeamEventInput) => conDatos(tx, principal(VGV), (t) => createTeamEvent(t, e))
       await assert.rejects(crear({ ...VACACIONES([]), endsOn: '2026-12-27' }), /termina antes de empezar/)
-      await assert.rejects(crear({ ...VACACIONES([]), endsOn: '2026-12-28', startsAt: '11:00', endsAt: '10:00' }), /termina antes de empezar/)
+      await assert.rejects(crear({ ...VACACIONES([]), startsAt: '11:00', endsAt: '10:00' }), /termina antes de empezar/, 'con varios días, el horario es el de cada día')
       await assert.rejects(crear({ ...VACACIONES([]), startsAt: '11:00' }), /falta la hora/)
       await assert.rejects(crear({ ...VACACIONES([]), title: '  ' }), /nombre/)
     })
   })
 
-  it('un cliente del portal no ve ni crea eventos', async () => {
+  it('un cliente del portal no ve, ni crea, ni edita, ni borra eventos', async () => {
     await descartable(async (tx) => {
       await integrante(tx, VGV, 'OPERADOR', 'Victoria González')
       await integrante(tx, CLIENTE, 'CLIENTE', 'Cliente')
-      await conDatos(tx, principal(VGV), (t) => createTeamEvent(t, VACACIONES([])))
-      await tx`savepoint antes_del_cliente`
-      const vistos = await conDatos(tx, principal(CLIENTE), (t) => listTeamEvents(t, '2026-12-01', '2027-01-31')).catch(() => [])
-      assert.deepEqual(vistos, [])
-      await tx`rollback to savepoint antes_del_cliente`
-      await assert.rejects(conDatos(tx, principal(CLIENTE), (t) => createTeamEvent(t, VACACIONES([]))))
+      const id = await conDatos(tx, principal(VGV), (t) => createTeamEvent(t, VACACIONES([])))
+      const cliente = principal(CLIENTE)
+      assert.deepEqual(await conDatos(tx, cliente, (t) => listTeamEvents(t, '2026-12-01', '2027-01-31')), [])
+      assert.equal(await conDatos(tx, cliente, (t) => getTeamEvent(t, id)), null)
+      await assert.rejects(conDatos(tx, cliente, (t) => updateTeamEvent(t, id, { ...VACACIONES([]), title: 'Cambiado' })), /evento inexistente/)
+      await assert.rejects(conDatos(tx, cliente, (t) => deleteTeamEvent(t, id)), /evento inexistente/)
+      assert.equal((await conDatos(tx, principal(VGV), (t) => getTeamEvent(t, id)))?.title, 'Vacaciones de Victoria')
+      await tx`savepoint antes_de_crear`
+      await assert.rejects(conDatos(tx, cliente, (t) => createTeamEvent(t, VACACIONES([]))), /row-level security/)
+      await tx`rollback to savepoint antes_de_crear`
+    })
+  })
+
+  it('borrar deja en la auditoría quién lo borró; una fecha que no existe no se guarda', async () => {
+    await descartable(async (tx) => {
+      const vgv = await integrante(tx, VGV, 'OPERADOR', 'Victoria González')
+      const id = await conDatos(tx, principal(VGV), (t) => createTeamEvent(t, VACACIONES([])))
+      await conDatos(tx, principal(VGV), (t) => deleteTeamEvent(t, id))
+      const [auditoria] = await tx<{ actor_user_id: string }[]>`
+        select actor_user_id from audit_event where action = 'team_event.delete' and object_id = ${id}`
+      assert.equal(auditoria?.actor_user_id, vgv)
+      await assert.rejects(conDatos(tx, principal(VGV), (t) => createTeamEvent(t, { ...VACACIONES([]), endsOn: '2027-02-31' })), /fechas inválidas/)
     })
   })
 })

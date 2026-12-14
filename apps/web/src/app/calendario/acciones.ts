@@ -11,12 +11,30 @@ import { redirect } from 'next/navigation'
 import type { Resultado } from '@/app/_componentes/Edicion'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
-export type ResultadoDeEvento = { readonly ok: false; readonly error: string } | null
+import type { ValoresDeEvento } from './FormularioDeEvento'
+
+/** Un error vuelve con lo que se había escrito, para no perderlo; `intento` remonta el formulario con esos valores. */
+export type ResultadoDeEvento = { readonly ok: false; readonly error: string; readonly valores: ValoresDeEvento; readonly intento: number } | null
 
 const texto = (form: FormData, campo: string): string => {
   const valor = form.get(campo)
   return typeof valor === 'string' ? valor.trim() : ''
 }
+
+/** Lo que se escribió, tal cual, para devolverlo al formulario si algo no está bien. */
+const escrito = (form: FormData): ValoresDeEvento => ({
+  tipo: texto(form, 'tipo'),
+  titulo: texto(form, 'titulo'),
+  desde: texto(form, 'desde'),
+  hasta: texto(form, 'hasta'),
+  todoElDia: form.get('todoElDia') === '1',
+  horaDesde: texto(form, 'horaDesde'),
+  horaHasta: texto(form, 'horaHasta'),
+  nota: texto(form, 'nota'),
+  invitados: form.getAll('invitados').filter((v): v is string => typeof v === 'string'),
+})
+
+const fallo = (form: FormData, error: string): ResultadoDeEvento => ({ ok: false, error, valores: escrito(form), intento: Date.now() })
 
 /** El evento tal como vino del formulario; las validaciones finas están en la base. */
 const leer = (form: FormData): TeamEventInput | string => {
@@ -52,27 +70,28 @@ const MENSAJES: Readonly<Record<string, string>> = {
 }
 
 /** Un error de validación vuelve al formulario; cualquier otro sigue su camino. */
-const conAviso = async (guardar: () => Promise<void>): Promise<ResultadoDeEvento> => {
+const conAviso = async (form: FormData, guardar: () => Promise<void>): Promise<ResultadoDeEvento> => {
   try {
     await guardar()
     return null
   } catch (error) {
     const mensaje = error instanceof Error ? MENSAJES[error.message] : undefined
     if (mensaje === undefined) throw error
-    return { ok: false, error: mensaje }
+    return fallo(form, mensaje)
   }
 }
 
 export async function crearEvento(_previo: ResultadoDeEvento, form: FormData): Promise<ResultadoDeEvento> {
   const principal = await requireAdmitted()
   const evento = leer(form)
-  if (typeof evento === 'string') return { ok: false, error: evento }
+  if (typeof evento === 'string') return fallo(form, evento)
   let id = ''
-  const r = await conAviso(async () => {
+  const r = await conAviso(form, async () => {
     id = await consultar(crearEventoDelEquipo(principal, evento))
   })
   if (r !== null) return r
   revalidatePath('/calendario')
+  revalidatePath('/inicio')
   redirect(`/calendario/${id}`)
 }
 
@@ -80,8 +99,8 @@ export async function editarEvento(_previo: ResultadoDeEvento, form: FormData): 
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
   const evento = leer(form)
-  if (typeof evento === 'string') return { ok: false, error: evento }
-  const r = await conAviso(() => consultar(editarEventoDelEquipo(principal, id, evento)))
+  if (typeof evento === 'string') return fallo(form, evento)
+  const r = await conAviso(form, () => consultar(editarEventoDelEquipo(principal, id, evento)))
   if (r !== null) return r
   revalidatePath('/calendario')
   revalidatePath(`/calendario/${id}`)

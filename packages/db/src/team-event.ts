@@ -29,7 +29,7 @@ export interface TeamEvent {
   /** `YYYY-MM-DD`. */
   readonly startsOn: string
   readonly endsOn: string
-  /** `HH:MM` en hora de Mendoza; las dos `null`: todo el día. */
+  /** `HH:MM` en hora de Mendoza, el mismo horario cada día; las dos `null`: todo el día. */
   readonly startsAt: string | null
   readonly endsAt: string | null
   readonly note: string | null
@@ -56,18 +56,23 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FECHA = /^\d{4}-\d{2}-\d{2}$/
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
 
+/** Una fecha `YYYY-MM-DD` que existe: el 31 de febrero no. */
+const esFecha = (s: string): boolean => {
+  if (!FECHA.test(s)) return false
+  const d = new Date(`${s}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
 /** Por qué no se puede guardar un evento, o `null` si está bien. */
 export const problemaDeEvento = (e: TeamEventInput): string | null => {
   if (!esTipoDeEvento(e.kind)) return 'tipo de evento desconocido'
   if (e.title.trim() === '' || e.title.length > 200) return 'el evento necesita un nombre de hasta 200 caracteres'
-  if (!FECHA.test(e.startsOn) || !FECHA.test(e.endsOn) || Number.isNaN(Date.parse(e.startsOn)) || Number.isNaN(Date.parse(e.endsOn))) {
-    return 'fechas inválidas'
-  }
+  if (!esFecha(e.startsOn) || !esFecha(e.endsOn)) return 'fechas inválidas'
   if (e.endsOn < e.startsOn) return 'el evento termina antes de empezar'
   if ((e.startsAt === null) !== (e.endsAt === null)) return 'falta la hora de inicio o la de fin'
   if (e.startsAt !== null && e.endsAt !== null) {
     if (!HORA.test(e.startsAt) || !HORA.test(e.endsAt)) return 'horas inválidas'
-    if (e.startsOn === e.endsOn && e.endsAt <= e.startsAt) return 'el evento termina antes de empezar'
+    if (e.endsAt <= e.startsAt) return 'el evento termina antes de empezar'
   }
   if (e.note !== null && e.note.length > 2000) return 'la nota es demasiado larga'
   if (!e.guestUserIds.every((id) => UUID.test(id))) return 'invitado desconocido'
@@ -146,7 +151,10 @@ export const getTeamEvent = async (sql: QueryExecutor, id: string): Promise<Team
   return fila === undefined ? null : evento(fila)
 }
 
-/** Deja como invitados exactamente a los integrantes del equipo de la lista; quien no es del equipo se ignora. */
+/**
+ * Deja como invitados exactamente a los integrantes del equipo de la lista; quien no es del
+ * equipo se ignora. Al editar, un invitado que ya fue dado de baja sale de la lista.
+ */
 const invitar = async (sql: QueryExecutor, id: string, invitados: readonly string[]): Promise<void> => {
   await sql`delete from team_event_guest where event_id = ${id}`
   if (invitados.length === 0) return
@@ -182,9 +190,12 @@ export const updateTeamEvent = async (sql: QueryExecutor, id: string, e: TeamEve
   await invitar(sql, id, e.guestUserIds)
 }
 
-/** Borra el evento con sus invitados. */
+/** Borra el evento con sus invitados y deja en la auditoría quién lo borró. */
 export const deleteTeamEvent = async (sql: QueryExecutor, id: string): Promise<void> => {
   if (!UUID.test(id)) throw new Error('evento inexistente')
   const filas = await sql`delete from team_event where id = ${id} returning id`
   if (filas.length === 0) throw new Error('evento inexistente')
+  await sql`
+    insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+    values (authz.usuario(), 'app', 'team_event.delete', 'team_event', ${id}, 'ok')`
 }
