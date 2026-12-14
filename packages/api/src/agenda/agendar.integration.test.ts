@@ -72,7 +72,11 @@ const sembrar = async (tx: postgres.TransactionSql) => {
     insert into task (title, party_id, created_by_user_id, due_date) values ('Pedir certificado', ${bodega}, ${vgv}, '2026-12-20') returning id`)
   const siniestro = id(await tx<{ id: string }[]>`
     insert into service_case (kind, title, party_id, created_by_user_id) values ('SINIESTRO', 'Granizo en la nave', ${bodega}, ${vgv}) returning id`)
-  return { tarea, siniestro }
+  const evento = id(await tx<{ id: string }[]>`
+    insert into team_event (kind, title, starts_on, ends_on, starts_at, ends_at, created_by_user_id, updated_by_user_id)
+    values ('REUNION', 'Reunión de cartera', '2026-12-21', '2026-12-21', '10:00', '11:30', ${vgv}, ${vgv}) returning id`)
+  await tx`insert into team_event_guest (event_id, user_id) values (${evento}, ${mjc})`
+  return { tarea, siniestro, evento }
 }
 
 /** Un Calendar de mentira: guarda los eventos por clave, como la propiedad privada. */
@@ -212,6 +216,25 @@ describe('Agendar en Google Calendar', () => {
       const r = await agendarCon(dependencias(tx, calendar), principal(VGV), { que: 'TAREA', id: tarea, fecha: '2026-12-20', hora: null, aviso: null })
       assert.equal(r.estado, 'AGENDADO')
       assert.equal(calendar.eventos.get(`tarea:${tarea}`)?.descripcion, '')
+    })
+  })
+
+  it('agrega un evento del calendario interno con sus propias fechas y horas, no las del pedido', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const calendar = new CalendarDePrueba()
+      const r = await agendarCon(dependencias(tx, calendar), principal(VGV), { que: 'EVENTO', id: m.evento, fecha: '2030-01-01', hora: null, aviso: 1 })
+      assert.equal(r.estado, 'AGENDADO')
+      const evento = calendar.eventos.get(`evento:${m.evento}`)
+      assert.ok(evento)
+      assert.equal(evento.titulo, 'Reunión de cartera')
+      assert.equal(evento.fecha, '2026-12-21')
+      assert.equal(evento.hora, '10:00')
+      assert.deepEqual(evento.hasta, { fecha: '2026-12-21', hora: '11:30' })
+      assert.equal(evento.avisoMinutos, 1440)
+      assert.equal(evento.enlace, `https://broker.example.test/calendario/${m.evento}`)
+      assert.match(evento.descripcion, /^Reunión del calendario de Broker OS/)
+      assert.match(evento.descripcion, /Invitados: /)
     })
   })
 })

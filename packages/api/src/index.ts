@@ -478,3 +478,16 @@ export {
 } from './envios/whatsapp.ts'
 export type { PedidoDeWhatsapp, ResultadoDeWhatsapp, VariableDePlantilla, WhatsappAlCliente } from './envios/whatsapp.ts'
 export type { Parte as ParteDePlantilla } from './comunicacion/domain/plantillas.ts'
+
+// Calendario interno del equipo.
+export {
+  borrarEventoDelEquipo,
+  calendario,
+  crearEventoDelEquipo,
+  editarEventoDelEquipo,
+  eventoDelEquipo,
+  misProximosEventos,
+} from './calendario/calendario.ts'
+export type { MesDelCalendario } from './calendario/calendario.ts'
+export { TEAM_EVENT_KINDS, TIPOS_DE_EVENTO, esTipoDeEvento } from '@del-campo/db'
+export type { TeamEvent, TeamEventGuest, TeamEventInput, TeamEventKind } from '@del-campo/db'

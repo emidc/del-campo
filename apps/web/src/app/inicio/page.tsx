@@ -1,8 +1,9 @@
-import { ESTADOS_DE_GESTION, TIPOS_DE_GESTION, inicio, latestBatch } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, TIPOS_DE_EVENTO, TIPOS_DE_GESTION, inicio, latestBatch, misProximosEventos } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Retrato } from '@/app/_componentes/Retrato'
+import { hoyEnMendoza } from '@/app/calendario/hoy'
 import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, fechaLarga } from '@/lib/formato'
 import { consultar, perfilPropio, requireAdmitted } from '@/lib/sesion'
@@ -24,7 +25,10 @@ const motivo = (vence: string | null, hoy: string): { readonly texto: string; re
 export default async function InicioPage() {
   const principal = await requireAdmitted()
   const hoy = fechaDeHoy()
-  const [lote, datos, perfil] = await consultar(Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio()]))
+  const hoyLocal = hoyEnMendoza()
+  const [lote, datos, perfil, eventos] = await consultar(
+    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal)]),
+  )
 
   // El nombre guardado en Equipo; si nadie lo cargó, el de la cuenta de Google.
   const guardado = perfil?.hasDisplayName === true ? perfil.name : principal.displayName
@@ -130,6 +134,30 @@ export default async function InicioPage() {
           )}
           <p className="meta">
             <Link href="/gestiones?mias=1">Ver todas mis gestiones</Link>
+          </p>
+        </section>
+
+        <section className="tarjeta">
+          <h2>Eventos a los que te invitaron</h2>
+          {eventos.length === 0 ? (
+            <p className="meta">No te invitaron a ningún evento próximo.</p>
+          ) : (
+            <ul className="lista">
+              {eventos.slice(0, TOPE).map((e) => (
+                <li key={e.id}>
+                  <Link href={`/calendario/${e.id}`} className="nombre">
+                    {e.title}
+                  </Link>
+                  <p className="meta">
+                    {TIPOS_DE_EVENTO[e.kind]} · {e.startsOn === e.endsOn ? fecha(e.startsOn) : `${fecha(e.startsOn)} al ${fecha(e.endsOn)}`}
+                    {e.startsAt === null ? ' · todo el día' : ` · ${e.startsAt} a ${e.endsAt ?? ''}`} · de {e.createdByName}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="meta">
+            <Link href="/calendario">Ver el calendario</Link>
           </p>
         </section>
       </div>

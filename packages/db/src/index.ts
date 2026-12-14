@@ -348,3 +348,16 @@ export {
   updateVehicle,
 } from './vehicle.ts'
 export type { Vehicle, VehicleData, VehicleResult } from './vehicle.ts'
+export {
+  TEAM_EVENT_KINDS,
+  TIPOS_DE_EVENTO,
+  createTeamEvent,
+  deleteTeamEvent,
+  esTipoDeEvento,
+  getTeamEvent,
+  listMyUpcomingTeamEvents,
+  listTeamEvents,
+  problemaDeEvento,
+  updateTeamEvent,
+} from './team-event.ts'
+export type { TeamEvent, TeamEventGuest, TeamEventInput, TeamEventKind } from './team-event.ts'
