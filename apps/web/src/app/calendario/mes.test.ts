@@ -26,7 +26,7 @@ describe('la grilla del calendario', () => {
     assert.equal(mesDe('2026-13', '2026-12-13'), '2026-12')
     assert.equal(mesDe(undefined, '2026-12-13'), '2026-12')
     assert.equal(mesDe('2027-03', '2026-12-13'), '2027-03')
-    assert.equal(nombreDelMes('2026-12'), 'diciembre de 2026')
+    assert.equal(nombreDelMes('2026-12'), 'Diciembre de 2026')
   })
 
   it('un evento de varios días ocupa cada día del rango', () => {

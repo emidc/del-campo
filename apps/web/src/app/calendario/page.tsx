@@ -1,16 +1,25 @@
-import { TIPOS_DE_EVENTO, calendario, latestBatch } from '@del-campo/api'
+import {
+  AVISOS_DE_AGENDA,
+  ETIQUETAS_DE_AVISO,
+  TEAM_EVENT_KINDS,
+  TIPOS_DE_EVENTO,
+  calendario,
+  integrantesDelEquipo,
+  latestBatch,
+} from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { fechaLarga } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
+import { Calendario } from './Calendario'
 import { hoyEnMendoza } from './hoy'
-import { grillaDelMes, mesDe, moverMes, nombreDelMes, ocupa } from './mes'
+import { grillaDelMes, mesDe, moverMes, nombreDelMes } from './mes'
 
 export const dynamic = 'force-dynamic'
 
-const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+const uno = (valor: string | string[] | undefined): string | undefined => (Array.isArray(valor) ? valor[0] : valor)
 
 /** Calendario interno: los eventos del equipo y las tareas sin hacer de quien mira, por mes. */
 export default async function CalendarioPage({
@@ -19,106 +28,70 @@ export default async function CalendarioPage({
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const principal = await requireAdmitted()
-  const pedido = (await searchParams).mes
+  const parametros = await searchParams
   const hoy = hoyEnMendoza()
-  const mes = mesDe(typeof pedido === 'string' ? pedido : undefined, hoy)
+  const mes = mesDe(uno(parametros.mes), hoy)
   const semanas = grillaDelMes(mes)
-  const desde = semanas[0]?.[0]?.fecha ?? `${mes}-01`
-  const hasta = semanas.at(-1)?.at(-1)?.fecha ?? `${mes}-28`
-  const [lote, datos] = await consultar(Promise.all([latestBatch(principal), calendario(principal, desde, hasta)]))
+  const dias = semanas.flat()
+  const desde = dias[0]?.fecha ?? `${mes}-01`
+  const hasta = dias.at(-1)?.fecha ?? `${mes}-28`
+  const [lote, datos, equipo] = await consultar(Promise.all([latestBatch(principal), calendario(principal, desde, hasta), integrantesDelEquipo(principal)]))
+  const esteMes = mes === hoy.slice(0, 7)
 
   return (
     <main className="envoltorio envoltorio--ancho">
       <Cabecera lote={lote} email={principal.email} />
-      <header className="encabezado">
+      <header className="calendario__encabezado">
         <div>
           <p className="antetitulo">Calendario</p>
-          <h1 className="calendario__mes">{nombreDelMes(mes)}</h1>
-          <p className="meta">Los eventos los ve todo el equipo. De las tareas, sólo ves las tuyas sin hacer.</p>
+          <h1>{nombreDelMes(mes)}</h1>
         </div>
-        <div className="fila">
-          <Link className="boton boton--secundario boton--chico" href={`/calendario?mes=${moverMes(mes, -1)}`} aria-label="Mes anterior">
+        <nav className="calendario__navegacion" aria-label="Meses">
+          <Link className="boton boton--secundario boton--chico" href={`/calendario?mes=${moverMes(mes, -1)}`} aria-label="Mes anterior" title="Mes anterior">
             ←
           </Link>
-          <Link className="boton boton--secundario boton--chico" href="/calendario">
+          <Link
+            className="boton boton--secundario boton--chico"
+            href="/calendario"
+            aria-current={esteMes ? 'date' : undefined}
+            aria-disabled={esteMes ? true : undefined}
+          >
             Hoy
           </Link>
-          <Link className="boton boton--secundario boton--chico" href={`/calendario?mes=${moverMes(mes, 1)}`} aria-label="Mes siguiente">
+          <Link className="boton boton--secundario boton--chico" href={`/calendario?mes=${moverMes(mes, 1)}`} aria-label="Mes siguiente" title="Mes siguiente">
             →
           </Link>
-          <Link className="boton" href={`/calendario/nuevo?fecha=${mes === hoy.slice(0, 7) ? hoy : `${mes}-01`}`}>
-            Nuevo evento
-          </Link>
-        </div>
+        </nav>
       </header>
+      <p className="meta calendario__ayuda">
+        Los eventos los ve y los edita todo el equipo. De las tareas, ves sólo las tuyas sin hacer. <span className="ayuda--mouse">Pasá el mouse sobre un día y tocá «+» para agregar un evento.</span>
+        <span className="ayuda--tactil">Tocá «+» en un día para agregar un evento.</span>
+      </p>
 
-      <div className="desborde">
-        <table className="calendario" aria-label={`Calendario de ${nombreDelMes(mes)}`}>
-          <thead>
-            <tr>
-              {DIAS.map((d) => (
-                <th key={d} scope="col">
-                  {d}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {semanas.map((semana) => (
-              <tr key={semana[0]?.fecha}>
-                {semana.map((dia) => {
-                  const eventos = datos.eventos.filter((e) => ocupa(e.startsOn, e.endsOn, dia.fecha))
-                  const tareas = datos.tareas.filter((t) => t.dueDate === dia.fecha)
-                  const clases = ['calendario__dia', dia.delMes ? null : 'calendario__dia--fuera', dia.fecha === hoy ? 'calendario__dia--hoy' : null]
-                    .filter((c) => c !== null)
-                    .join(' ')
-                  return (
-                    <td key={dia.fecha} className={clases} aria-current={dia.fecha === hoy ? 'date' : undefined}>
-                      <Link
-                        className="calendario__numero"
-                        href={`/calendario/nuevo?fecha=${dia.fecha}`}
-                        aria-label={`Nuevo evento el ${fechaLarga(dia.fecha)}`}
-                        title="Nuevo evento este día"
-                      >
-                        {Number(dia.fecha.slice(8, 10))}
-                      </Link>
-                      <ul className="calendario__items">
-                        {eventos.map((e) => (
-                          <li key={e.id}>
-                            <Link className={`calendario__evento calendario__evento--${e.kind.toLowerCase()}`} href={`/calendario/${e.id}`}>
-                              {e.startsAt === null ? null : <span className="calendario__hora">{e.startsAt} </span>}
-                              {e.title}
-                              <span className="sr"> · {TIPOS_DE_EVENTO[e.kind]}</span>
-                            </Link>
-                          </li>
-                        ))}
-                        {tareas.map((t) => (
-                          <li key={t.id}>
-                            <Link className="calendario__tarea" href={`/tareas/${t.id}`}>
-                              <span aria-hidden="true">☐ </span>
-                              <span className="sr">Tarea: </span>
-                              {t.title}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Calendario
+        key={mes}
+        semanas={semanas}
+        hoy={hoy}
+        eventos={datos.eventos}
+        tareas={datos.tareas.flatMap((t) => (t.dueDate === null ? [] : [{ id: t.id, titulo: t.title, vence: t.dueDate }]))}
+        tipos={TEAM_EVENT_KINDS.map((t) => ({ valor: t, etiqueta: TIPOS_DE_EVENTO[t] }))}
+        etiquetasDeTipo={TIPOS_DE_EVENTO}
+        integrantes={equipo.map((i) => ({ userId: i.userId, nombre: i.name === '' ? i.email : i.name }))}
+        avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+        diasLargos={Object.fromEntries(dias.map((d) => [d.fecha, fechaLarga(d.fecha)]))}
+        eventoInicial={uno(parametros.evento) ?? null}
+      />
 
-      <ul className="calendario__leyenda" aria-label="Tipos de evento">
-        {Object.entries(TIPOS_DE_EVENTO).map(([tipo, etiqueta]) => (
+      <ul className="calendario__leyenda" aria-label="Referencias">
+        {TEAM_EVENT_KINDS.map((tipo) => (
           <li key={tipo}>
-            <span className={`calendario__evento calendario__evento--${tipo.toLowerCase()}`}>{etiqueta}</span>
+            <span className={`calendario__muestra calendario__evento--${tipo.toLowerCase()}`} aria-hidden="true" />
+            {TIPOS_DE_EVENTO[tipo]}
           </li>
         ))}
         <li>
-          <span className="calendario__tarea">☐ Tu tarea</span>
+          <span className="calendario__casilla" aria-hidden="true" />
+          Tu tarea
         </li>
       </ul>
     </main>

@@ -45,5 +45,8 @@ export const ocupa = (desde: string, hasta: string, dia: string): boolean => des
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 
-/** «diciembre de 2026». */
-export const nombreDelMes = (mes: string): string => `${MESES[Number(mes.slice(5, 7)) - 1] ?? ''} de ${mes.slice(0, 4)}`
+/** «Diciembre de 2026». */
+export const nombreDelMes = (mes: string): string => {
+  const nombre = MESES[Number(mes.slice(5, 7)) - 1] ?? ''
+  return `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} de ${mes.slice(0, 4)}`
+}

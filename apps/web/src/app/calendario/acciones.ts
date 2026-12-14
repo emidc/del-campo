@@ -6,15 +6,16 @@
 import type { TeamEventInput } from '@del-campo/api'
 import { borrarEventoDelEquipo, crearEventoDelEquipo, editarEventoDelEquipo, esTipoDeEvento } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
-import { redirect } from 'next/navigation'
 
-import type { Resultado } from '@/app/_componentes/Edicion'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import type { ValoresDeEvento } from './FormularioDeEvento'
 
 /** Un error vuelve con lo que se había escrito, para no perderlo; `intento` remonta el formulario con esos valores. */
-export type ResultadoDeEvento = { readonly ok: false; readonly error: string; readonly valores: ValoresDeEvento; readonly intento: number } | null
+export type ResultadoDeEvento =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string; readonly valores: ValoresDeEvento; readonly intento: number }
+  | null
 
 const texto = (form: FormData, campo: string): string => {
   const valor = form.get(campo)
@@ -85,14 +86,13 @@ export async function crearEvento(_previo: ResultadoDeEvento, form: FormData): P
   const principal = await requireAdmitted()
   const evento = leer(form)
   if (typeof evento === 'string') return fallo(form, evento)
-  let id = ''
   const r = await conAviso(form, async () => {
-    id = await consultar(crearEventoDelEquipo(principal, evento))
+    await consultar(crearEventoDelEquipo(principal, evento))
   })
   if (r !== null) return r
   revalidatePath('/calendario')
   revalidatePath('/inicio')
-  redirect(`/calendario/${id}`)
+  return { ok: true }
 }
 
 export async function editarEvento(_previo: ResultadoDeEvento, form: FormData): Promise<ResultadoDeEvento> {
@@ -103,19 +103,19 @@ export async function editarEvento(_previo: ResultadoDeEvento, form: FormData): 
   const r = await conAviso(form, () => consultar(editarEventoDelEquipo(principal, id, evento)))
   if (r !== null) return r
   revalidatePath('/calendario')
-  revalidatePath(`/calendario/${id}`)
   revalidatePath('/inicio')
-  redirect(`/calendario?mes=${evento.startsOn.slice(0, 7)}`)
+  return { ok: true }
 }
 
-export async function borrarEvento(_previo: Resultado, form: FormData): Promise<Resultado> {
+export async function borrarEvento(_previo: ResultadoDeBorrar, form: FormData): Promise<ResultadoDeBorrar> {
   const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const mes = texto(form, 'mes')
-  await consultar(borrarEventoDelEquipo(principal, id)).catch((error: unknown) => {
+  await consultar(borrarEventoDelEquipo(principal, texto(form, 'id'))).catch((error: unknown) => {
+    // Si alguien ya lo había borrado, el resultado es el mismo.
     if (!(error instanceof Error && error.message === 'evento inexistente')) throw error
   })
   revalidatePath('/calendario')
   revalidatePath('/inicio')
-  redirect(/^\d{4}-\d{2}$/.test(mes) ? `/calendario?mes=${mes}` : '/calendario')
+  return { ok: true }
 }
+
+export type ResultadoDeBorrar = { readonly ok: true } | null
