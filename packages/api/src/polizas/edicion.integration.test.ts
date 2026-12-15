@@ -19,7 +19,9 @@ import {
   editarCarpetaCon,
   editarCuitCon,
   editarDescripcionCon,
+  editarCuilCon,
   editarDniCon,
+  editarNacimientoCon,
   editarNombreCon,
   editarRazonSocialCon,
   eliminarContactoCon,
@@ -545,6 +547,23 @@ describe('ficha del contacto', () => {
       assert.ok(vista !== null)
       assert.equal(vista.displayName, 'Ana María Sintética')
       assert.equal(vista.dni, '30123456')
+    })
+  })
+
+  it('edita CUIT o CUIL y fecha de nacimiento, y los dos se pueden borrar', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      assert.deepEqual(await editarCuilCon(tx, quien, m.ana, '27-30123456-4'), { kind: 'ok' })
+      assert.equal((await editarCuilCon(tx, quien, m.ana, '2730123')).kind, 'invalid')
+      assert.deepEqual(await editarNacimientoCon(tx, quien, m.ana, '1985-02-28'), { kind: 'ok' })
+      assert.equal((await editarNacimientoCon(tx, quien, m.ana, '1985-02-30')).kind, 'invalid')
+      assert.equal((await editarNacimientoCon(tx, quien, m.ana, '2999-01-01')).kind, 'invalid')
+      const vista = await getPartyOverview(tx, m.ana, '2026-11-21', '2026-11-21T12:00:00Z')
+      assert.deepEqual({ cuil: vista?.cuil, birthDate: vista?.birthDate }, { cuil: '27-30123456-4', birthDate: '1985-02-28' })
+      assert.deepEqual(await editarCuilCon(tx, quien, m.ana, ''), { kind: 'ok' })
+      assert.deepEqual(await editarNacimientoCon(tx, quien, m.ana, ''), { kind: 'ok' })
+      const borrada = await getPartyOverview(tx, m.ana, '2026-11-21', '2026-11-21T12:00:00Z')
+      assert.deepEqual({ cuil: borrada?.cuil, birthDate: borrada?.birthDate }, { cuil: null, birthDate: null })
     })
   })
 

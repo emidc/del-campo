@@ -43,7 +43,9 @@ import {
   guardarCarpeta,
   guardarCuit,
   guardarDescripcion,
+  guardarCuil,
   guardarDni,
+  guardarNacimiento,
   guardarNombre,
   guardarOrigen,
   guardarRazonSocial,
@@ -266,9 +268,23 @@ export default async function PartePage({
                   {vista.cuit ?? '—'}
                 </CampoEditable>
               ) : (
-                <CampoEditable etiqueta="DNI" valor={vista.dni ?? ''} accion={guardarDni} ocultos={{ parte: vista.partyId }}>
-                  {vista.dni ?? '—'}
-                </CampoEditable>
+                <>
+                  <CampoEditable etiqueta="DNI" valor={vista.dni ?? ''} accion={guardarDni} ocultos={{ parte: vista.partyId }}>
+                    {vista.dni ?? '—'}
+                  </CampoEditable>
+                  <CampoEditable etiqueta="CUIT o CUIL" valor={vista.cuil ?? ''} accion={guardarCuil} ocultos={{ parte: vista.partyId }}>
+                    {vista.cuil ?? '—'}
+                  </CampoEditable>
+                  <CampoEditable
+                    etiqueta="Fecha de nacimiento"
+                    tipo="date"
+                    valor={vista.birthDate ?? ''}
+                    accion={guardarNacimiento}
+                    ocultos={{ parte: vista.partyId }}
+                  >
+                    {vista.birthDate === null ? '—' : fecha(vista.birthDate)}
+                  </CampoEditable>
+                </>
               )}
               <CampoEditable
                 etiqueta="Descripción"

@@ -67,6 +67,30 @@ export const updatePersonDni = async (sql: QueryExecutor, partyId: string, dni: 
   return { kind: 'ok' }
 }
 
+/** CUIT o CUIL de una persona: 11 dígitos, se guardan sin guiones. Vacío lo borra. */
+export const updatePersonCuil = async (sql: QueryExecutor, partyId: string, cuil: string): Promise<PartyEditResult> => {
+  const digitos = cuil.replace(/[\s.-]/g, '')
+  if (digitos !== '' && !/^\d{11}$/.test(digitos)) return { kind: 'invalid', message: 'El CUIT o CUIL va con 11 dígitos, por ejemplo 20-12345678-9.' }
+  const filas = await sql`
+    update person_profile set cuil = ${digitos === '' ? null : digitos} where party_id = ${partyId} returning party_id`
+  if (filas.length === 0) return { kind: 'not_found' }
+  await auditar(sql, 'party.update_cuil', partyId)
+  return { kind: 'ok' }
+}
+
+/** Fecha de nacimiento de una persona, AAAA-MM-DD: desde 1900 y no posterior a hoy. Vacío la borra. */
+export const updatePersonBirthDate = async (sql: QueryExecutor, partyId: string, fecha: string, hoy: string): Promise<PartyEditResult> => {
+  const valor = fecha.trim()
+  const valida = /^\d{4}-\d{2}-\d{2}$/.test(valor) && !Number.isNaN(Date.parse(`${valor}T00:00:00Z`)) && new Date(`${valor}T00:00:00Z`).toISOString().startsWith(valor)
+  if (valor !== '' && (!valida || valor < '1900-01-01' || valor > hoy))
+    return { kind: 'invalid', message: 'Elegí una fecha de nacimiento válida, no posterior a hoy.' }
+  const filas = await sql`
+    update person_profile set birth_date = ${valor === '' ? null : valor}::date where party_id = ${partyId} returning party_id`
+  if (filas.length === 0) return { kind: 'not_found' }
+  await auditar(sql, 'party.update_birth_date', partyId)
+  return { kind: 'ok' }
+}
+
 /** Razón social de una empresa, en mayúsculas. El encabezado la toma de acá: se limpia el nombre de fantasía. */
 export const updateOrganizationName = async (sql: QueryExecutor, partyId: string, legalName: string): Promise<PartyEditResult> => {
   const nombre = upperName(legalName)
