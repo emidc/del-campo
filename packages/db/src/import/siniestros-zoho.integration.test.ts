@@ -130,7 +130,7 @@ describe('siniestros de Zoho', () => {
         polizaDeOtroCliente: 1,
         companiasSinEncontrar: ['Compañía Inexistente'],
         sinClienteIds: ['z-4'],
-        liquidadoresNuevos: ['ESTUDIO SINTÉTICO'],
+        liquidadoresNuevos: ['Estudio Sintético'],
         liquidadoresComoTexto: 1,
         estadosDesconocidos: ['Pendiente'],
         monedasDesconocidas: ['EUR'],
@@ -173,7 +173,7 @@ describe('siniestros de Zoho', () => {
       assert.deepEqual(await interlocutores(z1.id), [
         ['CLIENTE', 'Juan Sintético', juan, 'juan@sintetico.test'],
         ['GESTOR', 'Gestora Sintética', null, null],
-        ['LIQUIDADOR', 'ESTUDIO SINTÉTICO', liquidador, 'liq@sintetico.test'],
+        ['LIQUIDADOR', 'Estudio Sintético', liquidador, 'liq@sintetico.test'],
       ])
       assert.deepEqual(await interlocutores(z2.id), [
         ['CLIENTE', 'Pedro Denunciante', null, 'pedro@sintetico.test'],
@@ -184,7 +184,7 @@ describe('siniestros de Zoho', () => {
       assert.deepEqual([z2.status, z2.stage, z2.partyId, z2.policyId, z2.eventType], ['EN_CURSO', 'DOCUMENTACION', empresa, poliza, 'CRISTALES'])
       assert.deepEqual([z3.stage, z3.policyId, z3.policyNumber, z3.insurerId], ['DENUNCIA', null, '999', null])
       assert.deepEqual([z5.status, z5.stage, z5.partyId, z5.policyId, z5.policyNumber, z5.currency], ['EN_CURSO', 'DENUNCIA', otra, null, '12345', 'ARS'])
-      assert.deepEqual(await interlocutores(z3.id), [['LIQUIDADOR', 'ESTUDIO SINTÉTICO', liquidador, null]])
+      assert.deepEqual(await interlocutores(z3.id), [['LIQUIDADOR', 'Estudio Sintético', liquidador, null]])
       assert.deepEqual(await interlocutores(z5.id), [['LIQUIDADOR', 'Perito Suelto', null, null]])
       assert.deepEqual((await listClaims(tx)).claims.map((c) => c.id).sort(), [z2.id, z3.id, z5.id].sort())
 

@@ -12,6 +12,7 @@
 //
 // `planificar` es puro: decide qué cargar sin tocar la base. `aplicar` ejecuta el plan.
 
+import { properName, vehicleModel } from '../text-format.ts'
 import { normalizePlate } from '../vehicle.ts'
 import type { Ejecutor } from './db.ts'
 
@@ -125,8 +126,8 @@ export const planificar = (filas: readonly AutomotorZoho[], polizas: ReadonlyMap
     altas.push({
       plate,
       partyId: reciente.poliza.tomador,
-      brand: texto(reciente.fila.marca, 80),
-      model: texto(reciente.fila.modelo, 120),
+      brand: texto(properName(reciente.fila.marca), 80),
+      model: texto(vehicleModel(reciente.fila.modelo), 120),
       year,
     })
   }

@@ -6,7 +6,7 @@
 import type postgres from 'postgres'
 
 import type { DeleteBlocker } from './policy-edit.ts'
-import { formatCuit, properName, sentenceCase, upperName } from './text-format.ts'
+import { formatCuit, properName, sentenceCase } from './text-format.ts'
 import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -91,9 +91,9 @@ export const updatePersonBirthDate = async (sql: QueryExecutor, partyId: string,
   return { kind: 'ok' }
 }
 
-/** Razón social de una empresa, en mayúsculas. El encabezado la toma de acá: se limpia el nombre de fantasía. */
+/** Razón social de una empresa, como nombre propio con las siglas en mayúsculas. El encabezado la toma de acá: se limpia el nombre de fantasía. */
 export const updateOrganizationName = async (sql: QueryExecutor, partyId: string, legalName: string): Promise<PartyEditResult> => {
-  const nombre = upperName(legalName)
+  const nombre = properName(legalName)
   if (nombre === '') return { kind: 'invalid', message: 'La razón social no puede quedar vacía.' }
   if (nombre.length > 160) return { kind: 'invalid', message: 'La razón social es demasiado larga.' }
   const filas = await sql`

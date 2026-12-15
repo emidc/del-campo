@@ -32,7 +32,7 @@ import type { ClaimEventType } from '../claim.ts'
 import { partyNameSql } from '../provider.ts'
 import type { ClaimStage } from '../service-case.ts'
 import { CLAIM_STAGES } from '../service-case.ts'
-import { upperName } from '../text-format.ts'
+import { properName, sentenceCase, sentenceCaseByLine } from '../text-format.ts'
 import { companiaCanonica, riesgoCanonico } from '../valores-canonicos.ts'
 import type { Ejecutor } from './db.ts'
 
@@ -112,6 +112,9 @@ const texto = (f: Fila, campo: string): string | null => {
 const si = (f: Fila, campo: string): boolean => (f[campo] ?? '').trim().toLowerCase() === 'true'
 
 const corto = (v: string | null, max: number): string | null => (v === null ? null : v.slice(0, max))
+/** Un texto de Zoho con el formato de Broker OS (casi todo vino en mayúsculas). Un correo o un enlace queda como vino. */
+const conFormato = (v: string | null, formato: (t: string) => string): string | null =>
+  v === null || /@|https?:/i.test(v) ? v : formato(v)
 
 const numeroDeSiniestro = (f: Fila): string | null =>
   corto(texto(f, CAMPOS_SINIESTRO.numeroDeSiniestro) ?? texto(f, CAMPOS_SINIESTRO.idSiniestro), 60)
@@ -229,7 +232,7 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
         ? (CLAIM_STAGES[masAvanzada] ?? 'DOCUMENTACION')
         : (ETAPA_POR_ESTADO.get(estado) ?? 'DENUNCIA')
   const { fecha, hora } = fechaYHoraDeZoho(f[CAMPOS_SINIESTRO.fechaYHora])
-  const estudio = corto(texto(f, CAMPOS_SINIESTRO.estudioLiquidador), 200)
+  const estudio = corto(conFormato(texto(f, CAMPOS_SINIESTRO.estudioLiquidador), properName), 200)
   const contactoLiquidador = [texto(f, CAMPOS_SINIESTRO.emailLiquidador), texto(f, CAMPOS_SINIESTRO.telLiquidador)]
     .filter((x) => x !== null)
     .join(' · ')
@@ -259,8 +262,8 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
     modificado: momento(f[CAMPOS_SINIESTRO.modificado]),
     cuentaId: texto(f, CAMPOS_SINIESTRO.cuentaId),
     contactoId: texto(f, CAMPOS_SINIESTRO.contactoId),
-    contacto: corto(texto(f, CAMPOS_SINIESTRO.contacto), 200),
-    denunciante: corto(texto(f, CAMPOS_SINIESTRO.nombreYApellido), 200),
+    contacto: corto(conFormato(texto(f, CAMPOS_SINIESTRO.contacto), properName), 200),
+    denunciante: corto(conFormato(texto(f, CAMPOS_SINIESTRO.nombreYApellido), properName), 200),
     correos: corto(
       [...new Set([texto(f, CAMPOS_SINIESTRO.correo), texto(f, CAMPOS_SINIESTRO.correoSecundario)].filter((c) => c !== null).map((c) => c.toLowerCase()))].join(' · ') ||
         null,
@@ -269,15 +272,15 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
     compania: texto(f, CAMPOS_SINIESTRO.compania),
     companiaId: texto(f, CAMPOS_SINIESTRO.companiaId),
     riesgo: corto(riesgoCanonico(texto(f, CAMPOS_SINIESTRO.riesgo)), 100),
-    gestor: corto(texto(f, CAMPOS_SINIESTRO.gestor), 200),
+    gestor: corto(conFormato(texto(f, CAMPOS_SINIESTRO.gestor), properName), 200),
     numeroDePoliza: corto(texto(f, CAMPOS_SINIESTRO.numeroDePoliza), 60),
     numeroDeSiniestro: numeroDeSiniestro(f),
     tipo: tipoDeZoho(f[CAMPOS_SINIESTRO.tipoDeEvento]),
     fecha,
     hora,
-    lugar: corto(texto(f, CAMPOS_SINIESTRO.ubicacion), 300),
-    relato: corto(texto(f, CAMPOS_SINIESTRO.relato), 5000),
-    causa: corto(texto(f, CAMPOS_SINIESTRO.causa), 500),
+    lugar: corto(conFormato(texto(f, CAMPOS_SINIESTRO.ubicacion), properName), 300),
+    relato: corto(conFormato(texto(f, CAMPOS_SINIESTRO.relato), sentenceCaseByLine), 5000),
+    causa: corto(conFormato(texto(f, CAMPOS_SINIESTRO.causa), sentenceCase), 500),
     estimado,
     liquidado,
     moneda: moneda === 'USD' ? 'USD' : 'ARS',
@@ -485,7 +488,7 @@ export const importarSiniestros = async (
       liquidadoresComoTexto += 1
       return { partyId: null, nombre }
     }
-    const visible = upperName(formas[0]?.[0] ?? nombre).slice(0, 160)
+    const visible = properName(formas[0]?.[0] ?? nombre).slice(0, 160)
     const nuevo = proveedoresNuevos.get(k) ?? { id: randomUUID(), nombre: visible, categoria: ES_TALLER.test(clave(visible)) ? 'TALLER' : 'LIQUIDADOR' }
     proveedoresNuevos.set(k, nuevo)
     return { partyId: nuevo.id, nombre: nuevo.nombre }

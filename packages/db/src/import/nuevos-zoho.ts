@@ -18,7 +18,7 @@
 
 import { POLICY_STATUS } from '../policy-edit.ts'
 import { companiaCanonica, riesgoCanonico } from '../valores-canonicos.ts'
-import { formatCuit, formatDni, properName, upperName } from '../text-format.ts'
+import { formatCuit, formatDni, properName } from '../text-format.ts'
 import { classifyDriveUrl } from '../zoho-links/drive-url.ts'
 import { COLUMNAS_AUTOMOTOR, aplicar as aplicarAutomotores, planificar as planificarAutomotores } from './automotores-zoho.ts'
 import type { AutomotorZoho, PolizaDestino } from './automotores-zoho.ts'
@@ -234,7 +234,7 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       await vincular('Cuentas', zohoId, conocido)
       continue
     }
-    const nombre = upperName(valor(fila, CAMPOS_CUENTA.nombreDeCuenta) ?? zohoId).slice(0, 160)
+    const nombre = properName(valor(fila, CAMPOS_CUENTA.nombreDeCuenta) ?? zohoId).slice(0, 160)
     const [party] = await sql<{ id: string }[]>`insert into party (kind, display_name_cache) values ('ORGANIZATION', ${nombre}) returning id::text as id`
     if (party === undefined) throw new Error('no se pudo crear el cliente')
     const cuitGuardado = valor(fila, CAMPOS_CUENTA.cuit) === null ? null : formatCuit(valor(fila, CAMPOS_CUENTA.cuit))
