@@ -308,7 +308,7 @@ describe('gestiones manuales (0013)', () => {
       assert.equal(g.events.at(-1)?.kind, 'ASIGNACION')
       assert.equal(g.events.at(-1)?.body, 'op2@sintetico.test')
 
-      assert.deepEqual(await getWorkload(tx), [{ userId: m.op2, email: 'op2@sintetico.test', open: 1, overdue: 1 }])
+      assert.deepEqual(await getWorkload(tx), [{ userId: m.op2, email: 'op2@sintetico.test', open: 1, overdue: 1, claims: 0 }])
       assert.deepEqual((await listServiceCases(tx, { assignedUserId: m.op2 })).map((x) => x.id), [id])
       assert.deepEqual(await listServiceCases(tx, { assignedUserId: m.op }), [])
 
@@ -334,22 +334,31 @@ describe('gestiones manuales (0013)', () => {
       assert.deepEqual(
         inicial.requirements.map((r) => [r.stage, r.name]),
         [
+          ['DENUNCIA', 'Contacto del asegurado verificado'],
+          ['DENUNCIA', 'Cobertura financiera verificada'],
           ['DENUNCIA', 'Denuncia presentada a la compañía'],
+          ['DOCUMENTACION', 'Pedido de documentación enviado al asegurado'],
           ['DOCUMENTACION', 'Fotos o constancias del daño'],
           ['DOCUMENTACION', 'Presupuesto o detalle de daños'],
+          ['DOCUMENTACION', 'Documentación completa entregada a la compañía o al liquidador'],
           ['INSPECCION', 'Inspección o peritaje realizado'],
-          ['LIQUIDACION', 'Propuesta de liquidación aceptada'],
-          ['PAGO', 'Pago o rechazo registrado'],
+          ['LIQUIDACION', 'Liquidación o rechazo de la compañía'],
+          ['LIQUIDACION', 'Liquidación aceptada por el asegurado'],
+          ['PAGO', 'Indemnización transferida por la compañía'],
+          ['PAGO', 'Asegurado recibió la indemnización'],
         ],
       )
 
       await tx`savepoint s1`
-      await assert.rejects(moveClaimStage(tx, id, 'NEXT'), /falta Denuncia presentada a la compañía/)
+      await assert.rejects(
+        moveClaimStage(tx, id, 'NEXT'),
+        /falta Contacto del asegurado verificado, Cobertura financiera verificada, Denuncia presentada a la compañía/,
+      )
       await tx`rollback to savepoint s1`
 
       const [denuncia] = inicial.requirements
       assert.ok(denuncia)
-      await setClaimRequirementDone(tx, denuncia.id, true)
+      for (const r of inicial.requirements.filter((x) => x.stage === 'DENUNCIA')) await setClaimRequirementDone(tx, r.id, true)
       await moveClaimStage(tx, id, 'NEXT')
       await addClaimRequirement(tx, id, 'DOCUMENTACION', 'Copia del registro')
       await moveClaimStage(tx, id, 'BACK')
@@ -358,11 +367,13 @@ describe('gestiones manuales (0013)', () => {
       const g = await getServiceCase(tx, id)
       assert.ok(g)
       assert.equal(g.claimStage, 'DOCUMENTACION')
-      assert.equal(g.requirements.filter((r) => r.stage === 'DOCUMENTACION').length, 3)
+      assert.equal(g.requirements.filter((r) => r.stage === 'DOCUMENTACION').length, 5)
       assert.equal(g.requirements.find((r) => r.id === denuncia.id)?.doneByEmail, 'op@sintetico.test')
       assert.deepEqual(
         g.events.filter((e) => e.kind === 'ETAPA' || e.kind === 'REQUISITO').map((e) => e.body),
         [
+          'Cumplido: Contacto del asegurado verificado',
+          'Cumplido: Cobertura financiera verificada',
           'Cumplido: Denuncia presentada a la compañía',
           'Denuncia → Documentación',
           'Documentación → Denuncia',

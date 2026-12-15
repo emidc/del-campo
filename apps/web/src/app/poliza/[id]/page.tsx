@@ -6,7 +6,9 @@ import {
   effectiveStatus,
   latestBatch,
   policy,
+  resumenDeSiniestralidad,
   riskTypeHasVehicles,
+  siniestralidad,
   siguienteEndoso,
   tieneCuotas,
   todayInMendoza,
@@ -34,6 +36,9 @@ export const dynamic = 'force-dynamic'
 
 const guion = (valor: string | null): string => (valor === null || valor === '' ? '—' : valor)
 
+/** La siniestralidad de la póliza cuenta los últimos tres años. */
+const ANIOS_DE_SINIESTRALIDAD = 3
+
 export default async function PolizaPage({
   params,
 }: {
@@ -42,13 +47,16 @@ export default async function PolizaPage({
   const principal = await requireAdmitted()
   const { id } = await params
   const asOf = fechaDeHoy()
-  const [lote, vista, automotores, cuotas, siguiente] = await consultar(
+  const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
+  desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
+  const [lote, vista, automotores, cuotas, siguiente, registro] = await consultar(
     Promise.all([
       latestBatch(principal),
       policy(principal, id, asOf),
       automotoresDePoliza(principal, id),
       cuotasDePoliza(principal, id),
       siguienteEndoso(principal, id),
+      siniestralidad(principal, { policyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
     ]),
   )
   if (vista === null) notFound()
@@ -101,6 +109,9 @@ export default async function PolizaPage({
         <div className="fila">
           <Link className="boton boton--secundario" href={`/tareas/nueva?poliza=${detail.policyId}`}>
             Nueva tarea
+          </Link>
+          <Link className="boton boton--secundario" href={`/siniestros/nuevo?poliza=${detail.policyId}`}>
+            Denunciar siniestro
           </Link>
           <Link className="boton" href={`/gestiones/nueva?poliza=${detail.policyId}`}>
             Nueva gestión
@@ -265,6 +276,18 @@ export default async function PolizaPage({
             </dl>
           )}
         </div>
+        <p className="meta">
+          {registro.total === 0 ? (
+            'Sin siniestros registrados.'
+          ) : (
+            <>
+              {resumenDeSiniestralidad(registro, ANIOS_DE_SINIESTRALIDAD)}
+              {registro.open === 0 ? '' : ` · ${registro.open === 1 ? '1 en curso' : `${String(registro.open)} en curso`}`}
+              {' · '}
+              <Link href={`/siniestros?poliza=${detail.policyId}`}>Ver siniestros</Link>
+            </>
+          )}
+        </p>
         <p className="meta">
           <Link href={`/gestiones?poliza=${detail.policyId}`}>Gestiones de esta póliza</Link> · Los enlaces abren Drive con tu propia sesión de Google.
         </p>

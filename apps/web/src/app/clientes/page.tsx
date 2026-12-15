@@ -1,4 +1,15 @@
-import { TOPE_DE_CLIENTES, TOPE_DE_PROSPECTOS, clientes, latestBatch, prospectos } from '@del-campo/api'
+import {
+  CATEGORIAS_DE_PROVEEDOR,
+  PROVIDER_CATEGORIES,
+  TOPE_DE_CLIENTES,
+  TOPE_DE_PROSPECTOS,
+  TOPE_DE_PROVEEDORES,
+  clientes,
+  isProviderCategory,
+  latestBatch,
+  proveedores,
+  prospectos,
+} from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -11,7 +22,8 @@ const uno = (valor: string | string[] | undefined): string | undefined => (Array
 
 /**
  * Clientes: empresas y personas en una lista, con un solo cuadro para filtrar, como en el
- * prototipo. La tercera pestaña son los prospectos pendientes, de los dos tipos.
+ * prototipo. La tercera pestaña son los prospectos pendientes, de los dos tipos; la cuarta,
+ * los proveedores (compañías, estudios, talleres y otros).
  */
 export default async function ClientesPage({
   searchParams,
@@ -22,20 +34,24 @@ export default async function ClientesPage({
   const parametros = await searchParams
   const tipo = uno(parametros.tipo)
   const texto = (uno(parametros.q) ?? '').trim().slice(0, 100)
-  const [lote, empresas, gente, pendientes] = await consultar(
+  const pedida = uno(parametros.categoria)
+  const categoria = isProviderCategory(pedida) ? pedida : null
+  const [lote, empresas, gente, pendientes, deProveedores] = await consultar(
     Promise.all([
       latestBatch(principal),
       clientes(principal, 'ORGANIZATION', texto),
       clientes(principal, 'PERSON', texto),
       prospectos(principal, texto),
+      proveedores(principal, texto, tipo === 'proveedores' ? categoria : null),
     ]),
   )
+  const enProveedores = tipo === 'proveedores'
   const enProspectos = tipo === 'prospectos'
   // Desde el buscador de la barra no se elige pestaña: se abre la que tenga resultados.
   const personas = tipo === 'personas' || (tipo === undefined && empresas.total === 0 && gente.total > 0)
   const lista = personas ? gente : empresas
-  const pestana = enProspectos ? 'prospectos' : personas ? 'personas' : 'empresas'
-  const hacia = (tipo: 'empresas' | 'personas' | 'prospectos') =>
+  const pestana = enProveedores ? 'proveedores' : enProspectos ? 'prospectos' : personas ? 'personas' : 'empresas'
+  const hacia = (tipo: 'empresas' | 'personas' | 'prospectos' | 'proveedores') =>
     `/clientes?${new URLSearchParams({ tipo, ...(texto === '' ? {} : { q: texto }) }).toString()}`
 
   return (
@@ -44,10 +60,16 @@ export default async function ClientesPage({
 
       <p className="antetitulo">Clientes</p>
       <div className="encabezado">
-        <h1>{enProspectos ? 'Prospectos' : personas ? 'Personas' : 'Empresas'}</h1>
-        <Link className="boton" href="/clientes/prospectos/nuevo">
-          Nuevo prospecto
-        </Link>
+        <h1>{enProveedores ? 'Proveedores' : enProspectos ? 'Prospectos' : personas ? 'Personas' : 'Empresas'}</h1>
+        {enProveedores ? (
+          <Link className="boton" href={`/clientes/proveedores/nuevo${categoria === null || categoria === 'COMPANIA' ? '' : `?categoria=${categoria}`}`}>
+            Nuevo proveedor
+          </Link>
+        ) : (
+          <Link className="boton" href="/clientes/prospectos/nuevo">
+            Nuevo prospecto
+          </Link>
+        )}
       </div>
       {uno(parametros.eliminado) === '1' ? (
         <p className="estado" role="status">
@@ -65,10 +87,28 @@ export default async function ClientesPage({
         <Link href={hacia('prospectos')} aria-current={pestana === 'prospectos' ? 'page' : undefined}>
           Prospectos ({pendientes.total})
         </Link>
+        <Link href={hacia('proveedores')} aria-current={pestana === 'proveedores' ? 'page' : undefined}>
+          Proveedores ({deProveedores.total})
+        </Link>
       </nav>
 
       <form className="filtro" method="get" action="/clientes" role="search">
         <input type="hidden" name="tipo" value={pestana} />
+        {enProveedores ? (
+          <>
+            <label className="sr" htmlFor="categoria">
+              Categoría
+            </label>
+            <select id="categoria" name="categoria" defaultValue={categoria ?? ''}>
+              <option value="">Todas las categorías</option>
+              {PROVIDER_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {CATEGORIAS_DE_PROVEEDOR[c]}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null}
         <label className="sr" htmlFor="q">
           Filtrar clientes
         </label>
@@ -77,18 +117,60 @@ export default async function ClientesPage({
           name="q"
           type="search"
           defaultValue={texto}
-          placeholder={enProspectos ? 'Filtrar por nombre, DNI o CUIT' : personas ? 'Filtrar por nombre o DNI' : 'Filtrar por nombre o CUIT'}
+          placeholder={
+            enProveedores ? 'Filtrar por nombre' : enProspectos ? 'Filtrar por nombre, DNI o CUIT' : personas ? 'Filtrar por nombre o DNI' : 'Filtrar por nombre o CUIT'
+          }
           autoComplete="off"
         />
         <button type="submit">Filtrar</button>
-        {texto === '' ? null : (
+        {texto === '' && categoria === null ? null : (
           <Link className="boton boton--secundario" href={`/clientes?tipo=${pestana}`}>
             Limpiar
           </Link>
         )}
       </form>
 
-      {enProspectos ? (
+      {enProveedores ? (
+        deProveedores.providers.length === 0 ? (
+          <p className="estado">{texto === '' && categoria === null ? 'No hay proveedores cargados.' : 'Ningún proveedor coincide con el filtro.'}</p>
+        ) : (
+          <>
+            <div className="desborde">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Proveedor</th>
+                    <th>Categoría</th>
+                    <th>Teléfono</th>
+                    <th>Mail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deProveedores.providers.map((p) => (
+                    <tr key={p.partyId}>
+                      <td>
+                        <Link className="nombre" href={`/parte/${p.partyId}`}>
+                          {p.name}
+                        </Link>
+                      </td>
+                      <td>{CATEGORIAS_DE_PROVEEDOR[p.category]}</td>
+                      <td>
+                        {p.phones[0] === undefined ? '—' : <a href={`tel:${p.phones[0].replace(/[^\d+]/g, '')}`}>{p.phones[0]}</a>}
+                      </td>
+                      <td>{p.emails[0] === undefined ? '—' : <a href={`mailto:${p.emails[0]}`}>{p.emails[0]}</a>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="conteos">
+              {deProveedores.total > deProveedores.providers.length
+                ? `Se muestran ${String(deProveedores.providers.length)} de ${String(deProveedores.total)}. Filtrá para acotar: la lista trae hasta ${String(TOPE_DE_PROVEEDORES)}.`
+                : `${String(deProveedores.total)} ${deProveedores.total === 1 ? 'proveedor' : 'proveedores'}.`}
+            </p>
+          </>
+        )
+      ) : enProspectos ? (
         pendientes.prospects.length === 0 ? (
           <p className="estado">
             {texto === '' ? 'No hay prospectos pendientes.' : `Ningún prospecto coincide con «${texto}».`}

@@ -160,11 +160,52 @@ export {
   CLAIM_CONTACT_ROLES,
   CLAIM_CONTACT_ROLE_LABELS,
   addClaimContact,
+  listClaimContactCandidates,
   listClaimContacts,
   recordClaimContact,
   updateClaimContact,
 } from './claim-contact.ts'
-export type { ClaimContact, ClaimContactRole, NewClaimContact } from './claim-contact.ts'
+export type { ClaimContact, ClaimContactCandidate, ClaimContactRole, NewClaimContact } from './claim-contact.ts'
+// Proveedores (0054).
+export {
+  MANUAL_PROVIDER_CATEGORIES,
+  PROVIDER_CATEGORIES,
+  PROVIDER_CATEGORY_LABELS,
+  createProvider,
+  getProviderStatus,
+  isProviderCategory,
+  listProviders,
+  updateProviderCategory,
+} from './provider.ts'
+export type { NewProvider, NewProviderResult, ProviderCategory, ProviderList, ProviderListItem, ProviderStatus } from './provider.ts'
+// Siniestros como sección propia (0053).
+export {
+  CLAIM_EVENT_TYPES,
+  CLAIM_EVENT_TYPE_LABELS,
+  claimTitle,
+  cleanClaimDriveFolder,
+  closeClaim,
+  createClaim,
+  getClaim,
+  getClaimRecord,
+  isClaimEventType,
+  listClaimRisks,
+  listClaims,
+  setClaimRequirementNotApplicable,
+  updateClaim,
+} from './claim.ts'
+export type {
+  ClaimCurrency,
+  ClaimData,
+  ClaimDetail,
+  ClaimEventType,
+  ClaimFilter,
+  ClaimPage,
+  ClaimRecord,
+  ClaimScope,
+  ClaimSummary,
+  NewClaim,
+} from './claim.ts'
 export {
   BROKER_OS_SOURCE,
   CONTACT_CHANNELS,

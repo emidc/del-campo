@@ -1,16 +1,8 @@
 import type { ServiceCaseEvent } from '@del-campo/api'
 import {
-  AVISOS_DE_AGENDA,
-  CLAIM_STAGES,
-  ETIQUETAS_DE_AVISO,
-  esperaPronunciamiento,
-  plazoSugerido,
   ESTADOS_DE_GESTION,
   ESTADOS_DE_PROPUESTA,
   ESTADOS_DE_TAREA,
-  CLAIM_CONTACT_ROLES,
-  ROLES_DE_INTERLOCUTOR,
-  ETAPAS_DE_SINIESTRO,
   SERVICE_CASE_STATUSES,
   QUOTE_CURRENCIES,
   TIPOS_DE_GESTION,
@@ -19,32 +11,24 @@ import {
   formatQuotePremium,
   gestion,
   integrantesAsignables,
-  interlocutores,
   latestBatch,
   tareas,
 } from '@del-campo/api'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 
-import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Conversacion } from '@/app/_componentes/Conversacion'
 import { TituloEditable } from '@/app/_componentes/Edicion'
 import {
-  agregarRequisitoAEtapa,
   anotar,
   asignar,
-  cambiarDeInterlocutor,
   cambiarEstado,
-  contactoDeHoy,
   elegir,
-  marcar,
-  moverEtapa,
   pedirACompania,
   renombrar,
   responderCotizacion,
-  sumarAlSiniestro,
   tomar,
 } from '@/app/gestiones/acciones'
 import { fecha, fechaHora } from '@/lib/formato'
@@ -78,16 +62,6 @@ const describir = (evento: ServiceCaseEvent): string => {
   }
 }
 
-/** Cuándo pasó el siniestro de Documentación a la etapa siguiente, si pasó. */
-const documentacionCompleta = (eventos: readonly ServiceCaseEvent[]): string | null =>
-  eventos
-    .filter((e) => e.kind === 'ETAPA' && (e.body ?? '').startsWith(`${ETAPAS_DE_SINIESTRO.DOCUMENTACION} →`))
-    .map((e) => e.createdAt)
-    .sort()
-    .at(-1) ?? null
-
-const hoyEnMendoza = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
-
 export default async function GestionPage({
   params,
   searchParams,
@@ -99,18 +73,19 @@ export default async function GestionPage({
   const { id } = await params
   const avisoPedido = (await searchParams).aviso
   const aviso = typeof avisoPedido === 'string' ? avisoPedido.slice(0, 300) : null
-  const [lote, g, integrantes, companias, tareasDeLaGestion, contactos, correos] = await consultar(
+  const [lote, g, integrantes, companias, tareasDeLaGestion, correos] = await consultar(
     Promise.all([
       latestBatch(principal),
       gestion(principal, id),
       integrantesAsignables(principal, id),
       companiasActivas(principal),
       tareas(principal, { serviceCaseId: id, includeDone: true }),
-      interlocutores(principal, id),
       correosDeGestion(principal, id),
     ]),
   )
   if (g === null) notFound()
+  // Los siniestros tienen su propia ficha, con etapas, requisitos e interlocutores.
+  if (g.kind === 'SINIESTRO') redirect(`/siniestros/${g.id}`)
   const cerrada = g.status === 'CERRADA'
   const avisoVisible =
     aviso === null ? null : <p className="estado estado--aviso">{aviso.charAt(0).toUpperCase() + aviso.slice(1)}.</p>
@@ -161,230 +136,6 @@ export default async function GestionPage({
         </dl>
       </section>
       {cerrada && g.outcome !== null ? <p className="estado">Resultado: {g.outcome}</p> : null}
-
-      {g.claimStage === null ? null : (
-        <>
-          <h2>Etapas del siniestro</h2>
-          {avisoVisible}
-          <ol className="etapas" aria-label="Etapas del siniestro">
-            {CLAIM_STAGES.map((etapa, i) => {
-              const actual = CLAIM_STAGES.indexOf(g.claimStage ?? 'DENUNCIA')
-              return (
-                <li
-                  key={etapa}
-                  className={i < actual ? 'etapa etapa--hecha' : i === actual ? 'etapa etapa--actual' : 'etapa'}
-                  aria-current={i === actual ? 'step' : undefined}
-                >
-                  {i < actual ? '✓ ' : null}
-                  {ETAPAS_DE_SINIESTRO[etapa]}
-                </li>
-              )
-            })}
-          </ol>
-          {CLAIM_STAGES.map((etapa) => {
-            const requisitos = g.requirements.filter((r) => r.stage === etapa)
-            const esActual = etapa === g.claimStage
-            if (!esActual && requisitos.length === 0) return null
-            return (
-              <article className="tarjeta" key={etapa} style={esActual ? undefined : { opacity: 0.75 }}>
-                <p style={{ margin: 0, fontWeight: 600 }}>
-                  {ETAPAS_DE_SINIESTRO[etapa]}
-                  {esActual ? ' · etapa actual' : null}
-                </p>
-                {requisitos.length === 0 ? (
-                  <p className="meta" style={{ margin: '0.35rem 0 0' }}>
-                    Sin requisitos.
-                  </p>
-                ) : (
-                  <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem' }}>
-                    {requisitos.map((r) => (
-                      <li key={r.id}>
-                        <form action={marcar} style={{ display: 'inline' }}>
-                          <input type="hidden" name="id" value={g.id} />
-                          <input type="hidden" name="requisito" value={r.id} />
-                          <input type="hidden" name="cumplido" value={r.doneAt === null ? '1' : '0'} />
-                          {r.doneAt === null ? <span className="pendiente">Falta</span> : <span>✓</span>} {r.name}{' '}
-                          <BotonEnviar className="boton--secundario boton--chico">
-                            {r.doneAt === null ? 'Marcar cumplido' : 'Desmarcar'}
-                          </BotonEnviar>
-                        </form>
-                        {r.doneAt === null ? null : (
-                          <span className="meta">
-                            {' '}
-                            · {fechaHora(r.doneAt)} · {r.doneByEmail ?? 'integrante dado de baja'}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {esActual ? (
-                  <form action={agregarRequisitoAEtapa} className="buscador" style={{ marginTop: '0.6rem' }}>
-                    <input type="hidden" name="id" value={g.id} />
-                    <input type="hidden" name="etapa" value={etapa} />
-                    <div className="campo" style={{ gridColumn: 'span 2' }}>
-                      <label htmlFor={`req-${etapa}`}>Agregar requisito a esta etapa</label>
-                      <input id={`req-${etapa}`} name="nombre" maxLength={200} required />
-                    </div>
-                    <div className="acciones">
-                      <BotonEnviar className="boton--secundario">
-                        Agregar
-                      </BotonEnviar>
-                    </div>
-                  </form>
-                ) : null}
-              </article>
-            )
-          })}
-          <div style={{ display: 'flex', gap: '0.5rem', margin: '0.75rem 0' }}>
-            {g.claimStage === 'DENUNCIA' ? null : (
-              <form action={moverEtapa}>
-                <input type="hidden" name="id" value={g.id} />
-                <input type="hidden" name="sentido" value="BACK" />
-                <BotonEnviar className="boton--secundario">
-                  ← Volver una etapa
-                </BotonEnviar>
-              </form>
-            )}
-            {g.claimStage === 'CIERRE' ? null : (
-              <form action={moverEtapa}>
-                <input type="hidden" name="id" value={g.id} />
-                <input type="hidden" name="sentido" value="NEXT" />
-                <BotonEnviar>Avanzar a la siguiente etapa →</BotonEnviar>
-              </form>
-            )}
-          </div>
-          {cerrada || !esperaPronunciamiento(g.claimStage) ? null : (
-            <AgendarEnCalendar
-              que="PLAZO_DE_SINIESTRO"
-              id={g.id}
-              fecha={plazoSugerido(documentacionCompleta(g.events), hoyEnMendoza())}
-              aviso="3"
-              avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
-              boton="Agendar el plazo de la compañía"
-              ayuda="La compañía tiene 30 días desde que recibió la documentación completa para pronunciarse (art. 56, Ley 17.418). La fecha sugerida cuenta desde que el siniestro salió de Documentación; revisala antes de agendar."
-            />
-          )}
-        </>
-      )}
-
-      {g.claimStage === null ? null : (
-        <>
-          <h2 id="interlocutores">Interlocutores</h2>
-          {contactos.length === 0 ? (
-            <p className="meta">Todavía no hay interlocutores.</p>
-          ) : (
-            <div className="desborde">
-              <table data-interlocutores>
-                <thead>
-                  <tr>
-                    <th>Rol</th>
-                    <th>Persona</th>
-                    <th>Responsable interno</th>
-                    <th>Último contacto</th>
-                    <th>Pendiente</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {contactos.map((k) => (
-                    <tr key={k.id}>
-                      <td>{ROLES_DE_INTERLOCUTOR[k.role]}</td>
-                      <td>
-                        {k.name}
-                        {k.contact === null ? null : <span className="meta"> · {k.contact}</span>}
-                      </td>
-                      <td>{k.assignedToMe ? 'vos' : (k.assignedEmail ?? '—')}</td>
-                      <td>{k.lastContactOn ?? 'Sin contacto'}</td>
-                      <td className={k.pending === null ? undefined : 'pendiente'}>{k.pending ?? 'Sin intervención'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {contactos.map((k) => (
-            <details key={k.id} className="tarjeta" data-interlocutor={k.name}>
-              <summary>
-                {ROLES_DE_INTERLOCUTOR[k.role]}: {k.name}
-              </summary>
-              <form action={contactoDeHoy} className="buscador">
-                <input type="hidden" name="id" value={g.id} />
-                <input type="hidden" name="interlocutor" value={k.id} />
-                <div className="campo" style={{ gridColumn: 'span 2' }}>
-                  <label htmlFor={`contacto-${k.id}`}>Qué se habló</label>
-                  <input id={`contacto-${k.id}`} name="comentario" maxLength={500} />
-                </div>
-                <div className="acciones">
-                  <BotonEnviar>Registrar contacto de hoy</BotonEnviar>
-                </div>
-              </form>
-              <form action={cambiarDeInterlocutor} className="buscador">
-                <input type="hidden" name="id" value={g.id} />
-                <input type="hidden" name="interlocutor" value={k.id} />
-                <div className="campo">
-                  <label htmlFor={`pendiente-${k.id}`}>Pendiente (vacío: sin intervención)</label>
-                  <input id={`pendiente-${k.id}`} name="pendiente" maxLength={300} defaultValue={k.pending ?? ''} />
-                </div>
-                <div className="campo">
-                  <label htmlFor={`responsable-${k.id}`}>Responsable interno</label>
-                  <select id={`responsable-${k.id}`} name="responsable" defaultValue={k.assignedUserId ?? ''}>
-                    <option value="">Nadie</option>
-                    {integrantes.map((i) => (
-                      <option key={i.userId} value={i.userId}>
-                        {i.email}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="acciones">
-                  <BotonEnviar className="boton--secundario">
-                    Guardar
-                  </BotonEnviar>
-                </div>
-              </form>
-            </details>
-          ))}
-          <form action={sumarAlSiniestro} className="buscador" style={{ marginTop: '0.75rem' }}>
-            <input type="hidden" name="id" value={g.id} />
-            <div className="campo">
-              <label htmlFor="interlocutor-rol">Rol</label>
-              <select id="interlocutor-rol" name="rol" defaultValue="TALLER">
-                {CLAIM_CONTACT_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLES_DE_INTERLOCUTOR[r]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="campo">
-              <label htmlFor="interlocutor-nombre">Nombre</label>
-              <input id="interlocutor-nombre" name="nombre" required maxLength={200} />
-            </div>
-            <div className="campo">
-              <label htmlFor="interlocutor-contacto">Teléfono o correo</label>
-              <input id="interlocutor-contacto" name="contacto" maxLength={200} />
-            </div>
-            <div className="campo">
-              <label htmlFor="interlocutor-responsable">Responsable interno</label>
-              <select id="interlocutor-responsable" name="responsable" defaultValue="">
-                <option value="">Nadie</option>
-                {integrantes.map((i) => (
-                  <option key={i.userId} value={i.userId}>
-                    {i.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="campo" style={{ gridColumn: 'span 2' }}>
-              <label htmlFor="interlocutor-pendiente">Pendiente</label>
-              <input id="interlocutor-pendiente" name="pendiente" maxLength={300} />
-            </div>
-            <div className="acciones">
-              <BotonEnviar>Sumar interlocutor</BotonEnviar>
-            </div>
-          </form>
-        </>
-      )}
 
       {g.quote === null ? null : (
         <>

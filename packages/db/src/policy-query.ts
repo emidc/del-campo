@@ -911,7 +911,10 @@ export const getPartyOverview = async (
       coalesce(
         nullif(concat_ws(' ', pp.first_name, pp.last_name), ''),
         op.trade_name,
-        op.legal_name
+        op.legal_name,
+        -- Una aseguradora del catálogo puede no tener perfil: se la ve como proveedor (0054).
+        (select i.canonical_name from insurer i where i.organization_party_id = p.id order by i.canonical_name limit 1),
+        p.display_name_cache
       ) as display_name,
       pp.first_name,
       pp.last_name,
@@ -1072,8 +1075,8 @@ interface ClientRow {
 }
 
 /**
- * La lista de clientes de un tipo, por nombre. Deja afuera las partes fusionadas y las
- * organizaciones que son aseguradoras: están en `party`, pero no son clientes. El texto
+ * La lista de clientes de un tipo, por nombre. Deja afuera las partes fusionadas, las
+ * aseguradoras, los prospectos y los proveedores: están en `party`, pero no son clientes. El texto
  * filtra por nombre, CUIT o DNI; en los números ignora guiones y puntos.
  */
 export const listClients = async (
@@ -1110,9 +1113,9 @@ export const listClients = async (
         and p.status = 'ACTIVE'
         and p.merged_into_party_id is null
         and not exists (select 1 from insurer i where i.organization_party_id = p.id)
-        -- Un prospecto pendiente se lista en Prospectos, no acá (0025).
+        -- Un prospecto pendiente se lista en Prospectos (0025) y un proveedor, en Proveedores (0054).
         and not exists (
-          select 1 from party_role r where r.party_id = p.id and r.role = 'PROSPECT' and r.valid_to is null
+          select 1 from party_role r where r.party_id = p.id and r.role in ('PROSPECT', 'PROVEEDOR') and r.valid_to is null
         )
     ), matching as (
       select *

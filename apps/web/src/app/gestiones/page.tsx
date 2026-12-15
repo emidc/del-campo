@@ -1,5 +1,5 @@
 import type { ServiceCaseSummary } from '@del-campo/api'
-import { ESTADOS_DE_GESTION, ETAPAS_DE_SINIESTRO, TIPOS_DE_GESTION, gestiones, integrantesDelEquipo, latestBatch } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, TIPOS_DE_GESTION, gestiones, integrantesDelEquipo, latestBatch } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -30,6 +30,7 @@ export default async function GestionesPage({
     Promise.all([
       latestBatch(principal),
       gestiones(principal, {
+        excludeClaims: true,
         onlyMine: mias,
         includeClosed: cerradas || acotada,
         ...(parte === undefined ? {} : { partyId: parte }),
@@ -76,7 +77,8 @@ export default async function GestionesPage({
         </p>
       ) : null}
       <p className="meta">
-        Para crear una gestión, abrí la ficha del cliente o de la póliza y usá «Nueva gestión».
+        Para crear una gestión, abrí la ficha del cliente o de la póliza y usá «Nueva gestión». Los siniestros
+        están en <Link href={acotada ? `/siniestros?${parte === undefined ? `poliza=${poliza ?? ''}` : `cliente=${parte}`}` : '/siniestros'}>Siniestros</Link>.
       </p>
 
       {lista.length === 0 ? (
@@ -108,7 +110,6 @@ export default async function GestionesPage({
                   <td>{g.policyId === null ? '—' : <Link href={`/poliza/${g.policyId}`}>{g.policyNumber}</Link>}</td>
                   <td>
                     {ESTADOS_DE_GESTION[g.status]}
-                    {g.claimStage === null ? null : ` · ${ETAPAS_DE_SINIESTRO[g.claimStage]}`}
                     {g.quote === null
                       ? null
                       : g.quote.chosenInsurer === null

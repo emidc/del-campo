@@ -1,6 +1,6 @@
 import { SERVICE_CASE_KINDS, TIPOS_DE_GESTION, esTipoDeGestion, latestBatch, party, policy } from '@del-campo/api'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -26,6 +26,11 @@ export default async function NuevaGestionPage({
   const asOf = fechaDeHoy()
   const polizaId = uno(parametros.poliza)
   const tipoPedido = uno(parametros.tipo)
+  // Los siniestros se denuncian desde su propia sección.
+  if (tipoPedido === 'SINIESTRO') {
+    const desde = polizaId === undefined ? `parte=${uno(parametros.parte) ?? ''}` : `poliza=${polizaId}`
+    redirect(`/siniestros/nuevo?${desde}`)
+  }
   const tipoInicial = esTipoDeGestion(tipoPedido) ? tipoPedido : ''
   const tituloInicial = (uno(parametros.titulo) ?? '').slice(0, 200)
   const vencePedido = uno(parametros.vence)
@@ -67,7 +72,7 @@ export default async function NuevaGestionPage({
             <option value="" disabled>
               Elegir…
             </option>
-            {SERVICE_CASE_KINDS.map((tipo) => (
+            {SERVICE_CASE_KINDS.filter((tipo) => tipo !== 'SINIESTRO').map((tipo) => (
               <option key={tipo} value={tipo}>
                 {TIPOS_DE_GESTION[tipo]}
               </option>

@@ -4,29 +4,21 @@
 // por `conDatos`: lo que la persona puede escribir lo decide RLS, no el formulario.
 
 import {
-  agregarRequisito,
   anotarGestion,
   asignarGestion,
-  cambiarInterlocutor,
   cambiarEstadoGestion,
   crearGestion,
   deshacerEleccion,
   elegirPropuesta,
   esEstadoDeGestion,
   esMonedaDeCotizacion,
-  esRolDeInterlocutor,
-  esEtapaDeSiniestro,
   esTipoDeGestion,
   esUuid,
-  marcarRequisito,
   leerPrima,
-  moverEtapaSiniestro,
   noCotiza,
   pedirCotizacion,
-  registrarContacto,
   registrarCotizacion,
   renombrarGestion,
-  sumarInterlocutor,
   tomarGestion,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
@@ -104,41 +96,6 @@ export async function asignar(form: FormData): Promise<void> {
   revalidatePath('/gestiones')
 }
 
-// T-0050 — Siniestros por etapas. Un avance con requisitos pendientes lo rechaza la base;
-// el motivo vuelve a la página como aviso en vez de una pantalla de error.
-export async function moverEtapa(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const sentido = texto(form, 'sentido') === 'BACK' ? 'BACK' : 'NEXT'
-  let aviso: string | null = null
-  try {
-    await consultar(moverEtapaSiniestro(principal, id, sentido))
-  } catch (error) {
-    const mensaje = error instanceof Error ? error.message : ''
-    if (!/no se puede avanzar|de a una etapa|última etapa|primera etapa/.test(mensaje)) throw error
-    aviso = mensaje
-  }
-  revalidatePath(`/gestiones/${id}`)
-  redirect(aviso === null ? `/gestiones/${id}` : `/gestiones/${id}?aviso=${encodeURIComponent(aviso)}`)
-}
-
-export async function marcar(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  await consultar(marcarRequisito(principal, texto(form, 'requisito'), texto(form, 'cumplido') === '1'))
-  revalidatePath(`/gestiones/${id}`)
-}
-
-export async function agregarRequisitoAEtapa(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const etapa = texto(form, 'etapa')
-  const nombre = texto(form, 'nombre')
-  if (!esEtapaDeSiniestro(etapa)) throw new Error('Etapa de siniestro desconocida.')
-  if (nombre !== '') await consultar(agregarRequisito(principal, id, etapa, nombre.slice(0, 200)))
-  revalidatePath(`/gestiones/${id}`)
-}
-
 // T-0051 — Cotizaciones. Se pide a una compañía, se registra lo que cotizó o que no cotiza,
 // y el cliente elige a lo sumo una propuesta. Una prima mal escrita vuelve como aviso.
 const volverConAviso = (id: string, aviso: string): never =>
@@ -191,49 +148,6 @@ export async function elegir(form: FormData): Promise<void> {
   await consultar(texto(form, 'deshacer') === '1' ? deshacerEleccion(principal, propuesta) : elegirPropuesta(principal, propuesta))
   revalidatePath(`/gestiones/${id}`)
   revalidatePath('/gestiones')
-}
-
-// T-0053 — Interlocutores del siniestro. Un responsable que no ve al cliente lo rechaza RLS.
-const volverAInterlocutores = (id: string): never => redirect(`/gestiones/${id}#interlocutores`)
-
-export async function sumarAlSiniestro(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const rol = texto(form, 'rol')
-  const nombre = texto(form, 'nombre')
-  if (!esRolDeInterlocutor(rol) || nombre === '') throw new Error('Faltan el rol y el nombre del interlocutor.')
-  await consultar(
-    sumarInterlocutor(principal, id, {
-      role: rol,
-      name: nombre.slice(0, 200),
-      contact: opcional(form, 'contacto')?.slice(0, 200) ?? null,
-      assignedUserId: opcional(form, 'responsable'),
-      pending: opcional(form, 'pendiente')?.slice(0, 300) ?? null,
-    }),
-  )
-  revalidatePath(`/gestiones/${id}`)
-  volverAInterlocutores(id)
-}
-
-export async function contactoDeHoy(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  await consultar(registrarContacto(principal, texto(form, 'interlocutor'), opcional(form, 'comentario'), undefined))
-  revalidatePath(`/gestiones/${id}`)
-  volverAInterlocutores(id)
-}
-
-export async function cambiarDeInterlocutor(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  await consultar(
-    cambiarInterlocutor(principal, texto(form, 'interlocutor'), {
-      pending: opcional(form, 'pendiente')?.slice(0, 300) ?? null,
-      assignedUserId: opcional(form, 'responsable'),
-    }),
-  )
-  revalidatePath(`/gestiones/${id}`)
-  volverAInterlocutores(id)
 }
 
 /** El nombre de la gestión, editado desde el título de la ficha. */

@@ -114,10 +114,10 @@ describe('interlocutores del siniestro (0018)', () => {
         kind: 'SINIESTRO', title: 'Choque', partyId: m.cliente, policyId: null, dueDate: null, note: null,
       })
       const taller = await addClaimContact(tx, siniestro, {
-        role: 'TALLER', name: 'Taller Sintético', contact: '11 0000-0000', assignedUserId: m.op, pending: 'Recibir presupuesto',
+        role: 'TALLER', partyId: null, name: 'Taller Sintético', contact: '11 0000-0000', assignedUserId: m.op, pending: 'Recibir presupuesto',
       })
       await addClaimContact(tx, siniestro, {
-        role: 'CLIENTE', name: 'Ana Sintética', contact: null, assignedUserId: null, pending: '  ',
+        role: 'CLIENTE', partyId: null, name: 'Ana Sintética', contact: null, assignedUserId: null, pending: '  ',
       })
 
       await recordClaimContact(tx, taller, 'Prometió el presupuesto para el viernes', undefined)
@@ -159,7 +159,7 @@ describe('interlocutores del siniestro (0018)', () => {
       })
       await tx`savepoint s1`
       await assert.rejects(
-        addClaimContact(tx, otra, { role: 'PERITO', name: 'Perito', contact: null, assignedUserId: null, pending: null }),
+        addClaimContact(tx, otra, { role: 'PERITO', partyId: null, name: 'Perito', contact: null, assignedUserId: null, pending: null }),
         /sólo un siniestro/,
       )
       await tx`rollback to savepoint s1`
@@ -168,7 +168,7 @@ describe('interlocutores del siniestro (0018)', () => {
         kind: 'SINIESTRO', title: 'Choque', partyId: m.cliente, policyId: null, dueDate: null, note: null,
       })
       const perito = await addClaimContact(tx, siniestro, {
-        role: 'PERITO', name: 'Perito', contact: null, assignedUserId: m.op2, pending: null,
+        role: 'PERITO', partyId: null, name: 'Perito', contact: null, assignedUserId: m.op2, pending: null,
       })
 
       // Desde 0020 cualquier integrante del equipo lo ve y lo trabaja.

@@ -79,9 +79,9 @@ test('la carga del equipo va en orden alfabético, no por cantidad: sin ranking'
   const r = resumirInicio({
     hoy: '2026-11-11', abiertas: [], proximas: [], vencidas: [], tareas: [],
     carga: [
-      { userId: '1', email: 'zoe@x', open: 9, overdue: 3 },
-      { userId: null, email: null, open: 4, overdue: 0 },
-      { userId: '2', email: 'ana@x', open: 1, overdue: 0 },
+      { userId: '1', email: 'zoe@x', open: 9, overdue: 3, claims: 0 },
+      { userId: null, email: null, open: 4, overdue: 0, claims: 0 },
+      { userId: '2', email: 'ana@x', open: 1, overdue: 0, claims: 0 },
     ],
   })
   assert.deepEqual(r.equipo.map((c) => c.email), ['ana@x', 'zoe@x'])

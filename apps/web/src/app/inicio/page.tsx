@@ -118,7 +118,7 @@ export default async function InicioPage() {
                 const cuando = motivo(g.dueDate, hoy)
                 return (
                   <li key={g.id}>
-                    <Link href={`/gestiones/${g.id}`} className="nombre">
+                    <Link href={g.kind === 'SINIESTRO' ? `/siniestros/${g.id}` : `/gestiones/${g.id}`} className="nombre">
                       {g.title}
                     </Link>
                     <p className="meta">
@@ -133,7 +133,7 @@ export default async function InicioPage() {
             </ul>
           )}
           <p className="meta">
-            <Link href="/gestiones?mias=1">Ver todas mis gestiones</Link>
+            <Link href="/gestiones?mias=1">Ver todas mis gestiones</Link> · <Link href="/siniestros?mios=1">Mis siniestros</Link>
           </p>
         </section>
 

@@ -149,7 +149,7 @@ export const resumirInicio = (datos: DatosDeInicio): Inicio => {
 
   const equipo = datos.carga
     .filter((c): c is Workload & { email: string } => c.email !== null)
-    .map((c) => ({ email: c.email, abiertas: c.open, vencidas: c.overdue }))
+    .map((c) => ({ email: c.email, abiertas: c.open + c.claims, vencidas: c.overdue }))
     .sort((a, b) => a.email.localeCompare(b.email))
 
   const asignaciones = datos.tareas.filter((t) => t.myPendingActions !== null).sort(porVencimiento(hoy))
