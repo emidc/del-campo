@@ -408,6 +408,21 @@ describe('documentos en Drive y número de endoso', () => {
     })
   })
 
+  it('la ficha guarda la carpeta de Drive de la póliza y rechaza un archivo', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      assert.equal((await getPolicyDetail(tx, m.poliza, '2026-11-01'))?.driveFolderUrl, null)
+      assert.equal((await editarCampoDePolizaCon(tx, quien, m.poliza, 'carpeta', archivo)).kind, 'invalid', 'un archivo no es la carpeta')
+      assert.equal((await editarCampoDePolizaCon(tx, quien, m.poliza, 'carpeta', 'https://example.com/x')).kind, 'invalid')
+      assert.deepEqual(await editarCampoDePolizaCon(tx, quien, m.poliza, 'carpeta', carpeta), { kind: 'ok' })
+      const detalle = await getPolicyDetail(tx, m.poliza, '2026-11-01')
+      assert.equal(detalle?.driveFolderUrl, carpeta)
+      assert.equal(detalle.driveUrl, null, 'el documento no cambia')
+      assert.deepEqual(await editarCampoDePolizaCon(tx, quien, m.poliza, 'carpeta', ''), { kind: 'ok' })
+      assert.equal((await getPolicyDetail(tx, m.poliza, '2026-11-01'))?.driveFolderUrl, null)
+    })
+  })
+
   it('el número de endoso se elige, deja huecos y los próximos siguen desde el mayor', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)

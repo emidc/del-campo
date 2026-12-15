@@ -152,6 +152,15 @@ export default async function PolizaPage({
                 </a>
               )}
             </CampoEditable>
+            <CampoEditable etiqueta="Carpeta en Google Drive" tipo="url" valor={detail.driveFolderUrl ?? ''} accion={editarCampo} ocultos={ocultos('carpeta')}>
+              {detail.driveFolderUrl === null ? (
+                '—'
+              ) : (
+                <a href={detail.driveFolderUrl} target="_blank" rel="noreferrer">
+                  Abrir carpeta
+                </a>
+              )}
+            </CampoEditable>
             {actual === undefined ? null : editable ? (
               <>
                 <CampoEditable etiqueta="Inicio de vigencia" tipo="date" valor={actual.termStartDate} accion={editarCampo} ocultos={ocultos('inicio')}>
