@@ -241,6 +241,8 @@ export {
   updateOrganizationName,
   updatePartyDescription,
   updatePartyRating,
+  updatePersonBirthDate,
+  updatePersonCuil,
   updatePersonDni,
   updatePersonName,
 } from './party-edit.ts'
