@@ -13,7 +13,8 @@
 // la prueba pasa por los mismos controles de la base que la carga de verdad.
 //
 // Etapa: «Cierre» entra cerrado, en Cierre; «Apertura», en Denuncia; «Seguimiento», en la
-// etapa más avanzada que tenga un tilde de Zoho, como mínimo Documentación. Los tildes de
+// etapa más avanzada que tenga un tilde de Zoho, como mínimo Documentación; un estado con el
+// nombre de una etapa («Liquidacion»), en esa etapa. Los tildes de
 // Zoho marcan cumplidos los requisitos equivalentes, con la fecha de la última modificación
 // en Zoho.
 //
@@ -198,7 +199,17 @@ export interface PlanDeSiniestro {
   readonly ilegibles: readonly string[]
 }
 
-const ESTADOS_CONOCIDOS = new Set(['apertura', 'seguimiento', 'cierre'])
+/** Un «Estado» de Zoho con el nombre de una etapa («Liquidacion») entra en esa etapa. */
+const ETAPA_POR_ESTADO: ReadonlyMap<string, ClaimStage> = new Map([
+  ['denuncia', 'DENUNCIA'],
+  ['documentacion', 'DOCUMENTACION'],
+  ['inspeccion', 'INSPECCION'],
+  ['peritaje', 'INSPECCION'],
+  ['liquidacion', 'LIQUIDACION'],
+  ['pago', 'PAGO'],
+])
+
+const ESTADOS_CONOCIDOS = new Set(['apertura', 'seguimiento', 'cierre', ...ETAPA_POR_ESTADO.keys()])
 
 /** Un monto escrito como cero no se pierde: se descarta a propósito. */
 const esCero = (valor: string | undefined): boolean => /^0+(\.0+)?$/.test((valor ?? '').trim())
@@ -212,7 +223,11 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
   const posicion = (e: ClaimStage): number => CLAIM_STAGES.indexOf(e)
   const masAvanzada = Math.max(posicion('DOCUMENTACION'), ...cumplidos.map(([e]) => posicion(e)))
   const etapa: ClaimStage =
-    estado === 'cierre' ? 'CIERRE' : estado === 'seguimiento' ? (CLAIM_STAGES[masAvanzada] ?? 'DOCUMENTACION') : 'DENUNCIA'
+    estado === 'cierre'
+      ? 'CIERRE'
+      : estado === 'seguimiento'
+        ? (CLAIM_STAGES[masAvanzada] ?? 'DOCUMENTACION')
+        : (ETAPA_POR_ESTADO.get(estado) ?? 'DENUNCIA')
   const { fecha, hora } = fechaYHoraDeZoho(f[CAMPOS_SINIESTRO.fechaYHora])
   const estudio = corto(texto(f, CAMPOS_SINIESTRO.estudioLiquidador), 200)
   const contactoLiquidador = [texto(f, CAMPOS_SINIESTRO.emailLiquidador), texto(f, CAMPOS_SINIESTRO.telLiquidador)]

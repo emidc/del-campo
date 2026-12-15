@@ -215,7 +215,7 @@ describe('siniestros de Zoho', () => {
     })
   })
 
-  it('los proveedores de Zoho: las aseguradoras se reconocen, el resto entra como Otro, sin duplicar', async () => {
+  it('los proveedores de Zoho: las aseguradoras y los proveedores que ya están se completan; el resto no se crea', async () => {
     await descartable(async (tx) => {
       const party = async (): Promise<string> => uno(await tx<{ id: string }[]>`insert into party (kind) values ('ORGANIZATION') returning id`).id
       const porId = await party()
@@ -225,16 +225,20 @@ describe('siniestros de Zoho', () => {
       ).id
       await tx`insert into insurer_alias (insurer_id, alias, source_system) values (${insurer}, 'prov-1', 'Zoho:Proveedores.id')`
       await tx`insert into insurer (organization_party_id, canonical_name) values (${porNombre}, 'Otra Aseguradora')`
+      const taller = await party()
+      await tx`insert into organization_profile (party_id, legal_name) values (${taller}, 'TALLER SINTÉTICO SRL')`
+      await tx`insert into party_role (party_id, role, provider_category) values (${taller}, 'PROVEEDOR', 'TALLER')`
       const filas = [
         { 'ID de registro': 'prov-1', 'Nombre de Proveedor': 'COMPAÑIA SINTETICA SA', 'Correo electrónico': 'siniestros@sintetico.test' },
         { 'ID de registro': 'prov-2', 'Nombre de Proveedor': 'otra aseguradora', Teléfono: '261 555 0101' },
-        { 'ID de registro': 'prov-3', 'Nombre de Proveedor': 'Gestoría Sintética', 'Correo electrónico': 'no es un correo' },
+        { 'ID de registro': 'prov-3', 'Nombre de Proveedor': 'Gestoría Sintética', 'Correo electrónico': 'gestoria@sintetico.test' },
+        { 'ID de registro': 'prov-4', 'Nombre de Proveedor': 'Taller Sintético', 'Correo electrónico': 'no es un correo' },
       ]
       assert.deepEqual(await importarProveedores(tx, filas), {
-        leidos: 3, yaVinculados: 0, companias: 2, existentes: 0, nuevos: ['GESTORÍA SINTÉTICA'], telefonosYCorreos: 2,
+        leidos: 4, yaVinculados: 0, companias: 2, existentes: 1, sinCrear: ['Gestoría Sintética'], telefonosYCorreos: 2,
       })
       assert.deepEqual(await importarProveedores(tx, filas), {
-        leidos: 3, yaVinculados: 3, companias: 0, existentes: 0, nuevos: [], telefonosYCorreos: 0,
+        leidos: 4, yaVinculados: 3, companias: 0, existentes: 0, sinCrear: ['Gestoría Sintética'], telefonosYCorreos: 0,
       })
       const roles = await tx<{ nombre: string | null; categoria: string; contactos: string[] }[]>`
         select coalesce(op.legal_name, i.canonical_name) as nombre, r.provider_category as categoria,
@@ -246,8 +250,8 @@ describe('siniestros de Zoho', () => {
         order by 1`
       assert.deepEqual(roles.map((r) => [r.nombre, r.categoria, r.contactos]), [
         ['Compañía Sintética', 'COMPANIA', ['siniestros@sintetico.test']],
-        ['GESTORÍA SINTÉTICA', 'OTRO', []],
         ['Otra Aseguradora', 'COMPANIA', ['261 555 0101']],
+        ['TALLER SINTÉTICO SRL', 'TALLER', []],
       ])
     })
   })

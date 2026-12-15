@@ -118,7 +118,7 @@ try {
       `archivos leídos: ${String(archivos.length)}`,
       p === null
         ? null
-        : `proveedores: ${String(p.leidos)} (ya vinculados antes: ${String(p.yaVinculados)}): aseguradoras del catálogo ${String(p.companias)}, ya estaban por nombre ${String(p.existentes)}, nuevos como «Otro» ${String(p.nuevos.length)}${p.nuevos.length === 0 ? '' : ` (${p.nuevos.join(', ')})`}; teléfonos y correos sumados: ${String(p.telefonosYCorreos)}`,
+        : `proveedores: ${String(p.leidos)} (ya vinculados antes: ${String(p.yaVinculados)}): aseguradoras del catálogo ${String(p.companias)}, ya estaban por nombre ${String(p.existentes)}, no se crean ${String(p.sinCrear.length)}${p.sinCrear.length === 0 ? '' : ` (${p.sinCrear.join(', ')})`}; teléfonos y correos sumados: ${String(p.telefonosYCorreos)}`,
       `siniestros: ${String(r.leidos)} (ya importados antes: ${String(r.yaImportados)})`,
       `a importar: ${String(r.aImportar)}: ${String(r.cerrados)} cerrados y ${String(r.aImportar - r.cerrados)} abiertos${etapas === '' ? '' : ` (${etapas})`}`,
       `  cliente por vínculo con Zoho: ${String(r.clientePorVinculo)}, por tomador de la póliza: ${String(r.clientePorPoliza)}, sin cliente en la base (no se importan): ${String(r.sinCliente)}`,

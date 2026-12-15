@@ -37,6 +37,7 @@ describe('valores canónicos del importador', () => {
     assert.equal(riesgoCanonico('Automotor'), 'Automotor')
     assert.equal(companiaCanonica('GALICIA'), 'Galicia')
     assert.equal(companiaCanonica('La Segunda'), 'La Segunda')
+    assert.equal(companiaCanonica('LA MERCANTIL'), 'La Mercantil Andina')
     assert.equal(productorCanonico('Otra Persona'), 'Otra Persona')
     assert.equal(productorCanonico(null), null)
   })
