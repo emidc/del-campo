@@ -84,7 +84,7 @@ describe('proveedores (0054)', () => {
         lista.providers.map((p) => [p.name, p.category, p.phones, p.emails]),
         [
           ['Aseguradora Sintética', 'COMPANIA', [], []],
-          ['ESTUDIO SINTÉTICO', 'LIQUIDADOR', ['261 555 0101'], ['liq@sintetico.test']],
+          ['Estudio Sintético', 'LIQUIDADOR', ['261 555 0101'], ['liq@sintetico.test']],
         ],
       )
       assert.deepEqual((await listProviders(tx, 'estudio', 50)).providers.map((p) => p.partyId), [liquidador])
@@ -117,7 +117,7 @@ describe('proveedores (0054)', () => {
           ['EMPRESA SINTÉTICA SA', null],
           ['Lola Sintética', null],
           ['Aseguradora Sintética', 'COMPANIA'],
-          ['TALLER SINTÉTICO', 'TALLER'],
+          ['Taller Sintético', 'TALLER'],
         ],
       )
 
@@ -129,7 +129,7 @@ describe('proveedores (0054)', () => {
         [
           ['CLIENTE', 'Lola Sintética', m.empleada, [], 'lola@sintetico.test'],
           ['GESTOR', 'Gestor Sintético', null, [], null],
-          ['TALLER', 'TALLER SINTÉTICO', taller, ['taller@sintetico.test'], null],
+          ['TALLER', 'Taller Sintético', taller, ['taller@sintetico.test'], null],
         ],
       )
 

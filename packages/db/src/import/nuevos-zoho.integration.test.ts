@@ -91,7 +91,7 @@ describe('nuevos de Zoho', () => {
       const [nueva] = await tx<{ display_name_cache: string; cuit: string }[]>`
         select p.display_name_cache, op.cuit from party_source_link l join party p on p.id = l.party_id
         join organization_profile op on op.party_id = p.id where l.source_record_id = 'c-nueva'`
-      assert.deepEqual(nueva, { display_name_cache: 'NUEVA SA', cuit: '30-88888888-1' })
+      assert.deepEqual(nueva, { display_name_cache: 'Nueva SA', cuit: '30-88888888-1' })
       const [delEquipo] = await tx<{ n: number }[]>`select count(*)::int as n from endorsement where policy_id = ${cargada}`
       assert.equal(delEquipo?.n, 1, 'el endoso de Zoho se agrega a la póliza que el equipo ya tenía')
 

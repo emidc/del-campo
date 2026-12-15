@@ -24,7 +24,7 @@ const polizas = new Map<string, PolizaDestino>([
 describe('automotores de Zoho', () => {
   it('normaliza la patente y carga una vez el automotor que está en varias pólizas', () => {
     const plan = planificar([fila('1', 'ab 123-cd', 'z-p1'), fila('2', 'AB123CD', 'z-p3')], polizas, new Set())
-    assert.deepEqual(plan.altas, [{ plate: 'AB123CD', partyId: 'ana', brand: 'FORD', model: 'KA', year: 2015 }])
+    assert.deepEqual(plan.altas, [{ plate: 'AB123CD', partyId: 'ana', brand: 'Ford', model: 'Ka', year: 2015 }])
     assert.deepEqual(plan.vinculos, [
       { plate: 'AB123CD', policyId: 'p1' },
       { plate: 'AB123CD', policyId: 'p3' },
@@ -34,7 +34,7 @@ describe('automotores de Zoho', () => {
 
   it('si la patente está en pólizas de dos clientes, queda en el tomador de la más reciente', () => {
     const plan = planificar([fila('1', 'AB123CD', 'z-p2', 'FIAT', 'UNO', '2000'), fila('2', 'AB123CD', 'z-p1', 'FIAT', 'UNO WAY', '2001')], polizas, new Set())
-    assert.deepEqual(plan.altas, [{ plate: 'AB123CD', partyId: 'beto', brand: 'FIAT', model: 'UNO', year: 2000 }])
+    assert.deepEqual(plan.altas, [{ plate: 'AB123CD', partyId: 'beto', brand: 'Fiat', model: 'Uno', year: 2000 }])
     assert.equal(plan.vinculos.length, 2)
     assert.equal(plan.enVariosClientes, 1)
   })

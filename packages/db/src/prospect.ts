@@ -8,7 +8,7 @@ import type postgres from 'postgres'
 import { addContactPoint, cleanContact } from './contact-point.ts'
 import type { PartyEditResult } from './party-edit.ts'
 import { PERSON_NAME_MAX, updateDriveFolder, updateOrganizationCuit, updatePersonDni } from './party-edit.ts'
-import { formatCuit, formatDni, properName, upperName } from './text-format.ts'
+import { formatCuit, formatDni, properName } from './text-format.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -52,7 +52,7 @@ const comprobar = (resultado: PartyEditResult): void => {
  */
 export const createProspect = async (sql: QueryExecutor, datos: NewProspect): Promise<NewProspectResult> => {
   const persona = datos.kind === 'PERSON'
-  const nombre = persona ? properName(datos.name) : upperName(datos.name)
+  const nombre = properName(datos.name)
   const apellido = persona ? properName(datos.lastName) : ''
   if (persona && nombre === '' && apellido === '') return { kind: 'invalid', message: 'Cargá el nombre o el apellido.' }
   if (!persona && nombre === '') return { kind: 'invalid', message: 'Cargá la razón social.' }

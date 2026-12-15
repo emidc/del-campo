@@ -586,7 +586,7 @@ describe('ficha del contacto', () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       assert.deepEqual(await editarNombreCon(tx, quien, m.ana, 'ANA MARÍA', 'de la sintética'), { kind: 'ok' })
-      assert.equal((await getPartyOverview(tx, m.ana, '2026-11-21', '2026-11-21T12:00:00Z'))?.displayName, 'Ana María De La Sintética')
+      assert.equal((await getPartyOverview(tx, m.ana, '2026-11-21', '2026-11-21T12:00:00Z'))?.displayName, 'Ana María De la Sintética')
       assert.equal((await editarNombreCon(tx, quien, m.ana, 'a'.repeat(95), 'Sintética')).kind, 'invalid')
     })
   })
@@ -671,7 +671,7 @@ describe('ficha de la empresa', () => {
       assert.deepEqual(await editarCarpetaCon(tx, quien, org, carpeta), { kind: 'ok' })
 
       const vista = await getPartyOverview(tx, org, '2026-11-21', '2026-11-21T12:00:00Z')
-      assert.equal(vista?.displayName, '001 - BODEGA SINTÉTICA SA', 'la razón social va en mayúsculas')
+      assert.equal(vista?.displayName, '001 - Bodega Sintética SA', 'la razón social va como nombre propio, con las siglas en mayúsculas')
       assert.equal(vista.cuit, '30-71234567-9', 'se muestra con guiones')
       const guardado = await tx<{ cuit: string }[]>`select cuit from organization_profile where party_id = ${org}`
       assert.equal(uno(guardado).cuit, '30712345679', 'se guardan sólo los números')

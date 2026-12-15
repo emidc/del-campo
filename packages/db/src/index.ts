@@ -288,7 +288,7 @@ export {
   updatePersonName,
 } from './party-edit.ts'
 export type { OrganizationOption, PartyEditResult, PersonOption, Rating } from './party-edit.ts'
-export { formatCuit, formatDni, properName, sentenceCase, upperName } from './text-format.ts'
+export { formatCuit, formatDni, properName, sentenceCase, sentenceCaseByLine, vehicleModel } from './text-format.ts'
 
 // Prospectos (0025).
 export {

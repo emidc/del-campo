@@ -8,7 +8,7 @@ import type postgres from 'postgres'
 
 import { addContactPoint, cleanContact } from './contact-point.ts'
 import type { PartyEditResult } from './party-edit.ts'
-import { upperName } from './text-format.ts'
+import { properName } from './text-format.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -121,7 +121,7 @@ export type NewProviderResult = { readonly kind: 'ok'; readonly partyId: string 
 export const createProvider = async (sql: QueryExecutor, datos: NewProvider): Promise<NewProviderResult> => {
   if (!(MANUAL_PROVIDER_CATEGORIES as readonly string[]).includes(datos.category))
     return { kind: 'invalid', message: 'Elegí una categoría de la lista.' }
-  const nombre = upperName(datos.name)
+  const nombre = properName(datos.name)
   if (nombre === '') return { kind: 'invalid', message: 'Cargá el nombre del proveedor.' }
   if (nombre.length > 160) return { kind: 'invalid', message: 'El nombre es demasiado largo.' }
   const telefono = datos.phone.trim() === '' ? null : cleanContact('PHONE', datos.phone)
