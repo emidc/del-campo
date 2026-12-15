@@ -17,11 +17,13 @@ import {
   CLAIM_EVENT_TYPES,
   CLAIM_EVENT_TYPE_LABELS,
   claimTitle,
+  cleanClaimDriveFolder,
   closeClaim,
   createClaim,
   getClaim,
   getClaimRecord,
   isClaimEventType,
+  listClaimRisks,
   listClaims,
   setClaimRequirementNotApplicable,
   updateClaim,
@@ -45,6 +47,9 @@ export type {
 }
 export { CLAIM_EVENT_TYPES, claimTitle }
 
+/** La URL de una carpeta de Drive; `null` si está vacía, `undefined` si no es una carpeta. */
+export const carpetaDeSiniestro = cleanClaimDriveFolder
+
 export const TIPOS_DE_SINIESTRO = CLAIM_EVENT_TYPE_LABELS
 export const esTipoDeSiniestro = isClaimEventType
 
@@ -53,6 +58,9 @@ export const siniestros = async (principal: Principal, filtro: ClaimFilter = {})
 
 export const siniestro = async (principal: Principal, id: string): Promise<ClaimDetail | null> =>
   conDatos(sql(), principal, (ejecutor) => getClaim(ejecutor, id))
+
+export const riesgosDeSiniestro = async (principal: Principal): Promise<string[]> =>
+  conDatos(sql(), principal, (ejecutor) => listClaimRisks(ejecutor))
 
 export const denunciarSiniestro = async (principal: Principal, nuevo: NewClaim): Promise<string> =>
   conDatos(sql(), principal, (ejecutor) => createClaim(ejecutor, nuevo))

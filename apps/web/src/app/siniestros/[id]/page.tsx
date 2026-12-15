@@ -1,6 +1,7 @@
-import type { ClaimStage, ServiceCaseEvent, ServiceCaseRequirement } from '@del-campo/api'
+import type { ClaimContact, ClaimStage, ServiceCaseEvent, ServiceCaseRequirement } from '@del-campo/api'
 import {
   AVISOS_DE_AGENDA,
+  CATEGORIAS_DE_PROVEEDOR,
   CLAIM_CONTACT_ROLES,
   CLAIM_EVENT_TYPES,
   CLAIM_STAGES,
@@ -9,13 +10,16 @@ import {
   ETAPAS_DE_SINIESTRO,
   ETIQUETAS_DE_AVISO,
   ROLES_DE_INTERLOCUTOR,
+  PROVIDER_CATEGORIES,
   TIPOS_DE_SINIESTRO,
+  candidatosAInterlocutor,
   companiasActivas,
   correosDeGestion,
   integrantesAsignables,
   integrantesDelEquipo,
   interlocutores,
   latestBatch,
+  riesgosDeSiniestro,
   siniestro,
   tareas,
 } from '@del-campo/api'
@@ -82,6 +86,14 @@ const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'IN
 
 const cumplido = (r: ServiceCaseRequirement): boolean => r.doneAt !== null
 
+/** El teléfono o correo escrito en el interlocutor, si no es uno de los que ya tiene en la base. */
+const contactoSuelto = (k: ClaimContact): string | null => {
+  if (k.contact === null) return null
+  const conocidos = new Set([...k.emails.map((e) => e.toLowerCase()), ...k.phones.map((t) => t.replace(/\D/g, ''))])
+  const partes = k.contact.split(' · ').filter((p) => !conocidos.has(p.toLowerCase()) && !conocidos.has(p.replace(/\D/g, '')))
+  return partes.length === 0 ? null : partes.join(' · ')
+}
+
 export default async function SiniestroPage({
   params,
   searchParams,
@@ -94,7 +106,7 @@ export default async function SiniestroPage({
   const pedidos = await searchParams
   const aviso = typeof pedidos.aviso === 'string' ? pedidos.aviso.slice(0, 300) : null
   const etapaPedida = typeof pedidos.etapa === 'string' ? pedidos.etapa : undefined
-  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos] = await consultar(
+  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos, riesgos, candidatos] = await consultar(
     Promise.all([
       latestBatch(principal),
       siniestro(principal, id),
@@ -104,6 +116,8 @@ export default async function SiniestroPage({
       interlocutores(principal, id),
       tareas(principal, { serviceCaseId: id, includeDone: true }),
       correosDeGestion(principal, id),
+      riesgosDeSiniestro(principal),
+      candidatosAInterlocutor(principal, id),
     ]),
   )
   if (s === null) notFound()
@@ -121,7 +135,10 @@ export default async function SiniestroPage({
   const responsable = s.assignedEmail === null ? undefined : equipo.find((i) => i.email === s.assignedEmail)
   const evento = s.eventType === null ? 'Siniestro' : TIPOS_DE_SINIESTRO[s.eventType]
   // Un siniestro traído de Zoho que nadie tocó todavía: su etapa salió de los tildes de Zoho.
-  const sinRevisar = s.imported && abierto && s.case.events.every((e) => e.kind === 'ALTA')
+  // Las notas traídas de Zoho tienen su fecha de Zoho, anterior a la importación.
+  const sinRevisar =
+    s.imported && abierto && s.case.events.every((e) => e.kind === 'ALTA' || (s.importedAt !== null && e.createdAt < s.importedAt))
+  const delCliente = candidatos.filter((c) => c.category === null)
   const quien = (r: ServiceCaseRequirement): string | null => {
     if (r.doneAt === null) return cerrado ? 'Sin registrar' : null
     const deZoho = s.importedAt !== null && r.doneAt < s.importedAt
@@ -171,6 +188,14 @@ export default async function SiniestroPage({
             )}
             {s.occurredOn === null ? null : ` · ${fecha(s.occurredOn)}${s.occurredTime === null ? '' : ` ${s.occurredTime}`}`}
             {s.location === null ? null : ` · ${s.location}`}
+            {s.driveFolderUrl === null ? null : (
+              <>
+                {' · '}
+                <a href={s.driveFolderUrl} target="_blank" rel="noreferrer">
+                  Carpeta de Drive
+                </a>
+              </>
+            )}
           </p>
           <div className="chips">
             {cerrado ? <span className="chip">Cerrado</span> : <span className="chip chip--activo">{ETAPAS_DE_SINIESTRO[s.stage]}</span>}
@@ -436,7 +461,10 @@ export default async function SiniestroPage({
         <aside className="ficha-siniestro__lateral">
           <section className="tarjeta" id="datos" aria-labelledby="titulo-datos">
             <h2 id="titulo-datos">Datos del siniestro</h2>
-            {s.narrative === null ? <p className="meta">Sin relato.</p> : <p className="texto-largo">{s.narrative}</p>}
+            <h3 className="meta">Descripción del siniestro</h3>
+            {s.narrative === null ? <p className="meta">Sin descripción.</p> : <p className="texto-largo">{s.narrative}</p>}
+            <h3 className="meta">Relato del asegurado</h3>
+            {s.insuredStatement === null ? <p className="meta">Sin relato del asegurado.</p> : <p className="texto-largo">{s.insuredStatement}</p>}
             <dl className="kv">
               <dt>Compañía</dt>
               <dd>{s.insurerName ?? '—'}</dd>
@@ -444,6 +472,8 @@ export default async function SiniestroPage({
               <dd>{s.claimNumber ?? <span className="pendiente">Sin cargar</span>}</dd>
               <dt>Tipo</dt>
               <dd>{evento}</dd>
+              <dt>Riesgo</dt>
+              <dd>{s.risk ?? '—'}</dd>
               <dt>Fecha y hora</dt>
               <dd>
                 {fecha(s.occurredOn)}
@@ -461,6 +491,16 @@ export default async function SiniestroPage({
               <dd>{importe(s.estimatedAmount, s.estimatedAmount === null ? null : s.currency)}</dd>
               <dt>Liquidado</dt>
               <dd>{importe(s.settledAmount, s.settledAmount === null ? null : s.currency)}</dd>
+              <dt>Carpeta</dt>
+              <dd>
+                {s.driveFolderUrl === null ? (
+                  <span className="pendiente">Sin carpeta de Drive</span>
+                ) : (
+                  <a href={s.driveFolderUrl} target="_blank" rel="noreferrer">
+                    Abrir en Drive
+                  </a>
+                )}
+              </dd>
             </dl>
             <details>
               <summary>Editar datos</summary>
@@ -489,6 +529,15 @@ export default async function SiniestroPage({
                     </option>
                   ))}
                 </select>
+                <label htmlFor="d-riesgo">Riesgo</label>
+                <select id="d-riesgo" name="riesgo" defaultValue={s.risk ?? ''}>
+                  <option value="">Sin riesgo</option>
+                  {(s.risk === null || riesgos.includes(s.risk) ? riesgos : [s.risk, ...riesgos]).map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
                 <div className="formulario-lateral__par">
                   <span>
                     <label htmlFor="d-fecha">Fecha</label>
@@ -501,8 +550,10 @@ export default async function SiniestroPage({
                 </div>
                 <label htmlFor="d-lugar">Lugar</label>
                 <input id="d-lugar" name="lugar" maxLength={300} defaultValue={s.location ?? ''} />
-                <label htmlFor="d-relato">Relato</label>
+                <label htmlFor="d-relato">Descripción del siniestro</label>
                 <textarea id="d-relato" name="relato" rows={4} maxLength={5000} defaultValue={s.narrative ?? ''} />
+                <label htmlFor="d-relato-asegurado">Relato del asegurado</label>
+                <textarea id="d-relato-asegurado" name="relatoAsegurado" rows={4} maxLength={5000} defaultValue={s.insuredStatement ?? ''} />
                 <label htmlFor="d-causa">Causa</label>
                 <input id="d-causa" name="causa" maxLength={500} defaultValue={s.cause ?? ''} />
                 <div className="formulario-lateral__par">
@@ -520,6 +571,15 @@ export default async function SiniestroPage({
                   <option value="ARS">Pesos</option>
                   <option value="USD">Dólares</option>
                 </select>
+                <label htmlFor="d-carpeta">Carpeta de Google Drive</label>
+                <input
+                  id="d-carpeta"
+                  name="carpeta"
+                  type="url"
+                  maxLength={500}
+                  placeholder="https://drive.google.com/drive/folders/…"
+                  defaultValue={s.driveFolderUrl ?? ''}
+                />
                 <BotonEnviar>Guardar datos</BotonEnviar>
               </form>
             </details>
@@ -532,11 +592,32 @@ export default async function SiniestroPage({
               {contactos.map((k) => (
                 <li key={k.id} className="interlocutor">
                   <p className="interlocutor__quien">
-                    <span className="meta">{ROLES_DE_INTERLOCUTOR[k.role]}</span> {k.name}
+                    <span className="meta">{ROLES_DE_INTERLOCUTOR[k.role]}</span>{' '}
+                    {k.partyId === null ? k.name : <Link href={`/parte/${k.partyId}`}>{k.name}</Link>}
                   </p>
-                  {k.contact === null ? null : (
+                  {k.phones.length + k.emails.length === 0 ? null : (
                     <p className="meta">
-                      {/^[+\d][\d\s()-]{5,}$/.test(k.contact) ? <a href={`tel:${k.contact.replace(/[^\d+]/g, '')}`}>{k.contact}</a> : k.contact}
+                      {[
+                        ...k.phones.map((t) => (
+                          <a key={t} href={`tel:${t.replace(/[^\d+]/g, '')}`}>
+                            {t}
+                          </a>
+                        )),
+                        ...k.emails.map((e) => (
+                          <a key={e} href={`mailto:${e}`}>
+                            {e}
+                          </a>
+                        )),
+                      ].flatMap((enlace, i) => (i === 0 ? [enlace] : [' · ', enlace]))}
+                    </p>
+                  )}
+                  {contactoSuelto(k) === null ? null : (
+                    <p className="meta">
+                      {/^[+\d][\d\s()-]{5,}$/.test(contactoSuelto(k) ?? '') ? (
+                        <a href={`tel:${(contactoSuelto(k) ?? '').replace(/[^\d+]/g, '')}`}>{contactoSuelto(k)}</a>
+                      ) : (
+                        contactoSuelto(k)
+                      )}
                     </p>
                   )}
                   <p className={k.pending === null ? 'meta' : 'pendiente'}>{k.pending ?? 'Sin intervención'}</p>
@@ -585,17 +666,45 @@ export default async function SiniestroPage({
                 <form action={sumarAlSiniestro} className="formulario-lateral">
                   <input type="hidden" name="id" value={s.id} />
                   <label htmlFor="i-rol">Rol</label>
-                  <select id="i-rol" name="rol" defaultValue="TALLER">
+                  <select id="i-rol" name="rol" defaultValue="LIQUIDADOR">
                     {CLAIM_CONTACT_ROLES.map((r) => (
                       <option key={r} value={r}>
                         {ROLES_DE_INTERLOCUTOR[r]}
                       </option>
                     ))}
                   </select>
-                  <label htmlFor="i-nombre">Nombre</label>
-                  <input id="i-nombre" name="nombre" required maxLength={200} />
-                  <label htmlFor="i-contacto">Teléfono o correo</label>
+                  <label htmlFor="i-parte">De la base</label>
+                  <select id="i-parte" name="parte" defaultValue="">
+                    <option value="">Nadie de la base: escribo el nombre</option>
+                    {delCliente.length === 0 ? null : (
+                      <optgroup label="Del cliente">
+                        {delCliente.map((c) => (
+                          <option key={c.partyId} value={c.partyId}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {PROVIDER_CATEGORIES.map((categoria) => {
+                      const deEsta = candidatos.filter((c) => c.category === categoria)
+                      return deEsta.length === 0 ? null : (
+                        <optgroup key={categoria} label={CATEGORIAS_DE_PROVEEDOR[categoria]}>
+                          {deEsta.map((c) => (
+                            <option key={c.partyId} value={c.partyId}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )
+                    })}
+                  </select>
+                  <label htmlFor="i-nombre">Nombre (si no está en la base, o para nombrar a la persona)</label>
+                  <input id="i-nombre" name="nombre" maxLength={200} />
+                  <label htmlFor="i-contacto">Otro teléfono o correo</label>
                   <input id="i-contacto" name="contacto" maxLength={200} />
+                  <p className="meta">
+                    ¿Un estudio o taller que no está? <Link href="/clientes/proveedores/nuevo">Cargalo como proveedor</Link>.
+                  </p>
                   <label htmlFor="i-pendiente">Pendiente</label>
                   <input id="i-pendiente" name="pendiente" maxLength={300} />
                   <label htmlFor="i-responsable">Lo atiende</label>

@@ -3,13 +3,17 @@
 -- Un siniestro sigue siendo una gestión de tipo SINIESTRO con etapa (0015) e interlocutores
 -- (0018). Esta migración le suma lo que el equipo cargaba en el módulo Siniestros de Zoho:
 --
---   * `claim`, uno por siniestro: compañía y su número de siniestro, tipo, fecha, hora y
---     lugar del evento, relato, causa, montos y, si vino de Zoho, su «ID de registro». La
---     crea un trigger junto con el siniestro, así que todo siniestro tiene la suya.
+--   * `claim`, uno por siniestro: compañía y su número de siniestro, tipo y riesgo, fecha,
+--     hora y lugar del evento, descripción, relato del asegurado, causa, montos, carpeta de
+--     Drive y, si vino de Zoho, su «ID de registro». La crea un trigger junto con el
+--     siniestro, así que todo siniestro tiene la suya.
 --   * Los requisitos de fábrica pasan a ser los tildes que el equipo usaba en Zoho, ordenados
 --     en las seis etapas de Broker OS. Los siniestros que ya existían conservan los suyos.
 --   * «No aplica» en un requisito: cuenta como cumplido para avanzar (un siniestro de
 --     cristales no tiene inspección), y queda quién lo marcó y cuándo.
+--   * Las notas de Zoho entran como notas del siniestro con el «ID de registro» de la nota
+--     (`service_case_event.source_record_id`): reimportarlas no las duplica. La app no lo
+--     escribe.
 --
 -- Acceso, igual que los requisitos: se ve y se escribe si se ve la gestión.
 
@@ -24,13 +28,19 @@ create table claim (
   occurred_on date,
   occurred_time time,
   location text check (btrim(location) <> '' and length(location) <= 300),
+  -- El «Riesgo» de la póliza (`policy_version.product_reference`), como en Zoho.
+  risk text check (btrim(risk) <> '' and length(risk) <= 100),
+  -- Descripción del siniestro, de quien lo carga.
   narrative text check (btrim(narrative) <> '' and length(narrative) <= 5000),
+  -- El relato con las palabras del asegurado.
+  insured_statement text check (btrim(insured_statement) <> '' and length(insured_statement) <= 5000),
   cause text check (btrim(cause) <> '' and length(cause) <= 500),
   -- El número de póliza tal como vino de Zoho, cuando la póliza no está en Broker OS.
   policy_reference text check (btrim(policy_reference) <> '' and length(policy_reference) <= 60),
   estimated_amount numeric(16, 2) check (estimated_amount >= 0),
   settled_amount numeric(16, 2) check (settled_amount >= 0),
   currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
+  drive_folder_url text check (btrim(drive_folder_url) <> '' and length(drive_folder_url) <= 500),
   source_system text,
   source_record_id text,
   created_at timestamptz not null default now(),
@@ -60,16 +70,21 @@ create trigger siniestro_claim_de_siniestro
   before insert on claim
   for each row execute function siniestro_claim_de_siniestro();
 
--- La compañía arranca siendo la de la póliza, si la hay. Corre con los permisos de quien
--- crea el siniestro: RLS aplica.
+-- La compañía y el riesgo arrancan siendo los de la póliza, si la hay. Corre con los permisos
+-- de quien crea el siniestro: RLS aplica.
 create function siniestro_claim_inicial() returns trigger
 language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
   if new.kind = 'SINIESTRO' then
-    insert into claim (service_case_id, insurer_id)
-    values (new.id, (select p.insurer_id from policy p where p.id = new.policy_id));
+    insert into claim (service_case_id, insurer_id, risk)
+    values (
+      new.id,
+      (select p.insurer_id from policy p where p.id = new.policy_id),
+      (select left(nullif(btrim(pv.product_reference), ''), 100) from policy_version pv
+        where pv.policy_id = new.policy_id order by pv.effective_to is null desc, pv.version_number desc limit 1)
+    );
   end if;
   return null;
 end;
@@ -79,8 +94,10 @@ create trigger siniestro_claim_inicial
   after insert on service_case
   for each row execute function siniestro_claim_inicial();
 
-insert into claim (service_case_id, insurer_id)
-select c.id, p.insurer_id
+insert into claim (service_case_id, insurer_id, risk)
+select c.id, p.insurer_id,
+  (select left(nullif(btrim(pv.product_reference), ''), 100) from policy_version pv
+    where pv.policy_id = c.policy_id order by pv.effective_to is null desc, pv.version_number desc limit 1)
 from service_case c
 left join policy p on p.id = c.policy_id
 where c.kind = 'SINIESTRO';
@@ -116,11 +133,21 @@ alter table service_case_requirement
   add column not_applicable boolean not null default false,
   add constraint service_case_requirement_no_aplica_cumplido check (not not_applicable or done_at is not null);
 
+alter table service_case_event add column source_record_id text;
+create unique index service_case_event_origen_unico on service_case_event (source_record_id) where source_record_id is not null;
+drop policy service_case_event_crear on service_case_event;
+create policy service_case_event_crear on service_case_event for insert to broker_app
+  with check (
+    source_record_id is null
+    and author_user_id = (select authz.usuario())
+    and exists (select 1 from service_case c where c.id = service_case_id)
+  );
+
 alter table claim enable row level security;
 grant select, insert on claim to broker_app;
 grant update (
-  insurer_id, insurer_claim_number, event_type, occurred_on, occurred_time, location, narrative, cause,
-  estimated_amount, settled_amount, currency, updated_at
+  insurer_id, insurer_claim_number, event_type, risk, occurred_on, occurred_time, location, narrative,
+  insured_statement, cause, estimated_amount, settled_amount, currency, drive_folder_url, updated_at
 ) on claim to broker_app;
 grant update (not_applicable) on service_case_requirement to broker_app;
 

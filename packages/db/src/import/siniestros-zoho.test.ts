@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { fechaYHoraDeZoho, montoDeZoho, planDeSiniestro, tipoDeZoho } from './siniestros-zoho.ts'
+import { claveDeProveedor, fechaYHoraDeZoho, montoDeZoho, planDeSiniestro, tipoDeZoho } from './siniestros-zoho.ts'
 
 const fila = (extra: Record<string, string>): Record<string, string> => ({
   'ID de registro': 'zcrm_1',
@@ -90,4 +90,14 @@ test('Apertura entra en Denuncia; Seguimiento, en la etapa más avanzada con un 
 
 test('una fila sin «ID de registro» no se importa', () => {
   assert.equal(planDeSiniestro(fila({ 'ID de registro': ' ' })), null)
+})
+
+test('un proveedor escrito de varias formas da la misma clave', () => {
+  assert.equal(claveDeProveedor('Estudio RVL S.R.L.'), 'rvl')
+  assert.equal(claveDeProveedor('rvl'), 'rvl')
+  assert.equal(claveDeProveedor('Scan Loss S.R.L'), claveDeProveedor('SCAN LOSS'))
+  assert.equal(claveDeProveedor('Estudio Santa Marina'), claveDeProveedor('estudio santamarina'))
+  assert.equal(claveDeProveedor('Lican SA (Mendoza)'), 'lican')
+  assert.equal(claveDeProveedor('La Mercantil Andina'), claveDeProveedor('MERCANTIL ANDINA'))
+  assert.equal(claveDeProveedor('-'), '')
 })

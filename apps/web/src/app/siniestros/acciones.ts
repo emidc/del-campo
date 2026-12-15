@@ -9,6 +9,7 @@ import type { ClaimCurrency } from '@del-campo/api'
 import {
   agregarRequisito,
   anotarGestion,
+  carpetaDeSiniestro,
   asignarGestion,
   cambiarEstadoGestion,
   cambiarInterlocutor,
@@ -86,10 +87,12 @@ export async function denunciar(form: FormData): Promise<void> {
       policyId: poliza,
       insurerId: compania !== null && esUuid(compania) ? compania : null,
       eventType: tipo,
+      risk: opcional(form, 'riesgo')?.slice(0, 100) ?? null,
       occurredOn: fecha,
       occurredTime: hora,
       location: opcional(form, 'lugar'),
       narrative: opcional(form, 'relato'),
+      insuredStatement: opcional(form, 'relatoAsegurado'),
       claimNumber: opcional(form, 'numero'),
     }),
   )
@@ -230,6 +233,8 @@ export async function guardarDatos(form: FormData): Promise<void> {
   if (estimado === undefined || liquidado === undefined) {
     conAviso(id, 'los montos tienen que ser números positivos, por ejemplo 850.000,50', '#datos')
   }
+  const carpeta = carpetaDeSiniestro(opcional(form, 'carpeta'))
+  if (carpeta === undefined) conAviso(id, 'pegá la URL de una carpeta de Drive, como https://drive.google.com/drive/folders/…', '#datos')
   if ((tipo !== null && !esTipoDeSiniestro(tipo)) || (fecha !== null && !FECHA.test(fecha)) || (hora !== null && !HORA.test(hora))) {
     throw new Error('Tipo, fecha u hora inválidos.')
   }
@@ -238,30 +243,38 @@ export async function guardarDatos(form: FormData): Promise<void> {
       insurerId: compania !== null && esUuid(compania) ? compania : null,
       claimNumber: opcional(form, 'numero'),
       eventType: tipo !== null && esTipoDeSiniestro(tipo) ? tipo : null,
+      risk: opcional(form, 'riesgo')?.slice(0, 100) ?? null,
       occurredOn: fecha,
       occurredTime: hora,
       location: opcional(form, 'lugar'),
       narrative: opcional(form, 'relato'),
+      insuredStatement: opcional(form, 'relatoAsegurado'),
       cause: opcional(form, 'causa'),
       estimatedAmount: estimado ?? null,
       settledAmount: liquidado ?? null,
       currency: moneda,
+      driveFolderUrl: carpeta ?? null,
     }),
   )
   refrescar(id)
   redirect(ficha(id))
 }
 
-// Interlocutores: los mismos datos que en la gestión (T-0053), de vuelta a la ficha del siniestro.
+// Interlocutores: alguien de la base (el cliente, sus contactos o un proveedor) o un nombre
+// escrito a mano, de vuelta a la ficha del siniestro.
 export async function sumarAlSiniestro(form: FormData): Promise<void> {
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
   const rol = texto(form, 'rol')
   const nombre = texto(form, 'nombre')
-  if (!esRolDeInterlocutor(rol) || nombre === '') throw new Error('Faltan el rol y el nombre del interlocutor.')
+  const parte = texto(form, 'parte')
+  const partyId = esUuid(parte) ? parte : null
+  if (!esRolDeInterlocutor(rol)) throw new Error('Falta el rol del interlocutor.')
+  if (nombre === '' && partyId === null) conAviso(id, 'elegí al interlocutor de la base o escribí su nombre', '#interlocutores')
   await consultar(
     sumarInterlocutor(principal, id, {
       role: rol,
+      partyId,
       name: nombre.slice(0, 200),
       contact: opcional(form, 'contacto')?.slice(0, 200) ?? null,
       assignedUserId: opcional(form, 'responsable'),

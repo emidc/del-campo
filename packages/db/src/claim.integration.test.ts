@@ -100,10 +100,10 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   const poliza = uno(await tx<Id[]>`insert into policy (insurer_id, policy_number) values (${insurer}, 'SIN-77') returning id`).id
   await tx`
     insert into policy_version (
-      policy_id, version_number, effective_from, holder_party_id,
+      policy_id, version_number, effective_from, holder_party_id, product_reference,
       term_start_date, term_end_date, renewal_mode, status, source_event_type
     )
-    values (${poliza}, 1, current_date - 30, ${cliente}, current_date - 30, current_date + 335, 'MANUAL', 'ACTIVE', 'ISSUANCE')
+    values (${poliza}, 1, current_date - 30, ${cliente}, 'Automotor', current_date - 30, current_date + 335, 'MANUAL', 'ACTIVE', 'ISSUANCE')
   `
   const usuario = async (email: string, role: string): Promise<string> =>
     uno(await tx<Id[]>`insert into app_user (email, status, auth_provider, role) values (${email}, 'ACTIVE', 'google', ${role}) returning id`).id
@@ -143,10 +143,12 @@ const nuevo = (m: Mundo) => ({
   policyId: m.poliza,
   insurerId: null,
   eventType: 'CHOQUE' as const,
+  risk: null,
   occurredOn: '2026-12-03',
   occurredTime: '18:30',
   location: ' Av. San Martín 100 ',
   narrative: 'Lo chocaron de atrás en un semáforo.',
+  insuredStatement: 'Estaba frenada en el semáforo y me chocó una camioneta.',
   claimNumber: null,
 })
 
@@ -165,6 +167,10 @@ describe('siniestros (0053)', () => {
       assert.equal(s.partyName, 'Carla Sintética')
       assert.equal(s.occurredTime, '18:30')
       assert.equal(s.location, 'Av. San Martín 100')
+      // Sin riesgo elegido queda el de la póliza.
+      assert.equal(s.risk, 'Automotor')
+      assert.equal(s.insuredStatement, 'Estaba frenada en el semáforo y me chocó una camioneta.')
+      assert.equal(s.driveFolderUrl, null)
       assert.equal(s.assignedToMe, true)
       assert.equal(s.imported, false)
       assert.deepEqual([s.stageDone, s.stageTotal, s.firstPending], [0, 3, 'Contacto del asegurado verificado'])
@@ -256,14 +262,17 @@ describe('siniestros (0053)', () => {
         insurerId: m.otraCompania,
         claimNumber: ' 4567890 ',
         eventType: 'ROBO',
+        risk: ' Flota automotor ',
         occurredOn: '2026-12-02',
         occurredTime: null,
         location: 'Av. San Martín 100',
         narrative: 'Le robaron el auto.',
+        insuredStatement: null,
         cause: null,
         estimatedAmount: '1500000',
         settledAmount: null,
         currency: 'ARS',
+        driveFolderUrl: 'https://drive.google.com/drive/folders/carpeta-sintetica',
       })
       const s = await leer(tx, id)
       assert.equal(s.title, 'Robo · 02/12/2026')
@@ -271,28 +280,39 @@ describe('siniestros (0053)', () => {
       assert.equal(s.insurerName, 'Otra Sintética')
       assert.equal(s.estimatedAmount, '1500000.00')
       assert.equal(s.occurredTime, null)
+      assert.deepEqual([s.risk, s.insuredStatement, s.driveFolderUrl], [
+        'Flota automotor',
+        null,
+        'https://drive.google.com/drive/folders/carpeta-sintetica',
+      ])
       const nota = s.case.events.at(-1)
       assert.ok(nota)
       assert.equal(nota.kind, 'NOTA')
       assert.equal(
         nota.body,
-        'Cambió datos del siniestro: Compañía: Aseguradora Sintética → Otra Sintética · N.º de siniestro: — → 4567890 · Tipo: Choque → Robo · Fecha del evento: 03/12/2026 → 02/12/2026 · Hora: 18:30 → — · Relato · Monto estimado: — → 1500000.00',
+        'Cambió datos del siniestro: Compañía: Aseguradora Sintética → Otra Sintética · N.º de siniestro: — → 4567890 · Tipo: Choque → Robo · Riesgo: Automotor → Flota automotor · Fecha del evento: 03/12/2026 → 02/12/2026 · Hora: 18:30 → — · Descripción · Relato del asegurado · Monto estimado: — → 1500000.00 · Carpeta de Drive',
       )
 
       // Guardar lo mismo no deja otra nota.
       const eventos = s.case.events.length
-      await updateClaim(tx, id, {
-        insurerId: m.otraCompania, claimNumber: '4567890', eventType: 'ROBO', occurredOn: '2026-12-02', occurredTime: null,
-        location: 'Av. San Martín 100', narrative: 'Le robaron el auto.', cause: null, estimatedAmount: '1500000.00',
-        settledAmount: null, currency: 'ARS',
-      })
+      const mismo = {
+        insurerId: m.otraCompania, claimNumber: '4567890', eventType: 'ROBO' as const, risk: 'Flota automotor', occurredOn: '2026-12-02',
+        occurredTime: null, location: 'Av. San Martín 100', narrative: 'Le robaron el auto.', insuredStatement: null, cause: null,
+        estimatedAmount: '1500000.00', settledAmount: null, currency: 'ARS' as const,
+        driveFolderUrl: 'https://drive.google.com/drive/folders/carpeta-sintetica',
+      }
+      await updateClaim(tx, id, mismo)
       assert.equal((await leer(tx, id)).case.events.length, eventos)
+
+      // La carpeta tiene que ser una carpeta de Drive.
+      await tx`savepoint s1`
+      await assert.rejects(updateClaim(tx, id, { ...mismo, driveFolderUrl: 'https://example.com/carpeta' }), /carpeta de Drive/)
+      await tx`rollback to savepoint s1`
 
       // Un nombre puesto a mano no se pisa.
       await tx`update service_case set title = 'Robo del Gol' where id = ${id}`
       await updateClaim(tx, id, {
-        insurerId: m.otraCompania, claimNumber: '4567890', eventType: 'ROBO', occurredOn: '2026-12-01', occurredTime: null,
-        location: null, narrative: null, cause: null, estimatedAmount: null, settledAmount: null, currency: 'ARS',
+        ...mismo, occurredOn: '2026-12-01', location: null, narrative: null, estimatedAmount: null, driveFolderUrl: null,
       })
       assert.equal((await leer(tx, id)).title, 'Robo del Gol')
     })
@@ -372,7 +392,7 @@ describe('siniestros (0053)', () => {
     })
   })
 
-  it('sólo un siniestro tiene datos de siniestro, y la app no puede inventar un origen de Zoho', async () => {
+  it('sólo un siniestro tiene datos de siniestro, y la app no puede inventar un origen de Zoho ni una nota de Zoho', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       await como(tx, m.op)
@@ -384,6 +404,13 @@ describe('siniestros (0053)', () => {
       await assert.rejects(tx`insert into claim (service_case_id) values (${endoso})`, /sólo un siniestro/)
       await tx`rollback to savepoint s1`
       const id = await createClaim(tx, nuevo(m))
+      await tx`savepoint s2`
+      await assert.rejects(
+        tx`insert into service_case_event (service_case_id, kind, body, author_user_id, source_record_id)
+          values (${id}, 'NOTA', 'Nota de Zoho', ${m.op}, 'nota-1')`,
+        /row-level security/,
+      )
+      await tx`rollback to savepoint s2`
       await assert.rejects(
         tx`update claim set source_system = 'Zoho', source_record_id = 'z1' where service_case_id = ${id}`,
         /permission denied/,

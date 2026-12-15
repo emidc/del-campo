@@ -6,6 +6,7 @@
 
 import type postgres from 'postgres'
 
+import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 import type { ClaimStage, ServiceCaseDetail, ServiceCaseStatus } from './service-case.ts'
 import { changeServiceCaseStatus, createServiceCase, getServiceCase, moveClaimStage } from './service-case.ts'
 
@@ -101,9 +102,15 @@ export interface ClaimDetail extends ClaimSummary {
   readonly partyFirstName: string | null
   readonly occurredTime: string | null
   readonly location: string | null
+  /** El «Riesgo» de la póliza, como en Zoho. */
+  readonly risk: string | null
+  /** Descripción del siniestro. */
   readonly narrative: string | null
+  /** El relato con las palabras del asegurado. */
+  readonly insuredStatement: string | null
   readonly cause: string | null
   readonly estimatedAmount: string | null
+  readonly driveFolderUrl: string | null
   /** Cuándo se importó de Zoho; `null` si nació en Broker OS. */
   readonly importedAt: string | null
   readonly case: ServiceCaseDetail
@@ -150,7 +157,10 @@ interface SummaryRow {
   readonly claim_date: string
   readonly occurred_time: string | null
   readonly location: string | null
+  readonly risk: string | null
   readonly narrative: string | null
+  readonly insured_statement: string | null
+  readonly drive_folder_url: string | null
   readonly cause: string | null
   readonly estimated_amount: string | null
   readonly settled_amount: string | null
@@ -220,7 +230,7 @@ const seleccion = (sql: QueryExecutor) => sql`
     to_char(cl.occurred_on, 'YYYY-MM-DD') as occurred_on,
     to_char(coalesce(cl.occurred_on, (c.created_at at time zone 'America/Argentina/Buenos_Aires')::date), 'YYYY-MM-DD') as claim_date,
     to_char(cl.occurred_time, 'HH24:MI') as occurred_time,
-    cl.location, cl.narrative, cl.cause,
+    cl.location, cl.risk, cl.narrative, cl.insured_statement, cl.drive_folder_url, cl.cause,
     cl.estimated_amount::text as estimated_amount, cl.settled_amount::text as settled_amount,
     coalesce(cl.currency, 'ARS') as currency,
     c.assigned_user_id,
@@ -313,9 +323,12 @@ export const getClaim = async (sql: QueryExecutor, id: string): Promise<ClaimDet
     partyFirstName: row.party_first_name,
     occurredTime: row.occurred_time,
     location: row.location,
+    risk: row.risk,
     narrative: row.narrative,
+    insuredStatement: row.insured_statement,
     cause: row.cause,
     estimatedAmount: row.estimated_amount,
+    driveFolderUrl: row.drive_folder_url,
     importedAt: row.imported_at,
     case: caso,
   }
@@ -337,14 +350,17 @@ export interface ClaimData {
   readonly insurerId: string | null
   readonly claimNumber: string | null
   readonly eventType: ClaimEventType | null
+  readonly risk: string | null
   readonly occurredOn: string | null
   readonly occurredTime: string | null
   readonly location: string | null
   readonly narrative: string | null
+  readonly insuredStatement: string | null
   readonly cause: string | null
   readonly estimatedAmount: string | null
   readonly settledAmount: string | null
   readonly currency: ClaimCurrency
+  readonly driveFolderUrl: string | null
 }
 
 export interface NewClaim {
@@ -353,10 +369,13 @@ export interface NewClaim {
   /** Sin compañía, queda la de la póliza. */
   readonly insurerId: string | null
   readonly eventType: ClaimEventType
+  /** Sin riesgo, queda el de la póliza. */
+  readonly risk: string | null
   readonly occurredOn: string | null
   readonly occurredTime: string | null
   readonly location: string | null
   readonly narrative: string | null
+  readonly insuredStatement: string | null
   readonly claimNumber: string | null
 }
 
@@ -380,10 +399,12 @@ export const createClaim = async (sql: QueryExecutor, input: NewClaim): Promise<
       insurer_id = coalesce(${input.insurerId}::uuid, insurer_id),
       insurer_claim_number = ${limpio(input.claimNumber, 60)},
       event_type = ${input.eventType},
+      risk = coalesce(${limpio(input.risk, 100)}, risk),
       occurred_on = ${input.occurredOn}::date,
       occurred_time = ${input.occurredTime}::time,
       location = ${limpio(input.location, 300)},
-      narrative = ${limpio(input.narrative, 5000)}
+      narrative = ${limpio(input.narrative, 5000)},
+      insured_statement = ${limpio(input.insuredStatement, 5000)}
     where service_case_id = ${id}
   `
   return id
@@ -393,14 +414,25 @@ const ETIQUETAS: Readonly<Record<keyof ClaimData, string>> = {
   insurerId: 'Compañía',
   claimNumber: 'N.º de siniestro',
   eventType: 'Tipo',
+  risk: 'Riesgo',
   occurredOn: 'Fecha del evento',
   occurredTime: 'Hora',
   location: 'Lugar',
-  narrative: 'Relato',
+  narrative: 'Descripción',
+  insuredStatement: 'Relato del asegurado',
   cause: 'Causa',
   estimatedAmount: 'Monto estimado',
   settledAmount: 'Monto liquidado',
   currency: 'Moneda',
+  driveFolderUrl: 'Carpeta de Drive',
+}
+
+/** La URL de una carpeta de Drive; `null` si está vacía, `undefined` si no es una carpeta. */
+export const cleanClaimDriveFolder = (raw: string | null): string | null | undefined => {
+  const limpia = (raw ?? '').trim()
+  if (limpia === '') return null
+  const carpeta = classifyDriveUrl(limpia)
+  return carpeta.ok && carpeta.target === 'FOLDER' && limpia.length <= 500 ? limpia : undefined
 }
 
 /**
@@ -410,31 +442,39 @@ const ETIQUETAS: Readonly<Record<keyof ClaimData, string>> = {
 export const updateClaim = async (sql: QueryExecutor, id: string, data: ClaimData): Promise<void> => {
   const actual = await getClaim(sql, id)
   if (actual === null) throw new Error('siniestro inexistente o fuera de alcance')
+  const carpeta = cleanClaimDriveFolder(data.driveFolderUrl)
+  if (carpeta === undefined) throw new Error('la carpeta no es una carpeta de Drive')
   const nuevo: ClaimData = {
     insurerId: data.insurerId,
     claimNumber: limpio(data.claimNumber, 60),
     eventType: data.eventType,
+    risk: limpio(data.risk, 100),
     occurredOn: data.occurredOn,
     occurredTime: data.occurredTime,
     location: limpio(data.location, 300),
     narrative: limpio(data.narrative, 5000),
+    insuredStatement: limpio(data.insuredStatement, 5000),
     cause: limpio(data.cause, 500),
     estimatedAmount: data.estimatedAmount,
     settledAmount: data.settledAmount,
     currency: data.currency,
+    driveFolderUrl: carpeta,
   }
   const antes: ClaimData = {
     insurerId: actual.insurerId,
     claimNumber: actual.claimNumber,
     eventType: actual.eventType,
+    risk: actual.risk,
     occurredOn: actual.occurredOn,
     occurredTime: actual.occurredTime,
     location: actual.location,
     narrative: actual.narrative,
+    insuredStatement: actual.insuredStatement,
     cause: actual.cause,
     estimatedAmount: actual.estimatedAmount,
     settledAmount: actual.settledAmount,
     currency: actual.currency,
+    driveFolderUrl: actual.driveFolderUrl,
   }
   const monto = (v: string | null): string | null => (v === null ? null : Number(v).toFixed(2))
   const igual = (k: keyof ClaimData): boolean =>
@@ -446,14 +486,17 @@ export const updateClaim = async (sql: QueryExecutor, id: string, data: ClaimDat
       insurer_id = ${nuevo.insurerId}::uuid,
       insurer_claim_number = ${nuevo.claimNumber},
       event_type = ${nuevo.eventType},
+      risk = ${nuevo.risk},
       occurred_on = ${nuevo.occurredOn}::date,
       occurred_time = ${nuevo.occurredTime}::time,
       location = ${nuevo.location},
       narrative = ${nuevo.narrative},
+      insured_statement = ${nuevo.insuredStatement},
       cause = ${nuevo.cause},
       estimated_amount = ${nuevo.estimatedAmount}::numeric,
       settled_amount = ${nuevo.settledAmount}::numeric,
       currency = ${nuevo.currency},
+      drive_folder_url = ${nuevo.driveFolderUrl},
       updated_at = now()
     where service_case_id = ${id}
   `
@@ -481,7 +524,7 @@ export const updateClaim = async (sql: QueryExecutor, id: string, data: ClaimDat
     if (k === 'estimatedAmount' || k === 'settledAmount') return monto(v) ?? '—'
     return v
   }
-  const largos = new Set<keyof ClaimData>(['narrative', 'cause'])
+  const largos = new Set<keyof ClaimData>(['narrative', 'insuredStatement', 'cause', 'driveFolderUrl'])
   const detalle = cambios
     .map((k) => (largos.has(k) ? ETIQUETAS[k] : `${ETIQUETAS[k]}: ${legible(k, antes[k])} → ${legible(k, nuevo[k])}`))
     .join(' · ')
@@ -541,6 +584,22 @@ export const closeClaim = async (
     `
   }
   await changeServiceCaseStatus(sql, id, 'CERRADA', outcome)
+}
+
+/**
+ * Los riesgos para elegir en un siniestro: los de las pólizas y los que ya tienen otros
+ * siniestros, sin repetir mayúsculas.
+ */
+export const listClaimRisks = async (sql: QueryExecutor): Promise<string[]> => {
+  const filas = await sql<{ risk: string }[]>`
+    select distinct on (lower(risk)) risk from (
+      select btrim(product_reference) as risk from policy_version where btrim(coalesce(product_reference, '')) <> ''
+      union
+      select risk from claim where risk is not null
+    ) r
+    where length(risk) <= 100
+    order by lower(risk), risk`
+  return filas.map((f) => f.risk)
 }
 
 /** Siniestralidad de un cliente o de una póliza: cuántos siniestros hubo y de qué tipo. */

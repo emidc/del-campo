@@ -195,17 +195,19 @@ export {
   CLAIM_CONTACT_ROLES,
   ROLES_DE_INTERLOCUTOR,
   cambiarInterlocutor,
+  candidatosAInterlocutor,
   esRolDeInterlocutor,
   interlocutores,
   registrarContacto,
   sumarInterlocutor,
 } from './gestiones/interlocutores.ts'
-export type { ClaimContact, ClaimContactRole, NewClaimContact } from './gestiones/interlocutores.ts'
+export type { ClaimContact, ClaimContactCandidate, ClaimContactRole, NewClaimContact } from './gestiones/interlocutores.ts'
 
 // Siniestros como sección propia (0053).
 export {
   CLAIM_EVENT_TYPES,
   TIPOS_DE_SINIESTRO,
+  carpetaDeSiniestro,
   cerrarSiniestro,
   claimTitle,
   denunciarSiniestro,
@@ -213,6 +215,7 @@ export {
   guardarDatosDeSiniestro,
   marcarNoAplica,
   resumenDeSiniestralidad,
+  riesgosDeSiniestro,
   siniestralidad,
   siniestro,
   siniestros,
@@ -417,6 +420,18 @@ export {
   prospectos,
 } from './clientes/prospectos.ts'
 export type { ConvertResult, NewProspect, ProspectList, ProspectOrigin, ProspectStatus } from './clientes/prospectos.ts'
+export {
+  CATEGORIAS_DE_PROVEEDOR,
+  MANUAL_PROVIDER_CATEGORIES,
+  PROVIDER_CATEGORIES,
+  TOPE_DE_PROVEEDORES,
+  cambiarCategoriaDeProveedor,
+  crearProveedor,
+  estadoDeProveedor,
+  isProviderCategory,
+  proveedores,
+} from './clientes/proveedores.ts'
+export type { NewProvider, NewProviderResult, ProviderCategory, ProviderList, ProviderListItem, ProviderStatus } from './clientes/proveedores.ts'
 
 // T-0061: la sección Riesgos de la ficha de empresa, desde la base de Broker OS.
 export {

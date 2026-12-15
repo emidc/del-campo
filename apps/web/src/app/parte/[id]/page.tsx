@@ -1,5 +1,7 @@
 import {
   ACTIVITY_MAX,
+  CATEGORIAS_DE_PROVEEDOR,
+  MANUAL_PROVIDER_CATEGORIES,
   ESTADOS_DE_GESTION,
   ESTADOS_DE_TAREA,
   ORIGENES_DE_PROSPECTO,
@@ -15,6 +17,7 @@ import {
   describirBloqueos,
   enVigencia,
   estadoDeProspecto,
+  estadoDeProveedor,
   gestiones,
   integrantesDelEquipo,
   notasDeCliente,
@@ -36,7 +39,9 @@ import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fechaDeHoy } from '@/lib/criterios'
+import { cambiarCategoria } from '@/app/clientes/proveedores/acciones'
 import { TablaDeSiniestros } from '@/app/siniestros/TablaDeSiniestros'
+import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { fecha, importe, instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -118,7 +123,7 @@ export default async function PartePage({
   const tema = temaDeLaUrl(unico('tema'))
   const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
   desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
-  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susSiniestros, registro] = await consultar(
+  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susSiniestros, registro, proveedor] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
@@ -137,6 +142,7 @@ export default async function PartePage({
       // La lista sólo para su pestaña: el resto de la ficha usa los conteos de `siniestralidad`.
       pedida === 'siniestros' ? siniestros(principal, { scope: 'TODOS', partyId: id, limit: 500 }) : Promise.resolve(null),
       siniestralidad(principal, { partyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
+      estadoDeProveedor(principal, id),
     ]),
   )
   if (vista === null) notFound()
@@ -186,7 +192,9 @@ export default async function PartePage({
       <Cabecera lote={lote} email={principal.email} />
 
       <nav className="migas" aria-label="Migas de pan">
-        {esProspecto ? (
+        {proveedor !== null ? (
+          <Link href="/clientes?tipo=proveedores">Proveedores</Link>
+        ) : esProspecto ? (
           <Link href="/clientes?tipo=prospectos">Prospectos</Link>
         ) : (
           <Link href={esEmpresa ? '/clientes' : '/clientes?tipo=personas'}>Clientes</Link>
@@ -198,25 +206,45 @@ export default async function PartePage({
         <div>
           <p className="antetitulo">
             {esProspecto ? 'Prospecto · ' : ''}
-            {esEmpresa ? 'Empresa' : 'Persona'}
+            {proveedor === null ? (esEmpresa ? 'Empresa' : 'Persona') : `Proveedor · ${CATEGORIAS_DE_PROVEEDOR[proveedor.category]}`}
           </p>
           <h1>{vista.displayName}</h1>
           <div className="chips">
             {vista.cuit === null ? null : <span className="chip">CUIT {vista.cuit}</span>}
             {vista.dni === null ? null : <span className="chip">DNI {vista.dni}</span>}
           </div>
+          {proveedor === null || proveedor.insurer ? null : (
+            <form action={cambiarCategoria} className="formulario-compacto formulario-compacto--dos">
+              <input type="hidden" name="parte" value={vista.partyId} />
+              <label className="sr" htmlFor="categoria-proveedor">
+                Categoría del proveedor
+              </label>
+              <select id="categoria-proveedor" name="categoria" defaultValue={proveedor.category}>
+                {MANUAL_PROVIDER_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORIAS_DE_PROVEEDOR[c]}
+                  </option>
+                ))}
+              </select>
+              <BotonEnviar className="boton--secundario boton--chico">Cambiar categoría</BotonEnviar>
+            </form>
+          )}
         </div>
         <div className="fila">
           {esProspecto ? <ConvertirEnCliente parte={vista.partyId} /> : null}
           <Link className="boton boton--secundario" href={`/tareas/nueva?parte=${id}`}>
             Nueva tarea
           </Link>
-          <Link className="boton boton--secundario" href={`/siniestros/nuevo?parte=${id}`}>
-            Denunciar siniestro
-          </Link>
-          <Link className="boton" href={`/gestiones/nueva?parte=${id}`}>
-            Nueva gestión
-          </Link>
+          {proveedor === null ? (
+            <>
+              <Link className="boton boton--secundario" href={`/siniestros/nuevo?parte=${id}`}>
+                Denunciar siniestro
+              </Link>
+              <Link className="boton" href={`/gestiones/nueva?parte=${id}`}>
+                Nueva gestión
+              </Link>
+            </>
+          ) : null}
           <EliminarConDialogo
             boton={esEmpresa ? 'Eliminar cliente' : 'Eliminar contacto'}
             titulo={

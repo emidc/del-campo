@@ -19,6 +19,15 @@ drop policy service_case_requirement_leer on service_case_requirement;
 create policy service_case_requirement_leer on service_case_requirement for select to broker_app
   using (exists (select 1 from service_case c where c.id = service_case_id));
 
+drop policy service_case_event_crear on service_case_event;
+create policy service_case_event_crear on service_case_event for insert to broker_app
+  with check (
+    author_user_id = (select authz.usuario())
+    and exists (select 1 from service_case c where c.id = service_case_id)
+  );
+drop index service_case_event_origen_unico;
+alter table service_case_event drop column source_record_id;
+
 revoke update (not_applicable) on service_case_requirement from broker_app;
 alter table service_case_requirement
   drop constraint service_case_requirement_no_aplica_cumplido,

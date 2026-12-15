@@ -16,14 +16,23 @@
 // etapa más avanzada que tenga un tilde de Zoho, como mínimo Documentación. Los tildes de
 // Zoho marcan cumplidos los requisitos equivalentes, con la fecha de la última modificación
 // en Zoho.
+//
+// Interlocutores (0054): el contacto del cliente, vinculado a su Party si está en la base; el
+// gestor de la compañía, con su nombre; y el estudio liquidador, vinculado a la aseguradora o
+// al proveedor con ese nombre. En Zoho el estudio es texto libre («Scan Loss S.R.L.», «SCAN
+// LOSS»): se compara sin mayúsculas, signos, «Estudio», «S.A.» ni «S.R.L.». Uno que no está y
+// aparece en dos siniestros o más se crea como proveedor (liquidador, o taller si el nombre lo
+// dice); el resto queda como texto en el interlocutor, como venía.
 
 import { randomUUID } from 'node:crypto'
 
 import { CLAIM_EVENT_TYPE_LABELS, claimTitle } from '../claim.ts'
 import type { ClaimEventType } from '../claim.ts'
+import { partyNameSql } from '../provider.ts'
 import type { ClaimStage } from '../service-case.ts'
 import { CLAIM_STAGES } from '../service-case.ts'
-import { companiaCanonica } from '../valores-canonicos.ts'
+import { upperName } from '../text-format.ts'
+import { companiaCanonica, riesgoCanonico } from '../valores-canonicos.ts'
 import type { Ejecutor } from './db.ts'
 
 type Fila = Readonly<Record<string, string | undefined>>
@@ -39,6 +48,11 @@ export const CAMPOS_SINIESTRO = {
   ubicacion: 'Ubicación',
   idSiniestro: 'Id siniestro',
   contactoId: 'Contacto.id',
+  contacto: 'Contacto',
+  nombreYApellido: 'Nombre y apellido',
+  correo: 'Correo electrónico',
+  correoSecundario: 'Correo electrónico secundario',
+  riesgo: 'Riesgo',
   estado: 'Estado',
   fechaYHora: 'Fecha y hora',
   tipoDeEvento: 'Tipo de evento',
@@ -50,6 +64,7 @@ export const CAMPOS_SINIESTRO = {
   telLiquidador: 'Tel Liquidador',
   numeroDePoliza: 'Número de Poliza',
   compania: 'Compañía',
+  companiaId: 'Compañía.id',
   gestor: 'Gestor del siniestro',
   montoLiquidacion: 'Monto liquidacion',
   numeroDeSiniestro: 'Número de siniestro',
@@ -148,7 +163,17 @@ export interface PlanDeSiniestro {
   readonly modificado: string | null
   readonly cuentaId: string | null
   readonly contactoId: string | null
+  /** El nombre del Contacto de Zoho. */
+  readonly contacto: string | null
+  /** «Nombre y apellido» de Zoho: quien hizo la denuncia, si no es el Contacto. */
+  readonly denunciante: string | null
+  /** Los correos de Zoho del contacto, juntos. */
+  readonly correos: string | null
   readonly compania: string | null
+  /** El «ID de registro» del proveedor de Zoho que es la compañía. */
+  readonly companiaId: string | null
+  readonly riesgo: string | null
+  readonly gestor: string | null
   readonly numeroDePoliza: string | null
   readonly numeroDeSiniestro: string | null
   readonly tipo: ClaimEventType | null
@@ -196,7 +221,6 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
   const nota = [
     'Importado del módulo Siniestros de Zoho.',
     texto(f, CAMPOS_SINIESTRO.propietario) === null ? null : `Responsable en Zoho: ${texto(f, CAMPOS_SINIESTRO.propietario) ?? ''}.`,
-    texto(f, CAMPOS_SINIESTRO.gestor) === null ? null : `Gestor del siniestro en Zoho: ${texto(f, CAMPOS_SINIESTRO.gestor) ?? ''}.`,
     texto(f, CAMPOS_SINIESTRO.etiqueta) === null ? null : `Etiqueta en Zoho: ${texto(f, CAMPOS_SINIESTRO.etiqueta) ?? ''}.`,
   ]
     .filter((x) => x !== null)
@@ -220,7 +244,17 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
     modificado: momento(f[CAMPOS_SINIESTRO.modificado]),
     cuentaId: texto(f, CAMPOS_SINIESTRO.cuentaId),
     contactoId: texto(f, CAMPOS_SINIESTRO.contactoId),
+    contacto: corto(texto(f, CAMPOS_SINIESTRO.contacto), 200),
+    denunciante: corto(texto(f, CAMPOS_SINIESTRO.nombreYApellido), 200),
+    correos: corto(
+      [...new Set([texto(f, CAMPOS_SINIESTRO.correo), texto(f, CAMPOS_SINIESTRO.correoSecundario)].filter((c) => c !== null).map((c) => c.toLowerCase()))].join(' · ') ||
+        null,
+      200,
+    ),
     compania: texto(f, CAMPOS_SINIESTRO.compania),
+    companiaId: texto(f, CAMPOS_SINIESTRO.companiaId),
+    riesgo: corto(riesgoCanonico(texto(f, CAMPOS_SINIESTRO.riesgo)), 100),
+    gestor: corto(texto(f, CAMPOS_SINIESTRO.gestor), 200),
     numeroDePoliza: corto(texto(f, CAMPOS_SINIESTRO.numeroDePoliza), 60),
     numeroDeSiniestro: numeroDeSiniestro(f),
     tipo: tipoDeZoho(f[CAMPOS_SINIESTRO.tipoDeEvento]),
@@ -260,10 +294,21 @@ export interface ResumenDeSiniestros {
   readonly companiasSinEncontrar: readonly string[]
   /** «ID de registro» de Zoho de los que no se importan por no tener cliente en la base. */
   readonly sinClienteIds: readonly string[]
+  /** Estudios liquidadores que no estaban en la base y se crean como proveedores. */
+  readonly liquidadoresNuevos: readonly string[]
+  /** Liquidadores que aparecen una sola vez y no están en la base: quedan como texto. */
+  readonly liquidadoresComoTexto: number
   readonly estadosDesconocidos: readonly string[]
   readonly monedasDesconocidas: readonly string[]
   /** «ID de registro: campo» de lo que tenía valor en Zoho y entra vacío. */
   readonly ilegibles: readonly string[]
+}
+
+interface Interlocutor {
+  readonly rol: 'CLIENTE' | 'GESTOR' | 'LIQUIDADOR'
+  readonly partyId: string | null
+  readonly nombre: string
+  readonly contacto: string | null
 }
 
 interface Destino {
@@ -272,7 +317,28 @@ interface Destino {
   readonly partyId: string
   readonly policyId: string | null
   readonly insurerId: string | null
+  readonly interlocutores: readonly Interlocutor[]
 }
+
+/** Un estudio liquidador que no está en la base: se crea como proveedor. */
+interface ProveedorNuevo {
+  readonly id: string
+  readonly nombre: string
+  readonly categoria: 'LIQUIDADOR' | 'TALLER'
+}
+
+const PALABRAS_DE_RELLENO = new Set(['la', 'el', 'los', 'las', 'de', 'del', 'y', 'estudio', 'sa', 'srl', 's', 'r', 'l', 'a', 'seguros', 'cia'])
+
+/** El nombre de un proveedor para compararlo: «Estudio RVL S.R.L.» y «rvl» dan lo mismo. */
+export const claveDeProveedor = (nombre: string): string =>
+  clave(nombre)
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((p) => p !== '' && !PALABRAS_DE_RELLENO.has(p))
+    .join('')
+
+const ES_TALLER = /taller|parabrisa|cristal|neumatic|chaper|motors|concesionari|gomeria/
 
 /**
  * Carga los siniestros de Zoho y cuenta qué hizo con cada uno. `usuario` es el integrante a
@@ -298,7 +364,16 @@ export const importarSiniestros = async (
     select a.insurer_id::text, a.alias from insurer_alias a`) {
     if (!companias.has(clave(r.nombre))) companias.set(clave(r.nombre), r.id)
   }
-  const companiaDe = (nombre: string | null): string | null => (nombre === null ? null : (companias.get(clave(companiaCanonica(nombre))) ?? null))
+  // La compañía de Zoho es un proveedor de Zoho: el catálogo de aseguradoras guarda su ID.
+  const porProveedor = new Map(
+    (
+      await sql<{ id: string; alias: string }[]>`
+        select insurer_id::text as id, alias from insurer_alias where source_system = 'Zoho:Proveedores.id'`
+    ).map((r) => [r.alias, r.id]),
+  )
+  const companiaDe = (plan: PlanDeSiniestro): string | null =>
+    (plan.companiaId === null ? undefined : porProveedor.get(plan.companiaId)) ??
+    (plan.compania === null ? null : (companias.get(clave(companiaCanonica(plan.compania))) ?? null))
 
   const numeros = [...new Set(nuevos.map((p) => p.numeroDePoliza).filter((n) => n !== null).map(numero))]
   const polizas = await sql<{ id: string; insurer_id: string; numero: string; tomador: string | null }[]>`
@@ -327,8 +402,9 @@ export const importarSiniestros = async (
   let conPoliza = 0
   let polizaSinEncontrar = 0
   let polizaDeOtroCliente = 0
+  const ubicados: Omit<Destino, 'interlocutores'>[] = []
   for (const plan of nuevos) {
-    const insurerId = companiaDe(plan.compania)
+    const insurerId = companiaDe(plan)
     if (plan.compania !== null && insurerId === null) companiasSinEncontrar.add(plan.compania)
     const porVinculo = vinculo('Cuentas', plan.cuentaId) ?? vinculo('Contactos', plan.contactoId)
     const mismas = plan.numeroDePoliza === null ? [] : polizas.filter((p) => p.numero === numero(plan.numeroDePoliza ?? ''))
@@ -347,13 +423,98 @@ export const importarSiniestros = async (
     if (poliza !== undefined) conPoliza += 1
     else if (delCliente.length < mismas.length) polizaDeOtroCliente += 1
     else if (plan.numeroDePoliza !== null) polizaSinEncontrar += 1
-    destinos.push({ plan, id: randomUUID(), partyId, policyId: poliza?.id ?? null, insurerId: insurerId ?? (poliza?.insurer_id ?? null) })
+    ubicados.push({ plan, id: randomUUID(), partyId, policyId: poliza?.id ?? null, insurerId: insurerId ?? (poliza?.insurer_id ?? null) })
   }
+
+  // Interlocutores. El liquidador puede ser una aseguradora (liquida ella misma), un
+  // proveedor que ya está o uno nuevo.
+  const aseguradoras = new Map<string, { readonly partyId: string; readonly nombre: string }>()
+  for (const r of await sql<{ nombre: string; party: string; canonico: string }[]>`
+    select i.canonical_name as nombre, i.organization_party_id::text as party, i.canonical_name as canonico from insurer i
+    union all
+    select a.alias, i.organization_party_id::text, i.canonical_name from insurer_alias a join insurer i on i.id = a.insurer_id`) {
+    for (const k of [clave(r.nombre), claveDeProveedor(r.nombre)])
+      if (k !== '' && !aseguradoras.has(k)) aseguradoras.set(k, { partyId: r.party, nombre: r.canonico })
+  }
+  const proveedores = new Map<string, { readonly partyId: string; readonly nombre: string }>()
+  for (const r of await sql<{ party: string; nombre: string }[]>`
+    select p.id::text as party, ${partyNameSql(sql)} as nombre
+    from party_role r
+    join party p on p.id = r.party_id
+    left join person_profile pp on pp.party_id = p.id
+    left join organization_profile op on op.party_id = p.id
+    where r.role = 'PROVEEDOR' and r.valid_to is null and p.status = 'ACTIVE'
+    order by r.valid_from`) {
+    const k = claveDeProveedor(r.nombre)
+    if (k !== '' && !proveedores.has(k)) proveedores.set(k, { partyId: r.party, nombre: r.nombre })
+  }
+  // Los estudios que no están: cuántas veces aparece cada uno y cómo se escribe más seguido.
+  const escrituras = new Map<string, Map<string, number>>()
+  for (const u of ubicados) {
+    const nombre = u.plan.liquidador?.nombre
+    if (nombre === undefined || nombre.includes('@')) continue
+    const k = claveDeProveedor(nombre)
+    if (k.length < 3) continue
+    const formas = escrituras.get(k) ?? new Map<string, number>()
+    formas.set(nombre, (formas.get(nombre) ?? 0) + 1)
+    escrituras.set(k, formas)
+  }
+  const proveedoresNuevos = new Map<string, ProveedorNuevo>()
+  let liquidadoresComoTexto = 0
+  const liquidadorDe = (nombre: string): { readonly partyId: string | null; readonly nombre: string } => {
+    const k = claveDeProveedor(nombre)
+    const existente = aseguradoras.get(clave(companiaCanonica(nombre))) ?? (k === '' ? undefined : (aseguradoras.get(k) ?? proveedores.get(k)))
+    if (existente !== undefined) return existente
+    const formas = [...(escrituras.get(k) ?? new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    if (formas.reduce((n, [, veces]) => n + veces, 0) < 2) {
+      liquidadoresComoTexto += 1
+      return { partyId: null, nombre }
+    }
+    const visible = upperName(formas[0]?.[0] ?? nombre).slice(0, 160)
+    const nuevo = proveedoresNuevos.get(k) ?? { id: randomUUID(), nombre: visible, categoria: ES_TALLER.test(clave(visible)) ? 'TALLER' : 'LIQUIDADOR' }
+    proveedoresNuevos.set(k, nuevo)
+    return { partyId: nuevo.id, nombre: nuevo.nombre }
+  }
+  const nombres = new Map(
+    (
+      await sql<{ id: string; nombre: string }[]>`
+        select p.id::text as id, ${partyNameSql(sql)} as nombre
+        from party p
+        left join person_profile pp on pp.party_id = p.id
+        left join organization_profile op on op.party_id = p.id
+        where p.id = any(${[...new Set([...ubicados.map((u) => u.partyId), ...existentes])]}::uuid[])`
+    ).map((r) => [r.id, r.nombre.slice(0, 200)]),
+  )
+  const interlocutoresDe = (u: Omit<Destino, 'interlocutores'>): Interlocutor[] => {
+    const { plan } = u
+    const lista: Interlocutor[] = []
+    const vinculado = vinculo('Contactos', plan.contactoId)
+    // «Nombre y apellido» distinto del Contacto es otra persona: quien denunció.
+    const denunciante = plan.denunciante !== null && (plan.contacto === null || clave(plan.denunciante) !== clave(plan.contacto)) ? plan.denunciante : null
+    if (vinculado !== undefined || plan.contacto !== null) {
+      lista.push({
+        rol: 'CLIENTE',
+        partyId: vinculado ?? null,
+        nombre: plan.contacto ?? (vinculado === undefined ? undefined : nombres.get(vinculado)) ?? 'Contacto',
+        contacto: denunciante === null ? plan.correos : null,
+      })
+    }
+    if (denunciante !== null) lista.push({ rol: 'CLIENTE', partyId: null, nombre: denunciante, contacto: plan.correos })
+    if (lista.length === 0 && plan.correos !== null)
+      lista.push({ rol: 'CLIENTE', partyId: null, nombre: nombres.get(u.partyId) ?? 'Cliente', contacto: plan.correos })
+    if (plan.gestor !== null) lista.push({ rol: 'GESTOR', partyId: null, nombre: plan.gestor, contacto: null })
+    if (plan.liquidador !== null) {
+      const l = liquidadorDe(plan.liquidador.nombre)
+      lista.push({ rol: 'LIQUIDADOR', partyId: l.partyId, nombre: l.nombre, contacto: plan.liquidador.contacto })
+    }
+    return lista
+  }
+  for (const u of ubicados) destinos.push({ ...u, interlocutores: interlocutoresDe(u) })
 
   const abiertosPorEtapa: Partial<Record<ClaimStage, number>> = {}
   for (const d of destinos.filter((x) => !x.plan.cerrado)) abiertosPorEtapa[d.plan.etapa] = (abiertosPorEtapa[d.plan.etapa] ?? 0) + 1
 
-  if (destinos.length > 0) await cargar(sql, destinos, usuario)
+  if (destinos.length > 0) await cargar(sql, destinos, [...proveedoresNuevos.values()], usuario)
   const importados = destinos.map((d) => d.plan)
 
   return {
@@ -370,13 +531,27 @@ export const importarSiniestros = async (
     polizaDeOtroCliente,
     companiasSinEncontrar: [...companiasSinEncontrar].sort(),
     sinClienteIds,
+    liquidadoresNuevos: [...proveedoresNuevos.values()].map((p) => (p.categoria === 'TALLER' ? `${p.nombre} (taller)` : p.nombre)).sort(),
+    liquidadoresComoTexto,
     estadosDesconocidos: [...new Set(importados.map((p) => p.estadoDesconocido).filter((e) => e !== null))].sort(),
     monedasDesconocidas: [...new Set(importados.map((p) => p.monedaDesconocida).filter((m) => m !== null))].sort(),
     ilegibles: importados.flatMap((p) => p.ilegibles.map((campo) => `${p.zohoId}: ${campo}`)),
   }
 }
 
-const cargar = async (sql: Ejecutor, destinos: readonly Destino[], usuario: string): Promise<void> => {
+const cargar = async (sql: Ejecutor, destinos: readonly Destino[], proveedores: readonly ProveedorNuevo[], usuario: string): Promise<void> => {
+  if (proveedores.length > 0) {
+    const json = sql.json(proveedores.map((p) => ({ id: p.id, nombre: p.nombre, categoria: p.categoria })))
+    await sql`
+      insert into party (id, kind, display_name_cache)
+      select z.id, 'ORGANIZATION', z.nombre from jsonb_to_recordset(${json}) as z(id uuid, nombre text)`
+    await sql`
+      insert into organization_profile (party_id, legal_name)
+      select z.id, z.nombre from jsonb_to_recordset(${json}) as z(id uuid, nombre text)`
+    await sql`
+      insert into party_role (party_id, role, provider_category)
+      select z.id, 'PROVEEDOR', z.categoria from jsonb_to_recordset(${json}) as z(id uuid, nombre text, categoria text)`
+  }
   const casos = destinos.map((d) => ({
     id: d.id,
     title: claimTitle(d.plan.tipo, d.plan.fecha),
@@ -403,6 +578,7 @@ const cargar = async (sql: Ejecutor, destinos: readonly Destino[], usuario: stri
     insurer_id: d.insurerId,
     numero: d.plan.numeroDeSiniestro,
     tipo: d.plan.tipo,
+    riesgo: d.plan.riesgo,
     fecha: d.plan.fecha,
     hora: d.plan.hora,
     lugar: d.plan.lugar,
@@ -420,6 +596,7 @@ const cargar = async (sql: Ejecutor, destinos: readonly Destino[], usuario: stri
       insurer_id = z.insurer_id,
       insurer_claim_number = z.numero,
       event_type = z.tipo,
+      risk = coalesce(z.riesgo, c.risk),
       occurred_on = z.fecha,
       occurred_time = z.hora,
       location = z.lugar,
@@ -433,7 +610,7 @@ const cargar = async (sql: Ejecutor, destinos: readonly Destino[], usuario: stri
       source_record_id = z.zoho,
       updated_at = coalesce(z.modificado, now())
     from jsonb_to_recordset(${sql.json(datos)}) as z(
-      id uuid, insurer_id uuid, numero text, tipo text, fecha date, hora time, lugar text, relato text, causa text,
+      id uuid, insurer_id uuid, numero text, tipo text, riesgo text, fecha date, hora time, lugar text, relato text, causa text,
       poliza text, estimado numeric, liquidado numeric, moneda text, zoho text, modificado timestamptz
     )
     where c.service_case_id = z.id
@@ -459,14 +636,17 @@ const cargar = async (sql: Ejecutor, destinos: readonly Destino[], usuario: stri
     select z.id, z.kind, z.body, z.desde, z.hacia, ${usuario}::uuid, coalesce(z.en, clock_timestamp())
     from jsonb_to_recordset(${sql.json(eventos)}) as z(id uuid, kind text, body text, desde text, hacia text, en timestamptz)
   `
-  const liquidadores = destinos.flatMap((d) =>
-    d.plan.liquidador === null ? [] : [{ id: d.id, nombre: d.plan.liquidador.nombre, contacto: d.plan.liquidador.contacto }],
+  const interlocutores = destinos.flatMap((d) =>
+    d.interlocutores.map((k, i) => ({ id: d.id, rol: k.rol, party: k.partyId, nombre: k.nombre, contacto: k.contacto, orden: i, en: d.plan.creado })),
   )
-  if (liquidadores.length > 0) {
+  if (interlocutores.length > 0) {
     await sql`
-      insert into service_case_contact (service_case_id, role, name, contact)
-      select z.id, 'LIQUIDADOR', z.nombre, z.contacto
-      from jsonb_to_recordset(${sql.json(liquidadores)}) as z(id uuid, nombre text, contacto text)
+      insert into service_case_contact (service_case_id, role, name, party_id, contact, created_at, updated_at)
+      select z.id, z.rol, z.nombre, z.party, z.contacto,
+        coalesce(z.en, now()) + z.orden * interval '1 millisecond', coalesce(z.en, now()) + z.orden * interval '1 millisecond'
+      from jsonb_to_recordset(${sql.json(interlocutores)}) as z(
+        id uuid, rol text, party uuid, nombre text, contacto text, orden int, en timestamptz
+      )
     `
   }
 }

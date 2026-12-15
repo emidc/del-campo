@@ -1,4 +1,14 @@
-import { CLAIM_EVENT_TYPES, TIPOS_DE_SINIESTRO, companiasActivas, esUuid, latestBatch, party, policy, search } from '@del-campo/api'
+import {
+  CLAIM_EVENT_TYPES,
+  TIPOS_DE_SINIESTRO,
+  companiasActivas,
+  esUuid,
+  latestBatch,
+  party,
+  policy,
+  riesgosDeSiniestro,
+  search,
+} from '@del-campo/api'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -97,11 +107,12 @@ export default async function NuevoSiniestroPage({
     )
   }
 
-  const [lote, vistaPoliza, companias] = await consultar(
+  const [lote, vistaPoliza, companias, riesgos] = await consultar(
     Promise.all([
       latestBatch(principal),
       polizaId === undefined ? null : policy(principal, polizaId, asOf),
       companiasActivas(principal),
+      riesgosDeSiniestro(principal),
     ]),
   )
   if (polizaId !== undefined && vistaPoliza === null) notFound()
@@ -164,6 +175,17 @@ export default async function NuevoSiniestroPage({
           </select>
         </div>
         <div className="campo">
+          <label htmlFor="riesgo">Riesgo</label>
+          <select id="riesgo" name="riesgo" defaultValue="">
+            <option value="">El de la póliza, si hay</option>
+            {riesgos.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="campo">
           <label htmlFor="fecha">Fecha del hecho</label>
           <input id="fecha" name="fecha" type="date" max={asOf} defaultValue={asOf} />
         </div>
@@ -191,8 +213,12 @@ export default async function NuevoSiniestroPage({
           <input id="lugar" name="lugar" maxLength={300} />
         </div>
         <div className="campo" style={{ gridColumn: '1 / -1' }}>
-          <label htmlFor="relato">Qué pasó</label>
-          <textarea id="relato" name="relato" rows={4} maxLength={5000} />
+          <label htmlFor="relato">Descripción del siniestro</label>
+          <textarea id="relato" name="relato" rows={3} maxLength={5000} placeholder="Qué pasó, en pocas palabras" />
+        </div>
+        <div className="campo" style={{ gridColumn: '1 / -1' }}>
+          <label htmlFor="relatoAsegurado">Relato del asegurado (opcional)</label>
+          <textarea id="relatoAsegurado" name="relatoAsegurado" rows={4} maxLength={5000} placeholder="Cómo lo cuenta el asegurado" />
         </div>
         <div className="acciones">
           <BotonEnviar>Denunciar siniestro</BotonEnviar>
