@@ -151,6 +151,10 @@ export interface PartyOverview {
   readonly firstName: string | null
   readonly lastName: string | null
   readonly dni: string | null
+  /** Sólo personas: CUIT o CUIL, con guiones. */
+  readonly cuil: string | null
+  /** Sólo personas: AAAA-MM-DD. */
+  readonly birthDate: string | null
   readonly cuit: string | null
   /** La carpeta de Drive del cliente: la comprobada por una persona o, si no hay, la que informó Zoho. */
   readonly driveFolderUrl: string | null
@@ -276,6 +280,8 @@ interface PartyRow {
   readonly first_name: string | null
   readonly last_name: string | null
   readonly dni: string | null
+  readonly cuil: string | null
+  readonly birth_date: string | null
   readonly cuit: string | null
   readonly drive_folder_url: string | null
   readonly description: string | null
@@ -910,6 +916,8 @@ export const getPartyOverview = async (
       pp.first_name,
       pp.last_name,
       pp.dni,
+      pp.cuil,
+      to_char(pp.birth_date, 'YYYY-MM-DD') as birth_date,
       op.cuit,
       p.description,
       p.rating,
@@ -1018,6 +1026,8 @@ export const getPartyOverview = async (
     firstName: party.first_name,
     lastName: party.last_name,
     dni: formatDni(party.dni),
+    cuil: formatCuit(party.cuil),
+    birthDate: party.birth_date,
     cuit: formatCuit(party.cuit),
     driveFolderUrl: party.drive_folder_url,
     description: party.description,
