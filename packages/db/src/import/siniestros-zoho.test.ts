@@ -88,6 +88,13 @@ test('Apertura entra en Denuncia; Seguimiento, en la etapa más avanzada con un 
   assert.equal(planDeSiniestro(fila({ Estado: 'Seguimiento' }))?.cerrado, false)
 })
 
+test('un estado con el nombre de una etapa entra en esa etapa, abierto', () => {
+  const plan = planDeSiniestro(fila({ Estado: 'Liquidacion' }))
+  assert.deepEqual([plan?.etapa, plan?.cerrado, plan?.estadoDesconocido], ['LIQUIDACION', false, null])
+  assert.equal(planDeSiniestro(fila({ Estado: 'Inspección' }))?.etapa, 'INSPECCION')
+  assert.equal(planDeSiniestro(fila({ Estado: 'Pendiente' }))?.estadoDesconocido, 'Pendiente')
+})
+
 test('una fila sin «ID de registro» no se importa', () => {
   assert.equal(planDeSiniestro(fila({ 'ID de registro': ' ' })), null)
 })

@@ -27,6 +27,8 @@ const RIESGOS = mapa({
 const COMPANIAS = mapa({
   // RUS (Río Uruguay) quedó en Zoho por Royal, que hoy es Galicia (Emiliano, 2026-12-11).
   Galicia: ['RUS'],
+  // Así figura a veces como estudio liquidador de un siniestro.
+  'La Mercantil Andina': ['La Mercantil', 'Mercantil Andina'],
 })
 
 const canonico =

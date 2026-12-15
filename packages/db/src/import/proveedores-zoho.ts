@@ -2,17 +2,15 @@
 //
 // Casi todos los proveedores de Zoho son aseguradoras, que ya están en el catálogo: se
 // reconocen por el ID del proveedor que guardó el catálogo o por el nombre, y sólo se les
-// suman el teléfono y el correo. Los demás se crean como proveedores de categoría Otro, para
-// que el equipo les ponga la suya. Cada uno queda vinculado a su «ID de registro»
-// (`party_source_link` Proveedores): correrlo dos veces no duplica nada.
+// suman el teléfono y el correo. Uno que ya es proveedor en Broker OS con el mismo nombre,
+// también. Los demás (productores, ART fuera del catálogo, duplicados) no se crean: se listan
+// para que el equipo cargue a mano los que sirvan. Cada uno queda vinculado a su «ID de
+// registro» (`party_source_link` Proveedores): correrlo dos veces no duplica nada.
 //
 // Siempre carga: la prueba la hace quien llama, en una transacción que después revierte.
 
-import { randomUUID } from 'node:crypto'
-
 import { cleanContact } from '../contact-point.ts'
 import { partyNameSql } from '../provider.ts'
-import { upperName } from '../text-format.ts'
 import { companiaCanonica } from '../valores-canonicos.ts'
 import type { Ejecutor } from './db.ts'
 import { clave, claveDeProveedor } from './siniestros-zoho.ts'
@@ -34,8 +32,8 @@ export interface ResumenDeProveedores {
   readonly companias: number
   /** Proveedores que ya estaban en Broker OS con el mismo nombre. */
   readonly existentes: number
-  /** Los que se crean, como Otro. */
-  readonly nuevos: readonly string[]
+  /** Los que no son aseguradoras ni proveedores de Broker OS: no se crean. */
+  readonly sinCrear: readonly string[]
   readonly telefonosYCorreos: number
 }
 
@@ -84,7 +82,7 @@ export const importarProveedores = async (sql: Ejecutor, filas: readonly Fila[])
   let yaVinculados = 0
   let companias = 0
   let existentes = 0
-  const nuevos: string[] = []
+  const sinCrear: string[] = []
   const vistos = new Set<string>()
   const contactos: { party: string; canal: 'PHONE' | 'EMAIL'; valor: string; normalizado: string }[] = []
   for (const f of filas) {
@@ -101,16 +99,11 @@ export const importarProveedores = async (sql: Ejecutor, filas: readonly Fila[])
       if (party !== undefined) companias += 1
       else {
         party = k === '' ? undefined : proveedores.get(k)
-        if (party !== undefined) existentes += 1
-        else {
-          party = randomUUID()
-          const visible = upperName(nombre).slice(0, 160)
-          await sql`insert into party (id, kind, display_name_cache) values (${party}, 'ORGANIZATION', ${visible})`
-          await sql`insert into organization_profile (party_id, legal_name) values (${party}, ${visible})`
-          await sql`insert into party_role (party_id, role, provider_category) values (${party}, 'PROVEEDOR', 'OTRO')`
-          if (k !== '') proveedores.set(k, party)
-          nuevos.push(visible)
+        if (party === undefined) {
+          sinCrear.push(nombre)
+          continue
         }
+        existentes += 1
       }
       await sql`
         insert into party_source_link (source_system, source_entity_type, source_record_id, party_id)
@@ -134,5 +127,5 @@ export const importarProveedores = async (sql: Ejecutor, filas: readonly Fila[])
       returning id`
     telefonosYCorreos += filasNuevas.length
   }
-  return { leidos, yaVinculados, companias, existentes, nuevos: nuevos.sort(), telefonosYCorreos }
+  return { leidos, yaVinculados, companias, existentes, sinCrear: sinCrear.sort((a, b) => a.localeCompare(b, 'es')), telefonosYCorreos }
 }
