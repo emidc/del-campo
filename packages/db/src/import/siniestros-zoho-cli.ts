@@ -82,7 +82,8 @@ try {
   let resumen: Awaited<ReturnType<typeof importarSiniestros>> | null = null
   try {
     await sql.begin(async (tx) => {
-      resumen = await importarSiniestros(tx, [...porId.values()], vinculos, usuario?.id ?? '', aplicar)
+      // La prueba carga igual, para pasar por los controles de la base, y después revierte.
+      resumen = await importarSiniestros(tx, [...porId.values()], vinculos, usuario?.id ?? '')
       if (!aplicar) throw new Prueba()
     })
   } catch (error) {
@@ -99,8 +100,15 @@ try {
       `a importar: ${String(r.aImportar)}: ${String(r.cerrados)} cerrados y ${String(r.aImportar - r.cerrados)} abiertos${etapas === '' ? '' : ` (${etapas})`}`,
       `  cliente por vínculo con Zoho: ${String(r.clientePorVinculo)}, por tomador de la póliza: ${String(r.clientePorPoliza)}, sin cliente en la base (no se importan): ${String(r.sinCliente)}`,
       `  con póliza de Broker OS: ${String(r.conPoliza)}, con número de póliza que no está en Broker OS (queda el número): ${String(r.polizaSinEncontrar)}`,
+      r.polizaDeOtroCliente === 0
+        ? null
+        : `  con número de una póliza de otro cliente (no se enlaza, queda el número): ${String(r.polizaDeOtroCliente)}`,
       r.companiasSinEncontrar.length === 0 ? null : `  compañías de Zoho que no están en Broker OS (quedan sin compañía): ${r.companiasSinEncontrar.join(', ')}`,
-      aplicar ? '✓ siniestros cargados' : 'dry run: no se escribió nada. Para cargar, repetir con --aplicar.',
+      r.estadosDesconocidos.length === 0 ? null : `  estados de Zoho desconocidos (entran abiertos, en Denuncia): ${r.estadosDesconocidos.join(', ')}`,
+      r.monedasDesconocidas.length === 0 ? null : `  monedas desconocidas (entran en pesos): ${r.monedasDesconocidas.join(', ')}`,
+      r.ilegibles.length === 0 ? null : `  datos ilegibles que entran vacíos (${String(r.ilegibles.length)}): ${r.ilegibles.join('; ')}`,
+      r.sinClienteIds.length === 0 ? null : `  ID de registro de Zoho sin cliente: ${r.sinClienteIds.join(', ')}`,
+      aplicar ? '✓ siniestros cargados' : 'prueba: se cargó y se revirtió, no quedó nada escrito. Para cargar, repetir con --aplicar.',
     ].filter((l) => l !== null)
     process.stdout.write(`${salida.join('\n')}\n`)
   }

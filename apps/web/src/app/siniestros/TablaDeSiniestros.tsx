@@ -34,7 +34,7 @@ export function TablaDeSiniestros({
           {siniestros.map((s) => (
             <tr key={s.id}>
               <td>
-                <Link href={`/siniestros/${s.id}`}>{fecha(s.occurredOn ?? s.createdAt.slice(0, 10))}</Link>
+                <Link href={`/siniestros/${s.id}`}>{fecha(s.claimDate)}</Link>
               </td>
               {conCliente ? (
                 <td>

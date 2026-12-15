@@ -76,14 +76,14 @@ export const siniestralidad = async (
   desde: string,
 ): Promise<ClaimRecord> => conDatos(sql(), principal, (ejecutor) => getClaimRecord(ejecutor, de, desde))
 
-/** «3 siniestros en los últimos 3 años: 2 choques, 1 cristales». Sin siniestros, `null`. */
+/** «3 siniestros en los últimos 3 años: choque (2), cristales (1)». Sin siniestros, `null`. */
 export const resumenDeSiniestralidad = (r: ClaimRecord, anios: number): string | null => {
   if (r.total === 0) return null
   const plural = (n: number, uno: string, varios: string): string => `${String(n)} ${n === 1 ? uno : varios}`
   if (r.recent === 0) return `${plural(r.total, 'siniestro', 'siniestros')} en total, ninguno en los últimos ${String(anios)} años`
   const tipos = r.recentByType
-    .map((t) => `${String(t.count)} ${(t.eventType === null ? 'sin tipo' : CLAIM_EVENT_TYPE_LABELS[t.eventType]).toLowerCase()}`)
+    .map((t) => `${(t.eventType === null ? 'sin tipo' : CLAIM_EVENT_TYPE_LABELS[t.eventType]).toLowerCase()} (${String(t.count)})`)
     .join(', ')
-  const total = r.total > r.recent ? ` (${String(r.total)} en total)` : ''
+  const total = r.total > r.recent ? `; ${String(r.total)} en total` : ''
   return `${plural(r.recent, 'siniestro', 'siniestros')} en los últimos ${String(anios)} años: ${tipos}${total}`
 }

@@ -23,6 +23,7 @@ import {
   marcarNoAplica,
   marcarRequisito,
   moverEtapaSiniestro,
+  policy,
   registrarContacto,
   sumarInterlocutor,
   tomarGestion,
@@ -31,6 +32,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
 import type { Resultado } from '@/app/_componentes/Edicion'
+import { fechaDeHoy } from '@/lib/criterios'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { ESPERAS } from './senales'
@@ -70,12 +72,18 @@ export async function denunciar(form: FormData): Promise<void> {
   if (!esUuid(parte) || !esTipoDeSiniestro(tipo) || (fecha !== null && !FECHA.test(fecha)) || (hora !== null && !HORA.test(hora))) {
     throw new Error('Faltan datos para denunciar el siniestro: cliente, tipo y una fecha válida.')
   }
-  const poliza = opcional(form, 'poliza')
+  const pedida = opcional(form, 'poliza')
+  const poliza = pedida !== null && esUuid(pedida) ? pedida : null
+  // La póliza tiene que ser del cliente: un siniestro nunca se cuelga de la póliza de otro.
+  if (poliza !== null) {
+    const vista = await consultar(policy(principal, poliza, fechaDeHoy()))
+    if (vista?.detail.holder?.partyId !== parte) throw new Error('La póliza elegida no es de ese cliente.')
+  }
   const compania = opcional(form, 'compania')
   const id = await consultar(
     denunciarSiniestro(principal, {
       partyId: parte,
-      policyId: poliza !== null && esUuid(poliza) ? poliza : null,
+      policyId: poliza,
       insurerId: compania !== null && esUuid(compania) ? compania : null,
       eventType: tipo,
       occurredOn: fecha,
@@ -152,6 +160,7 @@ export async function cerrar(form: FormData): Promise<void> {
     conAviso(id, mensaje)
   }
   refrescar(id)
+  redirect(ficha(id))
 }
 
 export async function cerrarSinTerminar(form: FormData): Promise<void> {
@@ -161,6 +170,7 @@ export async function cerrarSinTerminar(form: FormData): Promise<void> {
   if (motivo === '') conAviso(id, 'contá por qué se cierra', '#cerrar')
   await consultar(cambiarEstadoGestion(principal, id, 'CERRADA', motivo.slice(0, 2000)))
   refrescar(id)
+  redirect(ficha(id))
 }
 
 export async function reabrir(form: FormData): Promise<void> {
@@ -239,6 +249,7 @@ export async function guardarDatos(form: FormData): Promise<void> {
     }),
   )
   refrescar(id)
+  redirect(ficha(id))
 }
 
 // Interlocutores: los mismos datos que en la gestión (T-0053), de vuelta a la ficha del siniestro.

@@ -125,9 +125,23 @@ grant update (
 grant update (not_applicable) on service_case_requirement to broker_app;
 
 create policy claim_leer on claim for select to broker_app
-  using (exists (select 1 from service_case c where c.id = service_case_id));
+  using ((select authz.es_admin()) or exists (select 1 from service_case c where c.id = service_case_id));
 create policy claim_crear on claim for insert to broker_app
   with check (source_system is null and exists (select 1 from service_case c where c.id = service_case_id));
 create policy claim_actualizar on claim for update to broker_app
   using (exists (select 1 from service_case c where c.id = service_case_id))
   with check (exists (select 1 from service_case c where c.id = service_case_id));
+
+-- Lecturas: `ve_cliente` y `ve_poliza` empiezan por `es_admin()`, pero como función por fila
+-- se evalúan una vez por cada gestión, requisito y evento. Con `(select authz.es_admin())`
+-- Postgres la calcula una vez por consulta y el tablero de siniestros baja de ~0,5 s a
+-- ~0,1 s con mil siniestros. Para el equipo es lo mismo; para el resto, el control de siempre.
+drop policy service_case_leer on service_case;
+create policy service_case_leer on service_case for select to broker_app
+  using ((select authz.es_admin()) or (authz.ve_cliente(party_id) and (policy_id is null or authz.ve_poliza(policy_id))));
+drop policy service_case_event_leer on service_case_event;
+create policy service_case_event_leer on service_case_event for select to broker_app
+  using ((select authz.es_admin()) or exists (select 1 from service_case c where c.id = service_case_id));
+drop policy service_case_requirement_leer on service_case_requirement;
+create policy service_case_requirement_leer on service_case_requirement for select to broker_app
+  using ((select authz.es_admin()) or exists (select 1 from service_case c where c.id = service_case_id));

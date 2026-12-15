@@ -9,6 +9,8 @@ import { after, describe, it } from 'node:test'
 import postgres from 'postgres'
 
 import {
+  DOCUMENTATION_DELIVERED_REQUIREMENT,
+  INSURER_RESPONSE_REQUIREMENT,
   closeClaim,
   createClaim,
   getClaim,
@@ -181,6 +183,20 @@ describe('siniestros (0053)', () => {
       await como(tx, m.revisor)
       assert.equal(await getClaim(tx, id), null)
       assert.equal((await tx`select 1 from claim where service_case_id = ${id}`).length, 0)
+
+      // Un usuario del portal de otra empresa, tampoco.
+      await tx`reset role`
+      const ajena = uno(await tx<Id[]>`insert into party (kind) values ('ORGANIZATION') returning id`).id
+      const portal = uno(await tx<Id[]>`
+        insert into app_user (email, status, auth_provider, role) values ('cliente@sintetico.test', 'ACTIVE', 'google', 'CLIENTE') returning id`).id
+      await tx`
+        insert into client_assignment (user_id, client_party_id, valid)
+        values (${portal}, ${ajena}, tstzrange(now() - interval '1 day', null, '[)'))`
+      await como(tx, portal)
+      assert.equal(await getClaim(tx, id), null)
+      assert.equal((await listClaims(tx, { scope: 'TODOS' })).total, 0)
+      assert.equal((await tx`select 1 from claim where service_case_id = ${id}`).length, 0)
+      assert.equal((await tx`select 1 from service_case_requirement where service_case_id = ${id}`).length, 0)
     })
   })
 
@@ -260,7 +276,7 @@ describe('siniestros (0053)', () => {
       assert.equal(nota.kind, 'NOTA')
       assert.equal(
         nota.body,
-        'Cambió datos del siniestro: Compañía · N.º de siniestro: — → 4567890 · Tipo · Fecha del evento: 2026-12-03 → 2026-12-02 · Hora: 18:30 → — · Relato · Monto estimado: — → 1500000',
+        'Cambió datos del siniestro: Compañía: Aseguradora Sintética → Otra Sintética · N.º de siniestro: — → 4567890 · Tipo: Choque → Robo · Fecha del evento: 03/12/2026 → 02/12/2026 · Hora: 18:30 → — · Relato · Monto estimado: — → 1500000.00',
       )
 
       // Guardar lo mismo no deja otra nota.
@@ -293,10 +309,19 @@ describe('siniestros (0053)', () => {
 
       await completarYAvanzar(tx, id) // Denuncia → Documentación
       await completarYAvanzar(tx, id) // Documentación → Inspección
+      // El plazo de la compañía corre desde que se entregó la documentación completa, en día argentino.
       const enInspeccion = await leer(tx, id)
-      const documentacion = enInspeccion.case.requirements.filter((r) => r.stage === 'DOCUMENTACION').map((r) => r.doneAt ?? '')
-      assert.equal(enInspeccion.documentationCompleteAt, documentacion.sort().at(-1))
+      const entregada = enInspeccion.case.requirements.find((r) => r.name === DOCUMENTATION_DELIVERED_REQUIREMENT)?.doneAt ?? null
+      const [dia] = await tx<{ dia: string }[]>`
+        select to_char(${entregada}::timestamptz at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD') as dia`
+      assert.equal(enInspeccion.documentationCompleteAt, dia?.dia)
       await completarYAvanzar(tx, id, true) // Inspección (No aplica) → Liquidación
+      // Cuando la compañía liquida o rechaza, el plazo deja de correr.
+      assert.equal((await leer(tx, id)).insurerResponded, false)
+      const respuesta = (await leer(tx, id)).case.requirements.find((r) => r.name === INSURER_RESPONSE_REQUIREMENT)
+      assert.ok(respuesta)
+      await setClaimRequirementDone(tx, respuesta.id, true)
+      assert.equal((await leer(tx, id)).insurerResponded, true)
       await completarYAvanzar(tx, id) // Liquidación → Pago o rechazo
 
       await tx`savepoint s2`
@@ -309,6 +334,7 @@ describe('siniestros (0053)', () => {
 
       const s = await leer(tx, id)
       assert.deepEqual([s.stage, s.status, s.outcome, s.settledAmount], ['CIERRE', 'CERRADA', 'Pagó $ 850.000 por transferencia', '850000.00'])
+      assert.ok(s.case.events.some((e) => e.kind === 'NOTA' && e.body === 'Monto liquidado: — → 850000.00'))
       assert.equal((await listClaims(tx)).total, 0)
       const historial = await listClaims(tx, { scope: 'CERRADOS', text: '998877' })
       assert.deepEqual(historial.claims.map((c) => c.id), [id])

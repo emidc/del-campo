@@ -60,12 +60,12 @@ describe('siniestros de Zoho', () => {
       const poliza = uno(await tx<{ id: string }[]>`insert into policy (insurer_id, policy_number) values (${insurer}, '12.345') returning id`).id
       await tx`
         insert into policy_version (policy_id, version_number, effective_from, holder_party_id, term_start_date, term_end_date, renewal_mode, status, source_event_type)
-        values (${poliza}, 1, '2024-01-01', ${otra}, '2024-01-01', '2025-01-01', 'MANUAL', 'ACTIVE', 'ISSUANCE')
+        values (${poliza}, 1, '2024-01-01', ${empresa}, '2024-01-01', '2025-01-01', 'MANUAL', 'ACTIVE', 'ISSUANCE')
       `
       const usuario = uno(
         await tx<{ id: string }[]>`insert into app_user (email, status, auth_provider, role) values ('emi@sintetico.test', 'ACTIVE', 'google', 'ADMINISTRADOR') returning id`,
       ).id
-      const vinculos = new Map([['Cuentas:cta-1', empresa]])
+      const vinculos = new Map([['Cuentas:cta-1', empresa], ['Cuentas:cta-2', otra]])
       const filas = [
         // Cerrado, cliente por la Cuenta, póliza encontrada por compañía y número.
         base('z-1', {
@@ -78,34 +78,51 @@ describe('siniestros de Zoho', () => {
         base('z-3', { Estado: 'Apertura', 'Cuenta.id': 'cta-1', 'Número de Poliza': '999', Compañía: 'Compañía Inexistente' }),
         // Sin cliente: no se importa.
         base('z-4', { 'Contacto.id': 'nadie' }),
+        // Otro cliente con el número de la póliza de la empresa: no se enlaza. Estado, moneda y
+        // monto que no se entienden quedan en el resumen.
+        base('z-5', { Estado: 'Pendiente', 'Cuenta.id': 'cta-2', 'Número de Poliza': '12345', Moneda: 'EUR', 'Valor Estimado': '45.000,50' }),
       ]
 
-      const prueba = await importarSiniestros(tx, filas, vinculos, usuario, false)
+      // La prueba carga en una transacción que se revierte: no queda nada.
+      let prueba: Awaited<ReturnType<typeof importarSiniestros>> | undefined
+      try {
+        await tx.savepoint(async (sp) => {
+          prueba = await importarSiniestros(sp, filas, vinculos, usuario)
+          throw new Rollback()
+        })
+      } catch (error) {
+        if (!(error instanceof Rollback)) throw error
+      }
       assert.deepEqual(prueba, {
-        leidos: 4,
+        leidos: 5,
         yaImportados: 0,
-        aImportar: 3,
+        aImportar: 4,
         cerrados: 1,
-        abiertosPorEtapa: { DOCUMENTACION: 1, DENUNCIA: 1 },
-        clientePorVinculo: 2,
+        abiertosPorEtapa: { DOCUMENTACION: 1, DENUNCIA: 2 },
+        clientePorVinculo: 3,
         clientePorPoliza: 1,
         sinCliente: 1,
         conPoliza: 2,
         polizaSinEncontrar: 1,
+        polizaDeOtroCliente: 1,
         companiasSinEncontrar: ['Compañía Inexistente'],
+        sinClienteIds: ['z-4'],
+        estadosDesconocidos: ['Pendiente'],
+        monedasDesconocidas: ['EUR'],
+        ilegibles: ['z-5: Valor Estimado'],
       })
       assert.equal((await tx`select 1 from claim where source_system = 'Zoho'`).length, 0)
 
-      await importarSiniestros(tx, filas, vinculos, usuario, true)
+      await importarSiniestros(tx, filas, vinculos, usuario)
       const cargados = await tx<{ id: string; zoho: string }[]>`
         select service_case_id::text as id, source_record_id as zoho from claim where source_system = 'Zoho' order by source_record_id`
-      assert.deepEqual(cargados.map((c) => c.zoho), ['z-1', 'z-2', 'z-3'])
+      assert.deepEqual(cargados.map((c) => c.zoho), ['z-1', 'z-2', 'z-3', 'z-5'])
 
       // Se leen como cualquier siniestro (con el rol de la app: el admin ve todo).
       await tx`select set_config('authz.usuario_id', ${usuario}, true)`
       await tx`set local role broker_app`
-      const [z1, z2, z3] = await Promise.all(cargados.map((c) => getClaim(tx, c.id)))
-      assert.ok(z1 && z2 && z3)
+      const [z1, z2, z3, z5] = await Promise.all(cargados.map((c) => getClaim(tx, c.id)))
+      assert.ok(z1 && z2 && z3 && z5)
       assert.deepEqual(
         [z1.status, z1.stage, z1.partyId, z1.policyId, z1.claimNumber, z1.settledAmount, z1.imported, z1.title],
         ['CERRADA', 'CIERRE', empresa, poliza, 'S-1', '16900.00', true, 'Choque · 28/02/2024'],
@@ -122,14 +139,15 @@ describe('siniestros de Zoho', () => {
         [['LIQUIDADOR', 'Estudio Sintético', 'liq@sintetico.test']],
       )
 
-      assert.deepEqual([z2.status, z2.stage, z2.partyId, z2.eventType], ['EN_CURSO', 'DOCUMENTACION', otra, 'CRISTALES'])
+      assert.deepEqual([z2.status, z2.stage, z2.partyId, z2.policyId, z2.eventType], ['EN_CURSO', 'DOCUMENTACION', empresa, poliza, 'CRISTALES'])
       assert.deepEqual([z3.stage, z3.policyId, z3.policyNumber, z3.insurerId], ['DENUNCIA', null, '999', null])
-      assert.deepEqual((await listClaims(tx)).claims.map((c) => c.id).sort(), [z2.id, z3.id].sort())
+      assert.deepEqual([z5.status, z5.stage, z5.partyId, z5.policyId, z5.policyNumber, z5.currency], ['EN_CURSO', 'DENUNCIA', otra, null, '12345', 'ARS'])
+      assert.deepEqual((await listClaims(tx)).claims.map((c) => c.id).sort(), [z2.id, z3.id, z5.id].sort())
 
       await tx`reset role`
-      const otraVez = await importarSiniestros(tx, filas, vinculos, usuario, true)
-      assert.deepEqual([otraVez.yaImportados, otraVez.aImportar], [3, 0])
-      assert.equal((await tx`select 1 from claim where source_system = 'Zoho'`).length, 3)
+      const otraVez = await importarSiniestros(tx, filas, vinculos, usuario)
+      assert.deepEqual([otraVez.yaImportados, otraVez.aImportar], [4, 0])
+      assert.equal((await tx`select 1 from claim where source_system = 'Zoho'`).length, 4)
     })
   })
 })

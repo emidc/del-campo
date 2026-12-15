@@ -6,7 +6,11 @@
 // el «ID de registro»: correrlo dos veces no duplica nada. El cliente se encuentra por el
 // vínculo con Zoho de la Cuenta y, si no, del Contacto (`party_source_link`, que puede venir
 // de otra base); si no hay vínculo, por el tomador de la póliza encontrada. La póliza, por
-// compañía y número.
+// compañía y número, y sólo si es del cliente: si el número es de una póliza de otro cliente,
+// queda como referencia sin enlazar.
+//
+// Siempre carga: la prueba la hace quien llama, en una transacción que después revierte, así
+// la prueba pasa por los mismos controles de la base que la carga de verdad.
 //
 // Etapa: «Cierre» entra cerrado, en Cierre; «Apertura», en Denuncia; «Seguimiento», en la
 // etapa más avanzada que tenga un tilde de Zoho, como mínimo Documentación. Los tildes de
@@ -161,7 +165,18 @@ export interface PlanDeSiniestro {
   readonly nota: string
   /** Nombres de los requisitos de fábrica que Zoho tenía tildados. */
   readonly cumplidos: readonly string[]
+  /** El «Estado» de Zoho si no es Apertura, Seguimiento ni Cierre (entra abierto, en Denuncia). */
+  readonly estadoDesconocido: string | null
+  /** La «Moneda» de Zoho si no es ARS ni USD (entra en pesos). */
+  readonly monedaDesconocida: string | null
+  /** Campos con valor en Zoho que no se pudieron leer y entran vacíos. */
+  readonly ilegibles: readonly string[]
 }
+
+const ESTADOS_CONOCIDOS = new Set(['apertura', 'seguimiento', 'cierre'])
+
+/** Un monto escrito como cero no se pierde: se descarta a propósito. */
+const esCero = (valor: string | undefined): boolean => /^0+(\.0+)?$/.test((valor ?? '').trim())
 
 /** Lo que se carga de una fila del export; `null` si la fila no tiene «ID de registro». */
 export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
@@ -186,6 +201,17 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
   ]
     .filter((x) => x !== null)
     .join('\n')
+  const estimado = montoDeZoho(f[CAMPOS_SINIESTRO.valorEstimado])
+  const liquidado = montoDeZoho(f[CAMPOS_SINIESTRO.montoLiquidacion])
+  const lecturas: readonly (readonly [string, string | null])[] = [
+    [CAMPOS_SINIESTRO.valorEstimado, estimado],
+    [CAMPOS_SINIESTRO.montoLiquidacion, liquidado],
+    [CAMPOS_SINIESTRO.fechaYHora, fecha],
+  ]
+  const ilegibles = lecturas
+    .filter(([campo, leido]) => leido === null && texto(f, campo) !== null && !esCero(f[campo]))
+    .map(([campo]) => campo)
+  const moneda = (f[CAMPOS_SINIESTRO.moneda] ?? '').trim().toUpperCase()
   return {
     zohoId,
     cerrado: estado === 'cierre',
@@ -203,12 +229,15 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
     lugar: corto(texto(f, CAMPOS_SINIESTRO.ubicacion), 300),
     relato: corto(texto(f, CAMPOS_SINIESTRO.relato), 5000),
     causa: corto(texto(f, CAMPOS_SINIESTRO.causa), 500),
-    estimado: montoDeZoho(f[CAMPOS_SINIESTRO.valorEstimado]),
-    liquidado: montoDeZoho(f[CAMPOS_SINIESTRO.montoLiquidacion]),
-    moneda: (f[CAMPOS_SINIESTRO.moneda] ?? '').trim().toUpperCase() === 'USD' ? 'USD' : 'ARS',
+    estimado,
+    liquidado,
+    moneda: moneda === 'USD' ? 'USD' : 'ARS',
     liquidador: estudio === null ? null : { nombre: estudio, contacto: contactoLiquidador === '' ? null : contactoLiquidador.slice(0, 200) },
     nota,
     cumplidos: cumplidos.map(([, nombre]) => nombre),
+    estadoDesconocido: ESTADOS_CONOCIDOS.has(estado) ? null : (texto(f, CAMPOS_SINIESTRO.estado) ?? '(vacío)'),
+    monedaDesconocida: moneda === '' || moneda === 'ARS' || moneda === 'USD' ? null : moneda,
+    ilegibles,
   }
 }
 
@@ -226,7 +255,15 @@ export interface ResumenDeSiniestros {
   readonly sinCliente: number
   readonly conPoliza: number
   readonly polizaSinEncontrar: number
+  /** El número es de una póliza de otro cliente: no se enlaza, queda el número. */
+  readonly polizaDeOtroCliente: number
   readonly companiasSinEncontrar: readonly string[]
+  /** «ID de registro» de Zoho de los que no se importan por no tener cliente en la base. */
+  readonly sinClienteIds: readonly string[]
+  readonly estadosDesconocidos: readonly string[]
+  readonly monedasDesconocidas: readonly string[]
+  /** «ID de registro: campo» de lo que tenía valor en Zoho y entra vacío. */
+  readonly ilegibles: readonly string[]
 }
 
 interface Destino {
@@ -238,15 +275,15 @@ interface Destino {
 }
 
 /**
- * Planifica (y con `aplicar` carga) los siniestros de Zoho. `usuario` es el integrante a
- * cuyo nombre quedan el alta y los tildes importados.
+ * Carga los siniestros de Zoho y cuenta qué hizo con cada uno. `usuario` es el integrante a
+ * cuyo nombre quedan el alta y los tildes importados. Para probar sin cargar, llamarla dentro
+ * de una transacción y revertirla.
  */
 export const importarSiniestros = async (
   sql: Ejecutor,
   filas: readonly Fila[],
   vinculos: ReadonlyMap<string, string>,
   usuario: string,
-  aplicar: boolean,
 ): Promise<ResumenDeSiniestros> => {
   const planes = filas.map(planDeSiniestro).filter((p): p is PlanDeSiniestro => p !== null)
   const yaEstan = new Set(
@@ -286,34 +323,38 @@ export const importarSiniestros = async (
   const companiasSinEncontrar = new Set<string>()
   let clientePorVinculo = 0
   let clientePorPoliza = 0
-  let sinCliente = 0
+  const sinClienteIds: string[] = []
   let conPoliza = 0
   let polizaSinEncontrar = 0
+  let polizaDeOtroCliente = 0
   for (const plan of nuevos) {
     const insurerId = companiaDe(plan.compania)
     if (plan.compania !== null && insurerId === null) companiasSinEncontrar.add(plan.compania)
     const porVinculo = vinculo('Cuentas', plan.cuentaId) ?? vinculo('Contactos', plan.contactoId)
     const mismas = plan.numeroDePoliza === null ? [] : polizas.filter((p) => p.numero === numero(plan.numeroDePoliza ?? ''))
+    // Con cliente por vínculo, sólo sus pólizas: nunca se cuelga un siniestro de la póliza de otro.
+    const delCliente = porVinculo === undefined ? mismas : mismas.filter((p) => p.tomador === porVinculo)
     const poliza =
-      mismas.find((p) => insurerId !== null && p.insurer_id === insurerId) ??
-      (porVinculo === undefined ? undefined : mismas.find((p) => p.tomador === porVinculo))
+      delCliente.find((p) => insurerId !== null && p.insurer_id === insurerId) ??
+      (porVinculo === undefined ? undefined : delCliente[0])
     const partyId = porVinculo ?? poliza?.tomador ?? null
     if (partyId === null) {
-      sinCliente += 1
+      sinClienteIds.push(plan.zohoId)
       continue
     }
     if (porVinculo === undefined) clientePorPoliza += 1
     else clientePorVinculo += 1
-    if (poliza === undefined) {
-      if (plan.numeroDePoliza !== null) polizaSinEncontrar += 1
-    } else conPoliza += 1
+    if (poliza !== undefined) conPoliza += 1
+    else if (delCliente.length < mismas.length) polizaDeOtroCliente += 1
+    else if (plan.numeroDePoliza !== null) polizaSinEncontrar += 1
     destinos.push({ plan, id: randomUUID(), partyId, policyId: poliza?.id ?? null, insurerId: insurerId ?? (poliza?.insurer_id ?? null) })
   }
 
   const abiertosPorEtapa: Partial<Record<ClaimStage, number>> = {}
   for (const d of destinos.filter((x) => !x.plan.cerrado)) abiertosPorEtapa[d.plan.etapa] = (abiertosPorEtapa[d.plan.etapa] ?? 0) + 1
 
-  if (aplicar && destinos.length > 0) await cargar(sql, destinos, usuario)
+  if (destinos.length > 0) await cargar(sql, destinos, usuario)
+  const importados = destinos.map((d) => d.plan)
 
   return {
     leidos: planes.length,
@@ -323,10 +364,15 @@ export const importarSiniestros = async (
     abiertosPorEtapa,
     clientePorVinculo,
     clientePorPoliza,
-    sinCliente,
+    sinCliente: sinClienteIds.length,
     conPoliza,
     polizaSinEncontrar,
+    polizaDeOtroCliente,
     companiasSinEncontrar: [...companiasSinEncontrar].sort(),
+    sinClienteIds,
+    estadosDesconocidos: [...new Set(importados.map((p) => p.estadoDesconocido).filter((e) => e !== null))].sort(),
+    monedasDesconocidas: [...new Set(importados.map((p) => p.monedaDesconocida).filter((m) => m !== null))].sort(),
+    ilegibles: importados.flatMap((p) => p.ilegibles.map((campo) => `${p.zohoId}: ${campo}`)),
   }
 }
 

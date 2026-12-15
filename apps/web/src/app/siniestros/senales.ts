@@ -3,6 +3,7 @@
 // puras, sin base, para poder probarlas.
 
 import type { ClaimStage, ClaimSummary, ServiceCaseStatus } from '@del-campo/api'
+import { ETAPAS_DE_SINIESTRO } from '@del-campo/api'
 
 /** Días que tiene la compañía para pronunciarse desde la documentación completa (art. 56, Ley 17.418). */
 export const DIAS_DE_LA_COMPANIA = 30
@@ -27,12 +28,15 @@ export interface Plazo {
   readonly faltan: number
 }
 
-/** El plazo de la compañía, mientras corre: siniestro abierto, en Inspección o Liquidación, con la documentación completa. */
+/**
+ * El plazo de la compañía, mientras corre: siniestro abierto, en Inspección o Liquidación, con
+ * la documentación completa y sin que la compañía haya liquidado o rechazado.
+ */
 export const plazoDeLaCompania = (
-  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt'>,
+  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded'>,
   hoy: string,
 ): Plazo | null => {
-  if (s.status === 'CERRADA' || !esperaALaCompania(s.stage) || s.documentationCompleteAt === null) return null
+  if (s.status === 'CERRADA' || !esperaALaCompania(s.stage) || s.documentationCompleteAt === null || s.insurerResponded) return null
   const vence = sumarDias(s.documentationCompleteAt, DIAS_DE_LA_COMPANIA)
   return { vence, faltan: diasEntre(hoy, vence) }
 }
@@ -49,18 +53,18 @@ export type Senal =
   | { readonly tipo: 'FALTA'; readonly texto: string }
   | { readonly tipo: 'LISTO'; readonly texto: string }
 
-const ETAPA_SIGUIENTE: Readonly<Record<ClaimStage, string | null>> = {
-  DENUNCIA: 'Documentación',
-  DOCUMENTACION: 'Inspección',
-  INSPECCION: 'Liquidación',
-  LIQUIDACION: 'Pago o rechazo',
+const ETAPA_SIGUIENTE: Readonly<Record<ClaimStage, ClaimStage | null>> = {
+  DENUNCIA: 'DOCUMENTACION',
+  DOCUMENTACION: 'INSPECCION',
+  INSPECCION: 'LIQUIDACION',
+  LIQUIDACION: 'PAGO',
   PAGO: null,
   CIERRE: null,
 }
 
 /** Una sola señal por tarjeta, en este orden: venció el plazo de la compañía, qué falta, o listo para avanzar. */
 export const senalDeTarjeta = (
-  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'firstPending' | 'stageTotal' | 'stageDone'>,
+  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded' | 'firstPending' | 'stageTotal' | 'stageDone'>,
   hoy: string,
 ): Senal => {
   const plazo = plazoDeLaCompania(s, hoy)
@@ -73,11 +77,11 @@ export const senalDeTarjeta = (
     return { tipo: 'FALTA', texto: `Falta: ${s.firstPending}${mas > 0 ? ` y ${String(mas)} más` : ''}` }
   }
   const siguiente = ETAPA_SIGUIENTE[s.stage]
-  return { tipo: 'LISTO', texto: siguiente === null ? 'Listo para cerrar' : `Listo para avanzar a ${siguiente}` }
+  return { tipo: 'LISTO', texto: siguiente === null ? 'Listo para cerrar' : `Listo para avanzar a ${ETAPAS_DE_SINIESTRO[siguiente]}` }
 }
 
 /** Dentro de cada columna: primero los de plazo vencido, después los que llevan más tiempo sin movimiento. */
-export const ordenDelTablero = <T extends Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'lastActivityAt'>>(
+export const ordenDelTablero = <T extends Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded' | 'lastActivityAt'>>(
   lista: readonly T[],
   hoy: string,
 ): T[] =>
@@ -99,16 +103,18 @@ export const ESPERAS: readonly (readonly [Espera, string, ServiceCaseStatus])[] 
   ['CLIENTE', 'Esperando al cliente', 'ESPERANDO_CLIENTE'],
 ]
 
-/** «Siniestro de La Segunda n.º 123 · Choque · 03/12/2026 · en Documentación»: lo que el cliente pregunta, listo para mandar. */
+/**
+ * El estado del siniestro en palabras para el cliente, listo para pegar en WhatsApp. No nombra
+ * requisitos internos: dice en qué etapa está y quién tiene que mover. Saluda por el nombre
+ * sólo a una persona.
+ */
 export const novedadesParaElCliente = (s: {
-  readonly partyName: string | null
+  readonly nombre: string | null
   readonly insurerName: string | null
   readonly claimNumber: string | null
   readonly etapa: string
   readonly espera: Espera
-  readonly falta: string | null
 }): string => {
-  const nombre = (s.partyName ?? '').split(' ')[0] ?? ''
   const siniestro = [
     'tu siniestro',
     s.claimNumber === null ? null : `n.º ${s.claimNumber}`,
@@ -120,9 +126,7 @@ export const novedadesParaElCliente = (s: {
     s.espera === 'COMPANIA'
       ? 'Estamos esperando la respuesta de la compañía.'
       : s.espera === 'CLIENTE'
-        ? `Para seguir necesitamos de vos: ${s.falta ?? 'la documentación pendiente'}.`
-        : s.falta === null
-          ? 'Estamos avanzando con la siguiente etapa.'
-          : `Lo próximo es: ${s.falta}.`
-  return `Hola${nombre === '' ? '' : ` ${nombre}`}, te cuento cómo va ${siniestro}: está en la etapa de ${s.etapa}. ${espera} Cualquier cosa, escribinos.`
+        ? 'Para seguir, necesitamos lo que te pedimos.'
+        : 'Lo estamos gestionando nosotros.'
+  return `Hola${s.nombre === null ? '' : ` ${s.nombre}`}, te cuento cómo va ${siniestro}: está en la etapa de ${s.etapa}. ${espera} Cualquier cosa, escribinos.`
 }

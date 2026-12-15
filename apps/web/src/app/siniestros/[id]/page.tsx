@@ -243,6 +243,7 @@ export default async function SiniestroPage({
                     >
                       <span className="paso__nombre">{ETAPAS_DE_SINIESTRO[etapa]}</span>
                       <span className="paso__cuenta">{reqs.length === 0 ? '—' : `${String(hechos)}/${String(reqs.length)}`}</span>
+                      {etapa === etapaVista ? <span className="sr">, se muestran sus requisitos</span> : null}
                     </Link>
                   </li>
                 )
@@ -296,7 +297,7 @@ export default async function SiniestroPage({
                 <>
                   <details className="agregar-requisito">
                     <summary>+ Agregar requisito a esta etapa</summary>
-                    <form action={agregarRequisitoAEtapa} className="formulario-compacto">
+                    <form action={agregarRequisitoAEtapa} className="formulario-compacto formulario-compacto--dos">
                       <input type="hidden" name="id" value={s.id} />
                       <input type="hidden" name="etapa" value={s.stage} />
                       <label className="sr" htmlFor="requisito-nuevo">
@@ -396,7 +397,7 @@ export default async function SiniestroPage({
 
           <section className="tarjeta" aria-labelledby="actividad">
             <h2 id="actividad">Actividad</h2>
-            <form action={anotar} className="formulario-compacto formulario-compacto--nota">
+            <form action={anotar} className="formulario-compacto formulario-compacto--dos">
               <input type="hidden" name="id" value={s.id} />
               <label className="sr" htmlFor="nota">
                 Nota
@@ -545,7 +546,7 @@ export default async function SiniestroPage({
                   </p>
                   {abierto ? (
                     <>
-                      <form action={contactoDeHoy} className="formulario-compacto">
+                      <form action={contactoDeHoy} className="formulario-compacto formulario-compacto--dos">
                         <input type="hidden" name="id" value={s.id} />
                         <input type="hidden" name="interlocutor" value={k.id} />
                         <label className="sr" htmlFor={`hable-${k.id}`}>
@@ -618,12 +619,11 @@ export default async function SiniestroPage({
               <CopiarTexto
                 boton="Copiar para WhatsApp"
                 texto={novedadesParaElCliente({
-                  partyName: s.partyName,
+                  nombre: s.partyFirstName,
                   insurerName: s.insurerName,
                   claimNumber: s.claimNumber,
                   etapa: ETAPAS_DE_SINIESTRO[s.stage],
                   espera,
-                  falta: pendientesActual[0]?.name ?? null,
                 })}
               />
             </section>

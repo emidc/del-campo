@@ -134,7 +134,8 @@ export default async function PartePage({
       responsableDeMensajes(principal, id),
       notasDeCliente(principal, id),
       automotoresDeCliente(principal, id),
-      siniestros(principal, { scope: 'TODOS', partyId: id, limit: 500 }),
+      // La lista sólo para su pestaña: el resto de la ficha usa los conteos de `siniestralidad`.
+      pedida === 'siniestros' ? siniestros(principal, { scope: 'TODOS', partyId: id, limit: 500 }) : Promise.resolve(null),
       siniestralidad(principal, { partyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
     ]),
   )
@@ -603,7 +604,7 @@ export default async function PartePage({
             </Link>
           </div>
           {lineaDeSiniestralidad === null ? null : <p className="meta">{lineaDeSiniestralidad}.</p>}
-          {susSiniestros.claims.length === 0 ? (
+          {susSiniestros === null || susSiniestros.claims.length === 0 ? (
             <p className="meta">Este cliente no tiene siniestros.</p>
           ) : (
             <TablaDeSiniestros siniestros={susSiniestros.claims} conCliente={false} />

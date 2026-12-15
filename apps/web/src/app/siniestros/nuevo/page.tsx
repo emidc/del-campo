@@ -1,4 +1,4 @@
-import { CLAIM_EVENT_TYPES, TIPOS_DE_SINIESTRO, companiasActivas, latestBatch, party, policy, search } from '@del-campo/api'
+import { CLAIM_EVENT_TYPES, TIPOS_DE_SINIESTRO, companiasActivas, esUuid, latestBatch, party, policy, search } from '@del-campo/api'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -26,8 +26,11 @@ export default async function NuevoSiniestroPage({
   const principal = await requireAdmitted()
   const parametros = await searchParams
   const asOf = fechaDeHoy()
-  const polizaId = uno(parametros.poliza)
-  const parametroParte = uno(parametros.parte)
+  const polizaPedida = uno(parametros.poliza)
+  const partePedida = uno(parametros.parte)
+  // Un id que no es UUID (un enlace viejo o vacío) vuelve a la búsqueda en vez de fallar.
+  const polizaId = polizaPedida !== undefined && esUuid(polizaPedida) ? polizaPedida : undefined
+  const parametroParte = partePedida !== undefined && esUuid(partePedida) ? partePedida : undefined
   const buscado = (uno(parametros.q) ?? '').trim().slice(0, 60)
 
   if (polizaId === undefined && parametroParte === undefined) {
@@ -61,32 +64,34 @@ export default async function NuevoSiniestroPage({
         {buscado === '' ? null : candidatos.length === 0 ? (
           <p className="estado">No hay pólizas con ese número o patente.</p>
         ) : (
-          <table className="tabla-siniestros">
-            <thead>
-              <tr>
-                <th>Póliza</th>
-                <th>Compañía</th>
-                <th>Cliente</th>
-                <th aria-label="Acción" />
-              </tr>
-            </thead>
-            <tbody>
-              {candidatos.map((c) => (
-                <tr key={c.policyId}>
-                  <td>{c.policyNumber}</td>
-                  <td>{c.insurer.name}</td>
-                  <td>{c.holder?.displayName ?? '—'}</td>
-                  <td>
-                    {c.holder === null ? (
-                      'Sin tomador'
-                    ) : (
-                      <Link href={`/siniestros/nuevo?poliza=${c.policyId}`}>Denunciar en esta póliza</Link>
-                    )}
-                  </td>
+          <div className="desborde">
+            <table className="tabla-siniestros">
+              <thead>
+                <tr>
+                  <th>Póliza</th>
+                  <th>Compañía</th>
+                  <th>Cliente</th>
+                  <th aria-label="Acción" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {candidatos.map((c) => (
+                  <tr key={c.policyId}>
+                    <td>{c.policyNumber}</td>
+                    <td>{c.insurer.name}</td>
+                    <td>{c.holder?.displayName ?? '—'}</td>
+                    <td>
+                      {c.holder === null ? (
+                        'Sin tomador'
+                      ) : (
+                        <Link href={`/siniestros/nuevo?poliza=${c.policyId}`}>Denunciar en esta póliza</Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </main>
     )
@@ -169,7 +174,7 @@ export default async function NuevoSiniestroPage({
         <div className="campo">
           <label htmlFor="compania">Compañía</label>
           <select id="compania" name="compania" defaultValue={companiaInicial}>
-            <option value="">{vistaPoliza === null ? 'La de la póliza' : 'Sin compañía'}</option>
+            {vistaPoliza === null ? <option value="">La de la póliza, si hay</option> : null}
             {companias.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}

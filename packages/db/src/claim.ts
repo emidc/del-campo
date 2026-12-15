@@ -48,6 +48,11 @@ export type ClaimCurrency = 'ARS' | 'USD'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** El requisito de fábrica que marca la documentación completa: desde ahí corren los 30 días de la compañía. */
+export const DOCUMENTATION_DELIVERED_REQUIREMENT = 'Documentación completa entregada a la compañía o al liquidador'
+/** El requisito de fábrica que marca que la compañía se pronunció: ahí deja de correr el plazo. */
+export const INSURER_RESPONSE_REQUIREMENT = 'Liquidación o rechazo de la compañía'
+
 export interface ClaimSummary {
   readonly id: string
   readonly title: string
@@ -63,6 +68,8 @@ export interface ClaimSummary {
   readonly claimNumber: string | null
   readonly eventType: ClaimEventType | null
   readonly occurredOn: string | null
+  /** La fecha del hecho o, si no se cargó, la de la denuncia, en hora argentina: `AAAA-MM-DD`. */
+  readonly claimDate: string
   readonly assignedUserId: string | null
   readonly assignedEmail: string | null
   readonly assignedToMe: boolean
@@ -71,9 +78,14 @@ export interface ClaimSummary {
   readonly stageTotal: number
   /** El primer requisito pendiente de la etapa actual. */
   readonly firstPending: string | null
-  /** Cuándo quedó completa la documentación: desde ahí corren los 30 días de la compañía. */
+  /**
+   * Sólo en Inspección y Liquidación, abierto: el día (`AAAA-MM-DD`, hora argentina) en que se
+   * entregó la documentación completa. Desde ahí corren los 30 días de la compañía.
+   */
   readonly documentationCompleteAt: string | null
-  /** El último movimiento: un cambio, una nota, un requisito o un contacto. */
+  /** En Inspección o Liquidación, la compañía ya liquidó o rechazó: el plazo dejó de correr. */
+  readonly insurerResponded: boolean
+  /** El último movimiento (un cambio, una nota, un requisito o un contacto), en hora argentina. */
   readonly lastActivityAt: string
   readonly createdAt: string
   readonly closedAt: string | null
@@ -85,6 +97,8 @@ export interface ClaimSummary {
 }
 
 export interface ClaimDetail extends ClaimSummary {
+  /** El primer nombre del cliente si es una persona; `null` si es una empresa. */
+  readonly partyFirstName: string | null
   readonly occurredTime: string | null
   readonly location: string | null
   readonly narrative: string | null
@@ -125,6 +139,7 @@ interface SummaryRow {
   readonly stage: ClaimStage
   readonly party_id: string
   readonly party_name: string | null
+  readonly party_first_name: string | null
   readonly policy_id: string | null
   readonly policy_number: string | null
   readonly insurer_id: string | null
@@ -132,6 +147,7 @@ interface SummaryRow {
   readonly claim_number: string | null
   readonly event_type: ClaimEventType | null
   readonly occurred_on: string | null
+  readonly claim_date: string
   readonly occurred_time: string | null
   readonly location: string | null
   readonly narrative: string | null
@@ -146,6 +162,7 @@ interface SummaryRow {
   readonly stage_total: number
   readonly first_pending: string | null
   readonly documentation_complete_at: string | null
+  readonly insurer_responded: boolean
   readonly last_activity_at: string
   readonly created_at: string
   readonly closed_at: string | null
@@ -168,6 +185,7 @@ const resumen = (r: SummaryRow): ClaimSummary => ({
   claimNumber: r.claim_number,
   eventType: r.event_type,
   occurredOn: r.occurred_on,
+  claimDate: r.claim_date,
   assignedUserId: r.assigned_user_id,
   assignedEmail: r.assigned_email,
   assignedToMe: r.assigned_to_me,
@@ -175,6 +193,7 @@ const resumen = (r: SummaryRow): ClaimSummary => ({
   stageTotal: r.stage_total,
   firstPending: r.first_pending,
   documentationCompleteAt: r.documentation_complete_at,
+  insurerResponded: r.insurer_responded,
   lastActivityAt: r.last_activity_at,
   createdAt: r.created_at,
   closedAt: r.closed_at,
@@ -193,11 +212,13 @@ const seleccion = (sql: QueryExecutor) => sql`
       op.legal_name,
       pa.display_name_cache
     ) as party_name,
+    nullif(split_part(trim(pp.first_name), ' ', 1), '') as party_first_name,
     c.policy_id,
     coalesce(p.policy_number, cl.policy_reference) as policy_number,
     cl.insurer_id, i.canonical_name as insurer_name,
     cl.insurer_claim_number as claim_number, cl.event_type,
     to_char(cl.occurred_on, 'YYYY-MM-DD') as occurred_on,
+    to_char(coalesce(cl.occurred_on, (c.created_at at time zone 'America/Argentina/Buenos_Aires')::date), 'YYYY-MM-DD') as claim_date,
     to_char(cl.occurred_time, 'HH24:MI') as occurred_time,
     cl.location, cl.narrative, cl.cause,
     cl.estimated_amount::text as estimated_amount, cl.settled_amount::text as settled_amount,
@@ -208,16 +229,21 @@ const seleccion = (sql: QueryExecutor) => sql`
     coalesce(etapa.done, 0) as stage_done,
     coalesce(etapa.total, 0) as stage_total,
     etapa.first_pending,
-    case when c.claim_stage in ('INSPECCION', 'LIQUIDACION', 'PAGO', 'CIERRE') then
-      coalesce(
-        (select max(r.done_at) from service_case_requirement r
-          where r.service_case_id = c.id and r.stage = 'DOCUMENTACION'
-          having count(*) filter (where r.done_at is null) = 0),
+    case when c.claim_stage in ('INSPECCION', 'LIQUIDACION') and c.status <> 'CERRADA' then
+      to_char(coalesce(
+        (select r.done_at from service_case_requirement r
+          where r.service_case_id = c.id and r.stage = 'DOCUMENTACION' and not r.not_applicable
+            and r.name = ${DOCUMENTATION_DELIVERED_REQUIREMENT}
+          order by r.done_at desc nulls last limit 1),
         (select max(e.created_at) from service_case_event e
           where e.service_case_id = c.id and e.kind = 'ETAPA' and e.body like 'Documentación →%')
-      )::text
+      ) at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD')
     end as documentation_complete_at,
-    greatest(c.updated_at, cl.updated_at, ultimo.en)::text as last_activity_at,
+    c.claim_stage in ('INSPECCION', 'LIQUIDACION') and exists (
+      select 1 from service_case_requirement r
+      where r.service_case_id = c.id and r.name = ${INSURER_RESPONSE_REQUIREMENT} and r.done_at is not null
+    ) as insurer_responded,
+    to_char(greatest(c.updated_at, cl.updated_at, ultimo.en) at time zone 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD HH24:MI:SS') as last_activity_at,
     c.created_at::text as created_at,
     c.closed_at::text as closed_at,
     c.outcome,
@@ -266,9 +292,8 @@ export const listClaims = async (sql: QueryExecutor, filter: ClaimFilter = {}): 
         or s.party_name ilike ${patron}
         or s.claim_number ilike ${patron}
         or s.policy_number ilike ${patron})
-      and (${filter.year ?? null}::int is null
-        or extract(year from coalesce(s.occurred_on::date, s.created_at::timestamptz::date)) = ${filter.year ?? null}::int)
-    order by coalesce(s.occurred_on::date, s.created_at::timestamptz::date) desc, s.created_at::timestamptz desc
+      and (${filter.year ?? null}::int is null or extract(year from s.claim_date::date) = ${filter.year ?? null}::int)
+    order by s.claim_date desc, s.created_at::timestamptz desc
     limit ${limit} offset ${offset}
   `
   return { claims: rows.map(resumen), total: rows[0]?.total ?? 0 }
@@ -285,6 +310,7 @@ export const getClaim = async (sql: QueryExecutor, id: string): Promise<ClaimDet
   if (caso === null) return null
   return {
     ...resumen(row),
+    partyFirstName: row.party_first_name,
     occurredTime: row.occurred_time,
     location: row.location,
     narrative: row.narrative,
@@ -439,9 +465,25 @@ export const updateClaim = async (sql: QueryExecutor, id: string, data: ClaimDat
       updated_at = now()
     where id = ${id}
   `
-  const largos = new Set<keyof ClaimData>(['narrative', 'cause', 'insurerId', 'eventType', 'currency'])
+  // La historia dice qué había y qué quedó, legible; de los textos largos sólo que cambiaron.
+  const companias = new Map(
+    (
+      await sql<{ id: string; nombre: string }[]>`
+        select id::text as id, canonical_name as nombre from insurer
+        where id = any(${[antes.insurerId, nuevo.insurerId].filter((x) => x !== null)}::uuid[])`
+    ).map((r) => [r.id, r.nombre]),
+  )
+  const legible = (k: keyof ClaimData, v: string | null): string => {
+    if (v === null) return '—'
+    if (k === 'insurerId') return companias.get(v) ?? '—'
+    if (k === 'eventType') return isClaimEventType(v) ? CLAIM_EVENT_TYPE_LABELS[v] : v
+    if (k === 'occurredOn') return fechaLegible(v)
+    if (k === 'estimatedAmount' || k === 'settledAmount') return monto(v) ?? '—'
+    return v
+  }
+  const largos = new Set<keyof ClaimData>(['narrative', 'cause'])
   const detalle = cambios
-    .map((k) => (largos.has(k) ? ETIQUETAS[k] : `${ETIQUETAS[k]}: ${antes[k] ?? '—'} → ${nuevo[k] ?? '—'}`))
+    .map((k) => (largos.has(k) ? ETIQUETAS[k] : `${ETIQUETAS[k]}: ${legible(k, antes[k])} → ${legible(k, nuevo[k])}`))
     .join(' · ')
   await sql`
     insert into service_case_event (service_case_id, kind, body, author_user_id)
@@ -489,8 +531,14 @@ export const closeClaim = async (
   if (actual === null) throw new Error('siniestro inexistente o fuera de alcance')
   if (actual.stage !== 'PAGO' && actual.stage !== 'CIERRE') throw new Error('para cerrar, el siniestro tiene que estar en Pago o rechazo')
   if (actual.stage === 'PAGO') await moveClaimStage(sql, id, 'NEXT')
-  if (settledAmount !== null) {
-    await sql`update claim set settled_amount = ${settledAmount}::numeric, updated_at = now() where service_case_id = ${id}`
+  const anterior = actual.settledAmount === null ? null : Number(actual.settledAmount).toFixed(2)
+  const liquidado = settledAmount === null ? null : Number(settledAmount).toFixed(2)
+  if (liquidado !== null && liquidado !== anterior) {
+    await sql`update claim set settled_amount = ${liquidado}::numeric, updated_at = now() where service_case_id = ${id}`
+    await sql`
+      insert into service_case_event (service_case_id, kind, body, author_user_id)
+      values (${id}, 'NOTA', ${`Monto liquidado: ${anterior ?? '—'} → ${liquidado}`}, authz.usuario())
+    `
   }
   await changeServiceCaseStatus(sql, id, 'CERRADA', outcome)
 }
@@ -516,7 +564,9 @@ export const getClaimRecord = async (
     select cl.event_type,
       count(*)::int as total,
       count(*) filter (where c.status <> 'CERRADA')::int as open,
-      count(*) filter (where coalesce(cl.occurred_on, c.created_at::date) >= ${since}::date)::int as recent
+      count(*) filter (
+        where coalesce(cl.occurred_on, (c.created_at at time zone 'America/Argentina/Buenos_Aires')::date) >= ${since}::date
+      )::int as recent
     from service_case c
     left join claim cl on cl.service_case_id = c.id
     where c.kind = 'SINIESTRO'

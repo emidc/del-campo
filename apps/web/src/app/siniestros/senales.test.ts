@@ -6,7 +6,8 @@ import { diasSinNovedades, esperaDe, novedadesParaElCliente, ordenDelTablero, pl
 const base = {
   stage: 'LIQUIDACION' as const,
   status: 'EN_CURSO' as const,
-  documentationCompleteAt: '2026-11-01 15:00:00+00',
+  documentationCompleteAt: '2026-11-01',
+  insurerResponded: false,
   firstPending: null,
   stageTotal: 2,
   stageDone: 2,
@@ -19,6 +20,9 @@ test('el plazo de la compañía corre 30 días desde la documentación completa,
   assert.equal(plazoDeLaCompania({ ...base, stage: 'DOCUMENTACION' }, '2026-12-05'), null)
   assert.equal(plazoDeLaCompania({ ...base, status: 'CERRADA' }, '2026-12-05'), null)
   assert.equal(plazoDeLaCompania({ ...base, documentationCompleteAt: null }, '2026-12-05'), null)
+  // Cuando la compañía liquidó o rechazó, el plazo deja de correr aunque el asegurado no haya aceptado.
+  assert.equal(plazoDeLaCompania({ ...base, insurerResponded: true }, '2026-12-05'), null)
+  assert.equal(senalDeTarjeta({ ...base, insurerResponded: true }, '2026-12-05').tipo, 'LISTO')
 })
 
 test('una sola señal por tarjeta: plazo vencido, después qué falta, después listo para avanzar', () => {
@@ -55,11 +59,11 @@ test('quién tiene que mover: Abierta y En curso son «nos toca»', () => {
 
 test('las novedades para el cliente dicen etapa y qué se espera', () => {
   assert.equal(
-    novedadesParaElCliente({ partyName: 'Carla Sintética', insurerName: 'La Compañía', claimNumber: '123', etapa: 'Liquidación', espera: 'COMPANIA', falta: null }),
+    novedadesParaElCliente({ nombre: 'Carla', insurerName: 'La Compañía', claimNumber: '123', etapa: 'Liquidación', espera: 'COMPANIA' }),
     'Hola Carla, te cuento cómo va tu siniestro n.º 123 de La Compañía: está en la etapa de Liquidación. Estamos esperando la respuesta de la compañía. Cualquier cosa, escribinos.',
   )
   assert.equal(
-    novedadesParaElCliente({ partyName: null, insurerName: null, claimNumber: null, etapa: 'Documentación', espera: 'CLIENTE', falta: 'Presupuesto o detalle de daños' }),
-    'Hola, te cuento cómo va tu siniestro: está en la etapa de Documentación. Para seguir necesitamos de vos: Presupuesto o detalle de daños. Cualquier cosa, escribinos.',
+    novedadesParaElCliente({ nombre: null, insurerName: null, claimNumber: null, etapa: 'Documentación', espera: 'CLIENTE' }),
+    'Hola, te cuento cómo va tu siniestro: está en la etapa de Documentación. Para seguir, necesitamos lo que te pedimos. Cualquier cosa, escribinos.',
   )
 })

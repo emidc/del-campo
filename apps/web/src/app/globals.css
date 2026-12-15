@@ -5124,7 +5124,7 @@ button.boton-texto:hover {
   font-size: 14px;
 }
 
-.formulario-compacto--nota {
+.formulario-compacto--dos {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 

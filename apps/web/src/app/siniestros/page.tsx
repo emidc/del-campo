@@ -46,7 +46,8 @@ export default async function SiniestrosPage({
     Promise.all([
       latestBatch(principal),
       siniestros(principal, {
-        scope: acotada ? 'TODOS' : historial ? 'CERRADOS' : 'ABIERTOS',
+        // Con una búsqueda se buscan también los abiertos: la compañía llama con un número en curso.
+        scope: acotada || (historial && busqueda !== '') ? 'TODOS' : historial ? 'CERRADOS' : 'ABIERTOS',
         onlyMine: mios && !enTabla,
         ...(cliente === undefined ? {} : { partyId: cliente }),
         ...(poliza === undefined ? {} : { policyId: poliza }),
@@ -101,7 +102,7 @@ export default async function SiniestrosPage({
             {espera === 'COMPANIA' ? <span className="chip">Esperando a la compañía</span> : null}
             {espera === 'CLIENTE' ? <span className="chip">Esperando al cliente</span> : null}
             {plazo !== null && plazo.faltan >= 0 ? <span className="chip">Compañía hasta el {fecha(plazo.vence)}</span> : null}
-            {quieto === null ? null : <span className="chip chip--alerta">Sin novedades hace {quieto} d</span>}
+            {quieto === null ? null : <span className="chip">Sin novedades hace {quieto} d</span>}
             {s.imported ? <span className="chip">De Zoho</span> : null}
           </span>
           {integrante === undefined ? (
@@ -131,8 +132,9 @@ export default async function SiniestrosPage({
           <h1>Siniestros</h1>
           {enTabla ? null : (
             <p className="meta">
-              {lista.length === 1 ? '1 en curso' : `${String(lista.length)} en curso`}
+              {resultado.total === 1 ? '1 en curso' : `${String(resultado.total)} en curso`}
               {sinResponsable > 0 && !mios ? ` · ${String(sinResponsable)} sin responsable` : null}
+              {resultado.total > lista.length ? ` · el tablero muestra los ${String(lista.length)} más recientes` : null}
             </p>
           )}
         </div>
@@ -195,7 +197,10 @@ export default async function SiniestrosPage({
             </p>
           ) : (
             <>
-              <p className="meta">{resultado.total === 1 ? '1 siniestro' : `${String(resultado.total)} siniestros`}, del más reciente al más antiguo.</p>
+              <p className="meta">
+                {resultado.total === 1 ? '1 siniestro' : `${String(resultado.total)} siniestros`}
+                {historial && busqueda !== '' ? ', abiertos y cerrados,' : ''} del más reciente al más antiguo.
+              </p>
               <TablaDeSiniestros siniestros={lista} />
               <Paginacion
                 pagina={pagina}
@@ -211,7 +216,7 @@ export default async function SiniestrosPage({
       ) : lista.length === 0 ? (
         <p className="estado">{mios ? 'No tenés siniestros en curso.' : 'No hay siniestros en curso.'}</p>
       ) : (
-        <div className="tablero-siniestros" aria-label="Siniestros en curso por etapa">
+        <div className="tablero-siniestros" role="region" aria-label="Siniestros en curso por etapa">
           {columnas.map((etapa) => {
             const enEtapa = ordenDelTablero(
               lista.filter((s) => s.stage === etapa),
