@@ -10,6 +10,7 @@ import {
   linkOrganization,
   searchOrganizations,
   searchPersons,
+  todayInMendoza,
   unlinkOrganization,
   updateDriveFolder,
   updateMessageOwner,
@@ -18,6 +19,8 @@ import {
   updateOrganizationActivity,
   updatePartyDescription,
   updatePartyRating,
+  updatePersonBirthDate,
+  updatePersonCuil,
   updatePersonDni,
   updatePersonName,
 } from '@del-campo/db'
@@ -38,6 +41,14 @@ export const editarNombreCon = (conexion: Conexion, principal: Principal, partyI
 
 export const editarDniCon = (conexion: Conexion, principal: Principal, partyId: string, dni: string): Promise<PartyEditResult> =>
   esUuid(partyId) ? conDatos(conexion, principal, (tx) => updatePersonDni(tx, partyId, dni)) : Promise.resolve(noEncontrado)
+
+export const editarCuilCon = (conexion: Conexion, principal: Principal, partyId: string, cuil: string): Promise<PartyEditResult> =>
+  esUuid(partyId) ? conDatos(conexion, principal, (tx) => updatePersonCuil(tx, partyId, cuil)) : Promise.resolve(noEncontrado)
+
+export const editarNacimientoCon = (conexion: Conexion, principal: Principal, partyId: string, fecha: string): Promise<PartyEditResult> =>
+  esUuid(partyId)
+    ? conDatos(conexion, principal, (tx) => updatePersonBirthDate(tx, partyId, fecha, todayInMendoza()))
+    : Promise.resolve(noEncontrado)
 
 export const buscarEmpresasCon = (conexion: Conexion, principal: Principal, texto: string): Promise<OrganizationOption[]> =>
   conDatos(conexion, principal, (tx) => searchOrganizations(tx, texto))
@@ -88,6 +99,9 @@ export const eliminarContactoCon = (conexion: Conexion, principal: Principal, pa
 export const editarNombre = (principal: Principal, partyId: string, nombre: string, apellido: string): Promise<PartyEditResult> =>
   editarNombreCon(sql(), principal, partyId, nombre, apellido)
 export const editarDni = (principal: Principal, partyId: string, dni: string): Promise<PartyEditResult> => editarDniCon(sql(), principal, partyId, dni)
+export const editarCuil = (principal: Principal, partyId: string, cuil: string): Promise<PartyEditResult> => editarCuilCon(sql(), principal, partyId, cuil)
+export const editarNacimiento = (principal: Principal, partyId: string, fecha: string): Promise<PartyEditResult> =>
+  editarNacimientoCon(sql(), principal, partyId, fecha)
 export const buscarEmpresas = (principal: Principal, texto: string): Promise<OrganizationOption[]> => buscarEmpresasCon(sql(), principal, texto)
 export const asociarEmpresa = (principal: Principal, partyId: string, empresaId: string): Promise<PartyEditResult> =>
   asociarEmpresaCon(sql(), principal, partyId, empresaId)

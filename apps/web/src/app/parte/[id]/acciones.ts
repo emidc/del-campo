@@ -19,10 +19,12 @@ import {
   editarActividad,
   editarCalificacion,
   editarCarpeta,
+  editarCuil,
   editarCuit,
   editarDescripcion,
   editarOrigen,
   editarDni,
+  editarNacimiento,
   editarNombre,
   editarRazonSocial,
   editarResponsableDeMensajes,
@@ -115,6 +117,20 @@ export async function guardarDni(_previo: Resultado, form: FormData): Promise<Re
   const parte = parteDe(form)
   if (parte === null) return sinParte
   return deEdicion(parte, await intentar(editarDni(principal, parte, texto(form, 'valor'))))
+}
+
+export async function guardarCuil(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = parteDe(form)
+  if (parte === null) return sinParte
+  return deEdicion(parte, await intentar(editarCuil(principal, parte, texto(form, 'valor'))))
+}
+
+export async function guardarNacimiento(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = parteDe(form)
+  if (parte === null) return sinParte
+  return deEdicion(parte, await intentar(editarNacimiento(principal, parte, texto(form, 'valor'))))
 }
 
 /** Las empresas guardadas que coinciden con lo que se va escribiendo. */
