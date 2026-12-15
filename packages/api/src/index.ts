@@ -202,6 +202,34 @@ export {
 } from './gestiones/interlocutores.ts'
 export type { ClaimContact, ClaimContactRole, NewClaimContact } from './gestiones/interlocutores.ts'
 
+// Siniestros como sección propia (0053).
+export {
+  CLAIM_EVENT_TYPES,
+  TIPOS_DE_SINIESTRO,
+  cerrarSiniestro,
+  claimTitle,
+  denunciarSiniestro,
+  esTipoDeSiniestro,
+  guardarDatosDeSiniestro,
+  marcarNoAplica,
+  resumenDeSiniestralidad,
+  siniestralidad,
+  siniestro,
+  siniestros,
+} from './siniestros/siniestros.ts'
+export type {
+  ClaimCurrency,
+  ClaimData,
+  ClaimDetail,
+  ClaimEventType,
+  ClaimFilter,
+  ClaimPage,
+  ClaimRecord,
+  ClaimScope,
+  ClaimSummary,
+  NewClaim,
+} from './siniestros/siniestros.ts'
+
 // C4-03b: los riesgos de una empresa, leídos de Risk OS con el token entre contextos (D-0071).
 export { leerCuerpo, riesgosDeEmpresa } from './riesgos/cliente.ts'
 export type { DepsRiesgos, ResultadoRiesgos, RiesgoEnFicha, RiesgosVinculados } from './riesgos/cliente.ts'

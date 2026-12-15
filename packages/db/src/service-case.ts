@@ -37,6 +37,8 @@ export interface ServiceCaseRequirement {
   readonly name: string
   readonly doneAt: string | null
   readonly doneByEmail: string | null
+  /** Marcado «No aplica»: cuenta como cumplido para avanzar (0053). */
+  readonly notApplicable: boolean
 }
 
 /** Estados de una propuesta de cotización (0016_cotizacion_propuestas.sql). */
@@ -120,6 +122,8 @@ export interface ServiceCaseFilter {
   readonly onlyMine?: boolean
   /** Un integrante, o `SIN_RESPONSABLE` para las que no tienen. */
   readonly assignedUserId?: string
+  /** Sin los siniestros, que tienen su propia sección. */
+  readonly excludeClaims?: boolean
 }
 
 export interface TeamMember {
@@ -127,12 +131,14 @@ export interface TeamMember {
   readonly email: string
 }
 
-/** Carga de trabajo de un responsable: gestiones abiertas y, de esas, las vencidas. */
+/** Carga de trabajo de un responsable: gestiones abiertas, las vencidas y los siniestros abiertos. */
 export interface Workload {
   readonly userId: string | null
   readonly email: string | null
+  /** Gestiones abiertas que no son siniestros. */
   readonly open: number
   readonly overdue: number
+  readonly claims: number
 }
 
 export interface NewServiceCase {
@@ -244,6 +250,7 @@ export const listServiceCases = async (
       and (${filter.onlyMine !== true} or c.assigned_user_id = authz.usuario())
       and (${!sinResponsable} or c.assigned_user_id is null)
       and (${responsable}::uuid is null or c.assigned_user_id = ${responsable}::uuid)
+      and (${filter.excludeClaims !== true} or c.kind <> 'SINIESTRO')
     order by (c.status = 'CERRADA'), c.due_date nulls last, c.updated_at desc
     limit 500
   `
@@ -272,10 +279,10 @@ export const getServiceCase = async (sql: QueryExecutor, id: string): Promise<Se
     order by e.created_at, e.id
   `
   const requirements = await sql<
-    { id: string; stage: ClaimStage; name: string; done_at: string | null; done_by_email: string | null }[]
+    { id: string; stage: ClaimStage; name: string; done_at: string | null; done_by_email: string | null; not_applicable: boolean }[]
   >`
     select r.id, r.stage, r.name, r.done_at::text as done_at,
-      authz.correo_integrante(r.done_by_user_id) as done_by_email
+      authz.correo_integrante(r.done_by_user_id) as done_by_email, r.not_applicable
     from service_case_requirement r
     where r.service_case_id = ${id}
     order by array_position(${CLAIM_STAGES}::text[], r.stage), r.position, r.created_at
@@ -320,6 +327,7 @@ export const getServiceCase = async (sql: QueryExecutor, id: string): Promise<Se
       name: r.name,
       doneAt: r.done_at,
       doneByEmail: r.done_by_email,
+      notApplicable: r.not_applicable,
     })),
     events: events.map((e) => ({
       id: e.id,
@@ -451,17 +459,18 @@ export const takeServiceCase = async (sql: QueryExecutor, id: string): Promise<v
 
 /** Carga de trabajo por responsable sobre las gestiones abiertas que la persona ve. */
 export const getWorkload = async (sql: QueryExecutor): Promise<Workload[]> => {
-  const rows = await sql<{ user_id: string | null; email: string | null; open: number; overdue: number }[]>`
+  const rows = await sql<{ user_id: string | null; email: string | null; open: number; overdue: number; claims: number }[]>`
     select c.assigned_user_id as user_id,
       authz.correo_integrante(c.assigned_user_id) as email,
-      count(*)::int as open,
-      count(*) filter (where c.due_date < current_date)::int as overdue
+      count(*) filter (where c.kind <> 'SINIESTRO')::int as open,
+      count(*) filter (where c.kind <> 'SINIESTRO' and c.due_date < current_date)::int as overdue,
+      count(*) filter (where c.kind = 'SINIESTRO')::int as claims
     from service_case c
     where c.status <> 'CERRADA'
     group by c.assigned_user_id
     order by count(*) desc, 2 nulls first
   `
-  return rows.map((r) => ({ userId: r.user_id, email: r.email, open: r.open, overdue: r.overdue }))
+  return rows.map((r) => ({ userId: r.user_id, email: r.email, open: r.open, overdue: r.overdue, claims: r.claims }))
 }
 
 export const CLAIM_STAGE_LABELS: Readonly<Record<ClaimStage, string>> = {
@@ -497,7 +506,7 @@ export const moveClaimStage = async (sql: QueryExecutor, id: string, direction: 
   `
 }
 
-/** Marca un requisito como cumplido o lo vuelve a pendiente, y lo deja en la historia. */
+/** Marca un requisito como cumplido o lo vuelve a pendiente (también si era «No aplica»), y lo deja en la historia. */
 export const setClaimRequirementDone = async (sql: QueryExecutor, requirementId: string, done: boolean): Promise<void> => {
   const [r] = await sql<{ service_case_id: string; name: string; done: boolean }[]>`
     select service_case_id, name, done_at is not null as done
@@ -508,7 +517,8 @@ export const setClaimRequirementDone = async (sql: QueryExecutor, requirementId:
   await sql`
     update service_case_requirement
     set done_at = case when ${done} then now() end,
-      done_by_user_id = case when ${done} then authz.usuario() end
+      done_by_user_id = case when ${done} then authz.usuario() end,
+      not_applicable = false
     where id = ${requirementId}
   `
   await sql`

@@ -165,6 +165,32 @@ export {
   updateClaimContact,
 } from './claim-contact.ts'
 export type { ClaimContact, ClaimContactRole, NewClaimContact } from './claim-contact.ts'
+// Siniestros como sección propia (0053).
+export {
+  CLAIM_EVENT_TYPES,
+  CLAIM_EVENT_TYPE_LABELS,
+  claimTitle,
+  closeClaim,
+  createClaim,
+  getClaim,
+  getClaimRecord,
+  isClaimEventType,
+  listClaims,
+  setClaimRequirementNotApplicable,
+  updateClaim,
+} from './claim.ts'
+export type {
+  ClaimCurrency,
+  ClaimData,
+  ClaimDetail,
+  ClaimEventType,
+  ClaimFilter,
+  ClaimPage,
+  ClaimRecord,
+  ClaimScope,
+  ClaimSummary,
+  NewClaim,
+} from './claim.ts'
 export {
   BROKER_OS_SOURCE,
   CONTACT_CHANNELS,

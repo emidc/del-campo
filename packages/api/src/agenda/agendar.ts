@@ -121,7 +121,7 @@ const contenidoDe = async (deps: DependenciasDeAgenda, principal: Principal, que
       ]
         .filter((l) => l !== null)
         .join('\n'),
-      enlace: `${base}/gestiones/${id}`,
+      enlace: `${base}/siniestros/${id}`,
       clave: `siniestro:${id}`,
     }
   })

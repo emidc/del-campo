@@ -21,6 +21,9 @@ import {
   latestBatch,
   party,
   responsableDeMensajes,
+  resumenDeSiniestralidad,
+  siniestralidad,
+  siniestros,
   tareas,
   todayInMendoza,
   automotoresDeCliente,
@@ -33,6 +36,7 @@ import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fechaDeHoy } from '@/lib/criterios'
+import { TablaDeSiniestros } from '@/app/siniestros/TablaDeSiniestros'
 import { fecha, importe, instante } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -63,7 +67,10 @@ import { AsociarContacto, AsociarEmpresa, ConvertirEnCliente, FilaDeContacto, Nu
 
 export const dynamic = 'force-dynamic'
 
-const SECCIONES = ['resumen', 'polizas', 'riesgos', 'gestiones', 'tareas', 'comunicacion', 'notas'] as const
+const SECCIONES = ['resumen', 'polizas', 'riesgos', 'gestiones', 'siniestros', 'tareas', 'comunicacion', 'notas'] as const
+
+/** La siniestralidad del resumen cuenta los últimos tres años. */
+const ANIOS_DE_SINIESTRALIDAD = 3
 type Seccion = (typeof SECCIONES)[number]
 
 const esSeccion = (valor: string | undefined): valor is Seccion =>
@@ -109,11 +116,13 @@ export default async function PartePage({
   const diasPedidos = Number(unico('dias') ?? DIAS_DE_COMUNICACION)
   const dias = Number.isInteger(diasPedidos) && diasPedidos > 0 ? Math.min(diasPedidos, DIAS_MAXIMOS) : DIAS_DE_COMUNICACION
   const tema = temaDeLaUrl(unico('tema'))
-  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores] = await consultar(
+  const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
+  desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
+  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susSiniestros, registro] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
-      gestiones(principal, { onlyMine: false, includeClosed: true, partyId: id }),
+      gestiones(principal, { onlyMine: false, includeClosed: true, partyId: id, excludeClaims: true }),
       tareas(principal, { onlyMine: false, includeDone: true, partyId: id }),
       // WhatsApp y los correos sólo se leen para la pestaña Comunicación.
       pideComunicacion ? comunicacionDeCliente(principal, id, desdeDeLaVentana(dias), tema) : Promise.resolve(null),
@@ -125,6 +134,8 @@ export default async function PartePage({
       responsableDeMensajes(principal, id),
       notasDeCliente(principal, id),
       automotoresDeCliente(principal, id),
+      siniestros(principal, { scope: 'TODOS', partyId: id, limit: 500 }),
+      siniestralidad(principal, { partyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
     ]),
   )
   if (vista === null) notFound()
@@ -137,6 +148,8 @@ export default async function PartePage({
   const seccion: Seccion = pideComunicacion ? 'comunicacion' : esSeccion(pedida) && (pedida !== 'riesgos' || esEmpresa) ? pedida : 'resumen'
   const gestionesAbiertas = susGestiones.filter((g) => g.status !== 'CERRADA').length
   const tareasPendientes = susTareas.filter((t) => t.status !== 'HECHA').length
+  const siniestrosEnCurso = registro.open
+  const lineaDeSiniestralidad = resumenDeSiniestralidad(registro, ANIOS_DE_SINIESTRALIDAD)
   const verArchivadas = unico('archivadas') === '1'
   const notas: NotaDeFicha[] = susNotas.map((n) => ({
     id: n.id,
@@ -161,6 +174,7 @@ export default async function PartePage({
     ['polizas', `Pólizas (${String(polizasVigentes.length)})`],
     ...(esEmpresa ? ([['riesgos', 'Riesgos']] as const) : []),
     ['gestiones', `Gestiones (${String(gestionesAbiertas)})`],
+    ['siniestros', `Siniestros (${String(siniestrosEnCurso)})`],
     ['tareas', `Tareas (${String(tareasPendientes)})`],
     ['comunicacion', 'Comunicación'],
     ['notas', `Notas (${String(notasActivas.length)})`],
@@ -195,6 +209,9 @@ export default async function PartePage({
           {esProspecto ? <ConvertirEnCliente parte={vista.partyId} /> : null}
           <Link className="boton boton--secundario" href={`/tareas/nueva?parte=${id}`}>
             Nueva tarea
+          </Link>
+          <Link className="boton boton--secundario" href={`/siniestros/nuevo?parte=${id}`}>
+            Denunciar siniestro
           </Link>
           <Link className="boton" href={`/gestiones/nueva?parte=${id}`}>
             Nueva gestión
@@ -375,6 +392,13 @@ export default async function PartePage({
               <dt>Gestiones abiertas</dt>
               <dd>
                 <Link href={`/parte/${id}?seccion=gestiones`}>{gestionesAbiertas}</Link>
+              </dd>
+              <dt>Siniestros</dt>
+              <dd>
+                <Link href={`/parte/${id}?seccion=siniestros`}>
+                  {siniestrosEnCurso === 1 ? '1 en curso' : `${String(siniestrosEnCurso)} en curso`}
+                </Link>
+                {lineaDeSiniestralidad === null ? null : <span className="meta"> · {lineaDeSiniestralidad}</span>}
               </dd>
               <dt>Tareas pendientes</dt>
               <dd>
@@ -566,6 +590,23 @@ export default async function PartePage({
                 </tbody>
               </table>
             </div>
+          )}
+        </section>
+      ) : null}
+
+      {seccion === 'siniestros' ? (
+        <section className="tarjeta">
+          <div className="encabezado-tarjeta">
+            <h2>Siniestros</h2>
+            <Link className="boton boton--secundario boton--chico" href={`/siniestros/nuevo?parte=${id}`}>
+              Denunciar siniestro
+            </Link>
+          </div>
+          {lineaDeSiniestralidad === null ? null : <p className="meta">{lineaDeSiniestralidad}.</p>}
+          {susSiniestros.claims.length === 0 ? (
+            <p className="meta">Este cliente no tiene siniestros.</p>
+          ) : (
+            <TablaDeSiniestros siniestros={susSiniestros.claims} conCliente={false} />
           )}
         </section>
       ) : null}

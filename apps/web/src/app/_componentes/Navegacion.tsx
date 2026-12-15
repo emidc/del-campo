@@ -25,6 +25,12 @@ const ICONOS: Record<string, ReactNode> = {
       <path d="M9 7.5V5.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3.5 12.5h17" />
     </>
   ),
+  siniestros: (
+    <>
+      <path d="M12 4.5l8.5 15h-17z" />
+      <path d="M12 10v4.5M12 17v.01" />
+    </>
+  ),
   tareas: (
     <>
       <rect x="4.5" y="4.5" width="15" height="15" rx="2" />
@@ -71,6 +77,7 @@ const SECCIONES = [
   { id: 'clientes', texto: 'Clientes', href: '/clientes', rutas: ['/clientes', '/parte'] },
   { id: 'buscar', texto: 'Pólizas', href: '/buscar', rutas: ['/buscar', '/poliza'] },
   { id: 'gestiones', texto: 'Gestiones', href: '/gestiones', rutas: ['/gestiones'] },
+  { id: 'siniestros', texto: 'Siniestros', href: '/siniestros', rutas: ['/siniestros'] },
   { id: 'tareas', texto: 'Tareas', href: '/tareas', rutas: ['/tareas'] },
   { id: 'renovaciones', texto: 'Renovaciones', href: '/renovaciones', rutas: ['/renovaciones'] },
   { id: 'pagos', texto: 'Pagos', href: '/pagos', rutas: ['/pagos'] },

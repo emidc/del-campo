@@ -6,7 +6,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 export const dynamic = 'force-dynamic'
 
-/** Gestiones abiertas por responsable, sobre las que la persona ve (T-0046). */
+/** Gestiones y siniestros abiertos por responsable, sobre los que la persona ve (T-0046). */
 export default async function EquipoPage() {
   const principal = await requireAdmitted()
   const [lote, carga] = await consultar(Promise.all([latestBatch(principal), cargaDelEquipo(principal)]))
@@ -20,10 +20,12 @@ export default async function EquipoPage() {
 
       <p className="antetitulo">Gestiones</p>
       <h1>Carga del equipo</h1>
-      <p className="meta">Gestiones abiertas por responsable. Vencidas: con fecha de vencimiento anterior a hoy.</p>
+      <p className="meta">
+        Gestiones y siniestros abiertos por responsable. Vencidas: gestiones con fecha de vencimiento anterior a hoy.
+      </p>
 
       {carga.length === 0 ? (
-        <p className="estado">No hay gestiones abiertas.</p>
+        <p className="estado">No hay gestiones ni siniestros abiertos.</p>
       ) : (
         <div className="desborde">
           <table>
@@ -32,6 +34,7 @@ export default async function EquipoPage() {
                 <th>Responsable</th>
                 <th>Abiertas</th>
                 <th>Vencidas</th>
+                <th>Siniestros</th>
               </tr>
             </thead>
             <tbody>
@@ -44,6 +47,13 @@ export default async function EquipoPage() {
                   </td>
                   <td>{fila.open}</td>
                   <td className={fila.overdue > 0 ? 'pendiente' : undefined}>{fila.overdue}</td>
+                  <td>
+                    {fila.claims === 0 ? (
+                      0
+                    ) : (
+                      <Link href={`/siniestros?responsable=${fila.userId ?? 'SIN_RESPONSABLE'}`}>{fila.claims}</Link>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
