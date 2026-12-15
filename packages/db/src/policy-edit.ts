@@ -142,6 +142,7 @@ export const POLICY_FIELDS = [
   'formaPago',
   'renovacion',
   'drive',
+  'carpeta',
 ] as const
 export type PolicyField = (typeof POLICY_FIELDS)[number]
 
@@ -220,6 +221,18 @@ export const updatePolicyField = async (
     await sql`
       insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
       values (authz.usuario(), 'app', 'policy.update_drive', 'policy', ${policyId}, 'ok')`
+    return { kind: 'ok' }
+  }
+
+  if (field === 'carpeta') {
+    const carpeta = valor === '' ? null : classifyDriveUrl(valor)
+    if (carpeta !== null && (!carpeta.ok || carpeta.target !== 'FOLDER' || valor.length > 500))
+      return invalido('Pegá la URL de una carpeta de Drive, como https://drive.google.com/drive/folders/…')
+    const filas = await sql`update policy set drive_folder_url = ${carpeta === null ? null : valor} where id = ${policyId} returning id`
+    if (filas.length === 0) return { kind: 'not_found' }
+    await sql`
+      insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+      values (authz.usuario(), 'app', 'policy.update_drive_folder', 'policy', ${policyId}, 'ok')`
     return { kind: 'ok' }
   }
 

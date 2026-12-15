@@ -398,6 +398,7 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
         'currentVersion',
         'documentReferences',
         'documents',
+        'driveFolderUrl',
         'driveUrl',
         'history',
         'holder',
