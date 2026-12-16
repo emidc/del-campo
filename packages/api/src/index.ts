@@ -324,6 +324,7 @@ export {
   corregirContacto,
   esCanalDeContacto,
   esResultadoDeContacto,
+  marcarPrincipal as marcarContactoPrincipal,
   quitarContacto,
 } from './clientes/contactos.ts'
 export type { CanalDeContacto, ContactChannel, ContactPoint, ResultadoDeContacto } from './clientes/contactos.ts'

@@ -1,5 +1,6 @@
 // Lo poco que Broker OS hace en Google Drive (D-0092): bajar el archivo de la póliza para
-// adjuntarlo al mail de renovación y compartirlo con el destinatario. Con el permiso de
+// adjuntarlo al mail de renovación y compartirlo con el destinatario o con cualquiera que
+// tenga el enlace. Con el permiso de
 // quien envía, así Drive decide el acceso como cuando abre el enlace. Contra `fetch`
 // inyectable, para probarlo sin red.
 
@@ -29,6 +30,8 @@ export interface Drive {
   contenido(id: string): Promise<Buffer>
   /** Le da acceso de lectura a `email`, sin el aviso de Drive: el enlace va en el mail. */
   compartir(id: string, email: string): Promise<void>
+  /** Le da acceso de lectura a cualquiera que tenga el enlace, sin que tenga que iniciar sesión. */
+  compartirConEnlace(id: string): Promise<void>
 }
 
 /**
@@ -88,6 +91,14 @@ export const driveCon = (accessToken: string, fetcher: Fetch = fetch): Drive => 
         `${encodeURIComponent(id)}/permissions`,
         { sendNotificationEmail: 'false', fields: 'id' },
         { method: 'POST', body: JSON.stringify({ type: 'user', role: 'reader', emailAddress: email }) },
+      )
+    },
+    compartirConEnlace: async (id) => {
+      await pedir(
+        'compartir en Drive con el enlace',
+        `${encodeURIComponent(id)}/permissions`,
+        { fields: 'id' },
+        { method: 'POST', body: JSON.stringify({ type: 'anyone', role: 'reader' }) },
       )
     },
   }

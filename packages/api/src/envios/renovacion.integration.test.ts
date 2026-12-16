@@ -92,7 +92,7 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
            (${bodega}, 'EMAIL', 'pagos@bodega.test; otro@bodega.test', 'pagos@bodega.test; otro@bodega.test', false)`
   const ana = id(await tx<{ id: string }[]>`insert into party (kind) values ('PERSON') returning id`)
   await tx`insert into person_profile (party_id, first_name, last_name) values (${ana}, 'Ana', 'Sintética')`
-  // Teléfonos: el de WhatsApp va primero; uno sin característica no se ofrece.
+  // Teléfonos: el principal va primero; uno sin característica no se ofrece.
   await tx`
     insert into contact_point (party_id, channel, value, normalized_value, is_primary)
     values (${bodega}, 'PHONE', '0261 425-0101', '2614250101', true),
@@ -225,16 +225,18 @@ describe('La póliza renovada por mail', () => {
     })
   })
 
-  it('no envía a un mail que no es del tomador, ni una póliza sin completar, ni sin el permiso de Gmail', async () => {
+  it('no envía a una dirección que no es un mail, ni una póliza sin completar, ni sin el permiso de Gmail', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const gmail = new GmailDePrueba(VGV)
       const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Cuerpo' }
-      const enviar = (cambios: Partial<typeof pedido>, quien = VGV) =>
+      const enviar = (cambios: Partial<Omit<typeof pedido, 'para'>> & { para?: string | string[] }, quien = VGV) =>
         enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(quien), { ...pedido, ...cambios })
 
-      assert.deepEqual(await enviar({ para: 'ana@bodega.test' }), { estado: 'DESTINATARIO' }, 'un contacto de la empresa')
-      assert.deepEqual(await enviar({ para: 'otro@afuera.test' }), { estado: 'DESTINATARIO' })
+      assert.deepEqual(await enviar({ para: 'ana' }), { estado: 'DESTINATARIO' })
+      assert.deepEqual(await enviar({ para: [] }), { estado: 'DESTINATARIO' })
+      assert.deepEqual(await enviar({ para: ['admin@bodega.test', 'Ana <ana@bodega.test>'] }), { estado: 'DESTINATARIO' })
+      assert.deepEqual(await enviar({ para: Array.from({ length: 11 }, (_, i) => `x${String(i)}@bodega.test`) }), { estado: 'DESTINATARIO' })
       assert.deepEqual(await enviar({ polizaId: m.sinCompletar }), { estado: 'INCOMPLETA' })
       assert.deepEqual(await enviar({ asunto: 'Dos\nlíneas' }), { estado: 'TEXTO' })
       assert.deepEqual(await enviar({ cuerpo: '   ' }), { estado: 'TEXTO' })
@@ -244,6 +246,22 @@ describe('La póliza renovada por mail', () => {
       assert.deepEqual(await enviar({}), { estado: 'RECONECTAR' }, 'conectado antes del permiso para enviar')
       assert.deepEqual(gmail.enviados, [])
       assert.deepEqual(await envios(tx), [])
+    })
+  })
+
+  it('va a varios destinatarios, también uno que escribió quien envía, y lo registra con todos', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(VGV)
+      const resultado = await enviarMailDeRenovacionCon(dependencias(tx, gmail), principal(VGV), {
+        polizaId: m.renovada,
+        para: ['admin@bodega.test', ' Ana@Bodega.test', 'admin@bodega.test'],
+        asunto: 'Asunto',
+        cuerpo: 'Cuerpo',
+      })
+      assert.equal(resultado.estado, 'ENVIADO')
+      assert.equal(gmail.enviados[0]?.para, 'admin@bodega.test, ana@bodega.test')
+      assert.deepEqual((await envios(tx)).map((e) => e.recipient), ['admin@bodega.test, ana@bodega.test'])
     })
   })
 
@@ -334,7 +352,28 @@ describe('La póliza renovada adjunta o compartida en Drive (D-0092)', () => {
       assert.deepEqual(gmail.enviados[0]?.adjuntos, [{ nombre: 'Póliza SIN-2027.pdf', tipo: 'application/pdf', contenido: '%PDF-1.7' }])
       assert.equal(gmail.enviados[0].cuerpo, 'Te enviamos la póliza adjunta a este correo.')
       assert.deepEqual(drive.compartidos, [{ id: 'sintetico', email: 'admin@bodega.test' }])
+      assert.deepEqual(drive.conEnlace, [])
       assert.equal((await envios(tx)).length, 1)
+    })
+  })
+
+  it('la comparte con cada destinatario y con cualquiera que tenga el enlace', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await conPermisoDeDrive(tx)
+      const drive = driveDeVictoria()
+      const pedido = { polizaId: m.renovada, para: ['admin@bodega.test', 'ana@bodega.test'], asunto: 'Asunto', cuerpo: 'Cuerpo' }
+      const enviar = (cambios: { compartir?: boolean; publico?: boolean }) =>
+        enviarMailDeRenovacionCon(dependencias(tx, new GmailDePrueba(VGV), drive), principal(VGV), { ...pedido, ...cambios })
+
+      assert.equal((await enviar({ publico: true })).estado, 'ENVIADO')
+      assert.deepEqual([drive.compartidos, drive.conEnlace], [[], ['sintetico']], 'sólo con el enlace')
+      assert.equal((await enviar({ compartir: true, publico: true })).estado, 'ENVIADO')
+      assert.deepEqual(drive.compartidos, [
+        { id: 'sintetico', email: 'admin@bodega.test' },
+        { id: 'sintetico', email: 'ana@bodega.test' },
+      ])
+      assert.deepEqual(drive.conEnlace, ['sintetico', 'sintetico'])
     })
   })
 
@@ -344,11 +383,12 @@ describe('La póliza renovada adjunta o compartida en Drive (D-0092)', () => {
       const gmail = new GmailDePrueba(VGV)
       const drive = driveDeVictoria()
       const pedido = { polizaId: m.renovada, para: 'admin@bodega.test', asunto: 'Asunto', cuerpo: 'Cuerpo' }
-      const enviar = (cambios: { adjuntar?: boolean; compartir?: boolean; polizaId?: string }) =>
+      const enviar = (cambios: { adjuntar?: boolean; compartir?: boolean; publico?: boolean; polizaId?: string }) =>
         enviarMailDeRenovacionCon(dependencias(tx, gmail, drive), principal(VGV), { ...pedido, ...cambios })
 
       assert.deepEqual(await enviar({ adjuntar: true }), { estado: 'ADJUNTO' }, 'sin el permiso de Drive')
       assert.deepEqual(await enviar({ compartir: true }), { estado: 'COMPARTIR' }, 'sin el permiso de Drive')
+      assert.deepEqual(await enviar({ publico: true }), { estado: 'COMPARTIR' }, 'sin el permiso de Drive')
       await conPermisoDeDrive(tx)
       await tx`update policy set drive_url = 'https://drive.google.com/file/d/ana/view' where id = ${m.renovada}`
       assert.deepEqual(await enviar({ adjuntar: true }), { estado: 'ADJUNTO' }, 'un documento de Google no se adjunta')
@@ -565,9 +605,9 @@ describe('La póliza renovada por WhatsApp', () => {
       const w = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), []), m.renovada)
       assert.equal(w.estado, 'LISTO')
       assert.deepEqual(w.telefonos, [
-        { waId: '5492615550101', mostrado: '+54 9 2615550101' },
         { waId: '5492614250101', mostrado: '+54 9 2614250101' },
-      ], 'el de WhatsApp primero; ni el que no tiene característica ni el de su contacto')
+        { waId: '5492615550101', mostrado: '+54 9 2615550101' },
+      ], 'el principal primero; ni el que no tiene característica ni el de su contacto')
       assert.equal(w.descartados, 1)
       assert.deepEqual(
         w.variables.map((v) => [v.valor, v.editable]),
@@ -654,6 +694,35 @@ describe('La póliza renovada por WhatsApp', () => {
 
       const otraVez = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), envio, m.renovada)
       assert.equal(otraVez.estado === 'LISTO' ? otraVez.envios.length : -1, 1)
+    })
+  })
+
+  it('ofrece compartir la póliza en Drive con el mail principal o con el enlace, y si no puede no envía', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const drive = driveDeVictoria()
+      const deps = dependencias(tx, new GmailDePrueba(VGV), drive)
+      const sinPermiso = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), []), m.renovada, deps)
+      assert.deepEqual(sinPermiso.estado === 'LISTO' ? sinPermiso.compartir : null, {
+        mail: 'admin@bodega.test',
+        ofrecido: { disponible: false, motivo: 'RECONECTAR' },
+      })
+
+      const enviados: Enviado[] = []
+      const pedido = { polizaId: m.renovada, para: '5492615550101', clave: CLAVE_DEL_MODAL, valores: { 1: 'Bodega' }, compartir: true, publico: true }
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), enviados), pedido, deps), { estado: 'COMPARTIR' })
+      assert.deepEqual(enviados, [], 'sin el permiso de Drive no sale')
+
+      await conPermisoDeDrive(tx)
+      const w = await prepararWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), []), m.renovada, deps)
+      assert.deepEqual(w.estado === 'LISTO' ? w.compartir : null, { mail: 'admin@bodega.test', ofrecido: { disponible: true } })
+      assert.deepEqual(await enviarWhatsappDeRenovacionCon(tx, principal(VGV), whatsapp(aceptado(), enviados), pedido, deps), { estado: 'ENVIADO' })
+      assert.equal(enviados.length, 1)
+      assert.deepEqual(drive.compartidos, [{ id: 'sintetico', email: 'admin@bodega.test' }])
+      assert.deepEqual(drive.conEnlace, ['sintetico'])
+
+      const pago = await prepararWhatsappDePagoCon(tx, principal(VGV), whatsapp(aceptado(), []), m.renovada, 1, '2026-12-11')
+      assert.equal(pago.estado === 'LISTO' ? pago.compartir : undefined, null, 'el recordatorio de pago no la ofrece')
     })
   })
 

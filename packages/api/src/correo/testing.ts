@@ -233,6 +233,8 @@ export const cuerpoDe = (init: RequestInit | undefined): string => (typeof init?
 export class DriveDePrueba implements Drive {
   readonly archivos = new Map<string, ArchivoDeDrive & { readonly contenido: string }>()
   readonly compartidos: { readonly id: string; readonly email: string }[] = []
+  /** Los archivos que se compartieron con cualquiera que tenga el enlace. */
+  readonly conEnlace: string[] = []
   /** Si se pone, `compartir` falla con este error, como con un mail que no es cuenta de Google. */
   falloAlCompartir: Error | null = null
 
@@ -251,6 +253,12 @@ export class DriveDePrueba implements Drive {
   compartir(id: string, email: string): Promise<void> {
     if (this.falloAlCompartir !== null) return Promise.reject(this.falloAlCompartir)
     this.compartidos.push({ id, email })
+    return Promise.resolve()
+  }
+
+  compartirConEnlace(id: string): Promise<void> {
+    if (this.falloAlCompartir !== null) return Promise.reject(this.falloAlCompartir)
+    this.conEnlace.push(id)
     return Promise.resolve()
   }
 }

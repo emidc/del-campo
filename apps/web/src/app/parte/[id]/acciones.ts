@@ -31,6 +31,7 @@ import {
   eliminarContacto,
   esCanalDeContacto,
   esUuid,
+  marcarContactoPrincipal,
   quitarContacto,
   quitarDeEmpresa,
 } from '@del-campo/api'
@@ -103,6 +104,14 @@ export async function quitar(_previo: Resultado, form: FormData): Promise<Result
   const parte = parteDe(form)
   if (parte === null) return sinParte
   return deContacto(parte, await intentar(quitarContacto(principal, parte, texto(form, 'contacto'))))
+}
+
+/** Marca el teléfono o el mail como el principal de su tipo. */
+export async function marcarPrincipal(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const parte = parteDe(form)
+  if (parte === null) return sinParte
+  return deContacto(parte, await intentar(marcarContactoPrincipal(principal, parte, texto(form, 'contacto'))))
 }
 
 export async function guardarNombre(_previo: Resultado, form: FormData): Promise<Resultado> {

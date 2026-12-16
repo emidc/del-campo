@@ -11,6 +11,8 @@ import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { CabeceraDeDialogo } from '@/app/_componentes/CabeceraDeDialogo'
+import { IconoCruz, IconoMas } from '@/app/_componentes/Iconos'
+import { TextoConEnlaces } from '@/app/_componentes/TextoConEnlaces'
 import { fecha, instante } from '@/lib/formato'
 
 import { Campo } from '../poliza/FormularioDePoliza'
@@ -21,6 +23,7 @@ import { enviarPorMail, prepararEnvioPorMail } from './acciones'
 // cliente y no importa el paquete de la API.
 const ASUNTO_MAXIMO = 200
 const CUERPO_MAXIMO = 10_000
+const DESTINATARIOS_MAXIMO = 10
 
 type Listo = Extract<MailPreparado, { estado: 'LISTO' }>
 
@@ -48,6 +51,16 @@ const conCierre = (cuerpo: string, cierre: string, poner: boolean): string => {
   const fin = cuerpo.trimEnd()
   const sin = fin.endsWith(`\n${cierre}`) ? fin.slice(0, -cierre.length - 1) : cuerpo
   return poner ? `${sin.trimEnd()}\n${cierre}` : sin
+}
+
+/** Dónde se tocó el texto mostrado, contado en caracteres desde el principio; `null` si no se sabe. */
+const posicionTocada = (contenedor: HTMLElement): number | null => {
+  const seleccion = window.getSelection()
+  if (seleccion === null || seleccion.rangeCount === 0 || seleccion.anchorNode === null || !contenedor.contains(seleccion.anchorNode)) return null
+  const hasta = document.createRange()
+  hasta.setStart(contenedor, 0)
+  hasta.setEnd(seleccion.anchorNode, seleccion.anchorOffset)
+  return hasta.toString().length
 }
 
 const nombreDe = (r: Remitente): string => (r.nombre === '' ? r.direccion : `${r.nombre} <${r.direccion}>`)
@@ -83,10 +96,15 @@ export function EnvioPorMail({
   const [mail, setMail] = useState<MailPreparado | null>(null)
   // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido,
   // y se perdería lo que la persona corrigió.
-  const [texto, setTexto] = useState({ para: '', de: '', asunto: '', cuerpo: '' })
+  const [texto, setTexto] = useState({ de: '', asunto: '', cuerpo: '' })
+  // Los mails del cliente, el principal primero; la persona puede cambiarlos, sacarlos o sumar otros.
+  const [para, setPara] = useState<readonly string[]>([])
+  // El mensaje se ve con los enlaces clickeables; al tocarlo, se edita.
+  const [editandoCuerpo, setEditandoCuerpo] = useState<false | { readonly cursor: number }>(false)
   // La póliza va como enlace salvo que la persona elija adjuntarla o compartirla.
   const [adjuntar, setAdjuntar] = useState(false)
   const [compartir, setCompartir] = useState(false)
+  const [publico, setPublico] = useState(false)
   const [estado, enviar] = useActionState<ResultadoDeEnvioPorMail, FormData>(enviarPorMail, null)
   const ultimo = useRef<ResultadoDeEnvioPorMail>(null)
 
@@ -100,12 +118,16 @@ export function EnvioPorMail({
     setMail(null)
     setAdjuntar(false)
     setCompartir(false)
+    setPublico(false)
+    setEditandoCuerpo(false)
     prepararEnvioPorMail(poliza, cuota).then(
       (preparado) => {
         if (!vigente) return
         setMail(preparado)
-        if (preparado.estado === 'LISTO')
-          setTexto({ para: preparado.destinatarios[0] ?? '', de: preparado.de[0]?.direccion ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
+        if (preparado.estado === 'LISTO') {
+          setPara(preparado.destinatarios)
+          setTexto({ de: preparado.de[0]?.direccion ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
+        }
       },
       () => {
         if (vigente) setMail({ estado: 'ERROR' })
@@ -162,25 +184,63 @@ export function EnvioPorMail({
               <input type="hidden" name="firma" value={remitente?.firma == null ? '' : 'gmail'} />
               <input type="hidden" name="adjuntar" value={adjuntar ? 'si' : ''} />
               <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
+              <input type="hidden" name="publico" value={publico ? 'si' : ''} />
               {mail.envios.length > 0 ? (
                 <p className="meta">
                   Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
                 </p>
               ) : null}
               <div className="formulario-modal">
-                <Campo etiqueta="Para">
-                  {mail.destinatarios.length === 1 ? (
-                    <input name="para" value={mail.destinatarios[0]} readOnly aria-readonly="true" />
-                  ) : (
-                    <select name="para" value={texto.para} onChange={(e) => { setTexto({ ...texto, para: e.target.value }); }} required>
-                      {mail.destinatarios.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Campo>
+                {/* Un div y no un label: tiene varios campos y botones. */}
+                <div className="campo campo--ancho">
+                  <span>Para</span>
+                  <span className="destinatarios">
+                    {para.map((d, i) => (
+                      <span key={i} className="destinatario">
+                        <input
+                          name="para"
+                          type="email"
+                          value={d}
+                          onChange={(e) => {
+                            const valor = e.target.value
+                            setPara((lista) => lista.map((x, j) => (j === i ? valor : x)))
+                          }}
+                          maxLength={120}
+                          required
+                          aria-label={i === 0 ? 'Destinatario' : `Destinatario ${String(i + 1)}`}
+                          size={Math.max(d.length, 18)}
+                          autoFocus={d === '' && i > 0}
+                        />
+                        {para.length > 1 ? (
+                          <button
+                            type="button"
+                            className="boton-icono"
+                            aria-label={`Quitar ${d === '' ? 'el destinatario' : d}`}
+                            title="Quitar"
+                            onClick={() => {
+                              setPara((lista) => lista.filter((_, j) => j !== i))
+                            }}
+                          >
+                            <IconoCruz />
+                          </button>
+                        ) : null}
+                      </span>
+                    ))}
+                    {para.length < DESTINATARIOS_MAXIMO ? (
+                      <button
+                        type="button"
+                        className="boton-icono boton-icono--agregar"
+                        aria-label="Agregar destinatario"
+                        title="Agregar destinatario"
+                        onClick={() => {
+                          setPara((lista) => [...lista, ''])
+                        }}
+                      >
+                        <IconoMas />
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
                 <Campo etiqueta="De">
                   {mail.de.length > 1 ? (
                     <select name="de" value={texto.de} onChange={(e) => { elegirRemitente(e.target.value); }} required>
@@ -200,16 +260,49 @@ export function EnvioPorMail({
                 <Campo etiqueta="Asunto" ancho>
                   <input name="asunto" value={texto.asunto} onChange={(e) => { setTexto({ ...texto, asunto: e.target.value }); }} maxLength={ASUNTO_MAXIMO} required />
                 </Campo>
-                <Campo etiqueta="Mensaje" ancho>
-                  <textarea
-                    name="cuerpo"
-                    value={texto.cuerpo}
-                    onChange={(e) => { setTexto({ ...texto, cuerpo: e.target.value }); }}
-                    rows={16}
-                    maxLength={CUERPO_MAXIMO}
-                    required
-                  />
-                </Campo>
+                <div className="campo campo--ancho">
+                  <span>Mensaje</span>
+                  {editandoCuerpo ? (
+                    <textarea
+                      name="cuerpo"
+                      value={texto.cuerpo}
+                      onChange={(e) => { setTexto({ ...texto, cuerpo: e.target.value }); }}
+                      onBlur={() => { setEditandoCuerpo(false); }}
+                      rows={16}
+                      maxLength={CUERPO_MAXIMO}
+                      required
+                      ref={(area) => {
+                        // Al abrirse, el cursor queda donde se tocó el texto.
+                        if (area === null || document.activeElement === area) return
+                        area.focus()
+                        area.setSelectionRange(editandoCuerpo.cursor, editandoCuerpo.cursor)
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <input type="hidden" name="cuerpo" value={texto.cuerpo} />
+                      {/* Como lo va a leer el cliente, con los enlaces clickeables; al tocar el texto se edita. */}
+                      <div
+                        className="cuerpo-de-mail"
+                        role="textbox"
+                        aria-multiline="true"
+                        aria-label="Mensaje"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          if (!(e.target instanceof HTMLAnchorElement)) setEditandoCuerpo({ cursor: posicionTocada(e.currentTarget) ?? texto.cuerpo.length })
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !(e.target instanceof HTMLAnchorElement)) {
+                            e.preventDefault()
+                            setEditandoCuerpo({ cursor: texto.cuerpo.length })
+                          }
+                        }}
+                      >
+                        <TextoConEnlaces texto={texto.cuerpo} />
+                      </div>
+                    </>
+                  )}
+                </div>
                 {remitente?.firma == null ? null : (
                   <div className="campo campo--ancho">
                     <span>Firma (la de {remitente.direccion} en tu Gmail, va debajo del mensaje)</span>
@@ -264,12 +357,29 @@ export function EnvioPorMail({
                         }}
                       />
                       <span>
-                        Compartir la póliza en Drive con {texto.para}
+                        Compartir la póliza en Drive con {para.filter((d) => d.trim() !== '').join(', ') || 'los destinatarios'}
                         {mail.compartir.disponible ? (
-                          <span className="meta"> · Como lector. Sólo la abre si ese mail tiene cuenta de Google.</span>
+                          <span className="meta"> · Como lector. Sólo la abren los mails con cuenta de Google.</span>
                         ) : (
                           <span className="meta"> · {SIN_COMPARTIR[mail.compartir.motivo]}</span>
                         )}
+                      </span>
+                    </label>
+                  )}
+                  {mail.compartir === null ? null : (
+                    <label className="interruptor">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={publico}
+                        disabled={!mail.compartir.disponible}
+                        onChange={(e) => {
+                          setPublico(e.target.checked)
+                        }}
+                      />
+                      <span>
+                        Compartir la póliza con cualquiera que tenga el enlace
+                        {mail.compartir.disponible ? <span className="meta"> · Como lector, sin iniciar sesión en Google.</span> : null}
                       </span>
                     </label>
                   )}

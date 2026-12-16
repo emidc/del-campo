@@ -15,8 +15,9 @@ import { envioConfigurado, type EnvioConfigurado } from '../comunicacion/seccion
 import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
-import type { CuotaAvisada, Envio, Impedimento, Leido, Motivo, TelefonoDelCliente } from './mail.ts'
-import { firmaDe, leerPoliza } from './mail.ts'
+import { dependenciasDeDrive } from '../correo/entrada.ts'
+import type { CompartirOfrecido, CuotaAvisada, DependenciasDeEnvio, Envio, Impedimento, Leido, Motivo, TelefonoDelCliente } from './mail.ts'
+import { compartirOfrecido, compartirPoliza, firmaDe, leerPoliza } from './mail.ts'
 import { cuotaDelAviso, esCuota } from './pago.ts'
 import { diaYMes, fechaCorta, importeEnTexto, saludoDe } from './plantillas.ts'
 
@@ -45,6 +46,12 @@ export type WhatsappAlCliente =
       readonly variables: readonly VariableDePlantilla[]
       /** Lo que ya se envió por el mismo motivo (de un pago, por la misma cuota), por cualquier canal. */
       readonly envios: readonly Envio[]
+      /**
+       * Sólo en la renovación: si se puede compartir la póliza en Drive, desde la cuenta de
+       * quien envía, con el mail principal del asegurado (`null` si no tiene) o con cualquiera
+       * que tenga el enlace.
+       */
+      readonly compartir: { readonly mail: string | null; readonly ofrecido: CompartirOfrecido } | null
     }
 
 export interface PedidoDeWhatsapp {
@@ -55,6 +62,10 @@ export interface PedidoDeWhatsapp {
   readonly clave: string
   /** Lo escrito en las variables editables, por número. */
   readonly valores: Readonly<Record<number, string>>
+  /** Compartir la póliza en Drive con el mail principal del asegurado (sólo en la renovación). */
+  readonly compartir?: boolean
+  /** Compartir la póliza en Drive con cualquiera que tenga el enlace (sólo en la renovación). */
+  readonly publico?: boolean
 }
 
 export type ResultadoDeWhatsapp =
@@ -66,6 +77,8 @@ export type ResultadoDeWhatsapp =
    * `EN_CURSO`: el mismo pedido se está enviando. `REPETIDO`: el mismo pedido con otro texto.
    */
   | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'INCIERTO' | 'EN_CURSO' | 'REPETIDO' }
+  /** Se pidió compartir la póliza en Drive y no se pudo: el mensaje no salió. */
+  | { readonly estado: 'COMPARTIR' }
 
 /** La plantilla y sus variables para el motivo, o por qué no se puede enviar. */
 type Redaccion = { readonly estado: Impedimento } | { readonly plantilla: NombreDePlantilla; readonly variables: VariableDePlantilla[]; readonly cuota: CuotaAvisada | null }
@@ -125,6 +138,7 @@ const prepararCon = async (
   polizaId: string,
   motivo: Motivo,
   redactar: (leido: Leido) => Redaccion,
+  drive: DependenciasDeEnvio | null = null,
 ): Promise<WhatsappAlCliente> => {
   if (envio === null) return { estado: 'SIN_CONFIGURAR' }
   if (!esUuid(polizaId)) return { estado: 'INEXISTENTE' }
@@ -133,6 +147,13 @@ const prepararCon = async (
   const redaccion = redactar(leido)
   if ('estado' in redaccion) return redaccion
   const { poliza } = leido
+  const compartir =
+    motivo.tipo !== 'RENOVACION' || poliza.enlace === null
+      ? null
+      : {
+          mail: leido.destinatarios[0] ?? null,
+          ofrecido: drive === null ? ({ disponible: false, motivo: 'RECONECTAR' } as const) : await compartirOfrecido(drive, leido.userId, poliza.enlace),
+        }
   return {
     estado: 'LISTO',
     poliza: { id: poliza.id, numero: poliza.numero, compania: poliza.compania, enlace: poliza.enlace },
@@ -143,6 +164,7 @@ const prepararCon = async (
     partes: partesDe(redaccion.plantilla),
     variables: redaccion.variables,
     envios: leido.envios,
+    compartir,
   }
 }
 
@@ -174,6 +196,7 @@ const enviarCon = async (
   pedido: PedidoDeWhatsapp,
   motivo: Motivo,
   redactar: (leido: Leido) => Redaccion,
+  drive: DependenciasDeEnvio | null = null,
 ): Promise<ResultadoDeWhatsapp> => {
   if (envio === null) return { estado: 'SIN_CONFIGURAR' }
   if (!esUuid(pedido.polizaId)) return { estado: 'INEXISTENTE' }
@@ -186,6 +209,16 @@ const enviarCon = async (
   // Del navegador sólo se toma lo editable; lo demás sale de la póliza, leída de nuevo.
   const valores = redaccion.variables.map((v) => (v.editable ? limpiarVariable(pedido.valores[v.numero] ?? '') : v.valor))
   if (problemaDePlantilla(redaccion.plantilla, valores) !== null) return { estado: 'TEXTO' }
+
+  // Drive antes que el mensaje: si no se pudo compartir, no sale, porque el enlace no abriría.
+  const conMail = pedido.compartir === true
+  const publico = pedido.publico === true
+  if (motivo.tipo === 'RENOVACION' && (conMail || publico)) {
+    const mail = leido.destinatarios[0]
+    const { enlace } = leido.poliza
+    if (drive === null || enlace === null || (conMail && mail === undefined)) return { estado: 'COMPARTIR' }
+    if (!(await compartirPoliza(drive, leido.userId, enlace, conMail && mail !== undefined ? [mail] : [], publico))) return { estado: 'COMPARTIR' }
+  }
 
   const phase: Phase = (op) => conDatos(conexion, principal, op)
   const resultado = await sendTemplate(
@@ -227,14 +260,16 @@ export const prepararWhatsappDeRenovacionCon = (
   principal: Principal,
   envio: EnvioConfigurado | null,
   polizaId: string,
-): Promise<WhatsappAlCliente> => prepararCon(conexion, principal, envio, polizaId, RENOVACION, redactarRenovacion)
+  drive: DependenciasDeEnvio | null = null,
+): Promise<WhatsappAlCliente> => prepararCon(conexion, principal, envio, polizaId, RENOVACION, redactarRenovacion, drive)
 
 export const enviarWhatsappDeRenovacionCon = (
   conexion: Conexion,
   principal: Principal,
   envio: EnvioConfigurado | null,
   pedido: PedidoDeWhatsapp,
-): Promise<ResultadoDeWhatsapp> => enviarCon(conexion, principal, envio, pedido, RENOVACION, redactarRenovacion)
+  drive: DependenciasDeEnvio | null = null,
+): Promise<ResultadoDeWhatsapp> => enviarCon(conexion, principal, envio, pedido, RENOVACION, redactarRenovacion, drive)
 
 /** Lo que muestra el modal del recordatorio de una cuota impaga. */
 export const prepararWhatsappDePagoCon = (
@@ -261,10 +296,10 @@ export const enviarWhatsappDePagoCon = (
 }
 
 export const prepararWhatsappDeRenovacion = (principal: Principal, polizaId: string): Promise<WhatsappAlCliente> =>
-  prepararWhatsappDeRenovacionCon(sql(), principal, envioConfigurado(), polizaId)
+  prepararWhatsappDeRenovacionCon(sql(), principal, envioConfigurado(), polizaId, dependenciasDeDrive())
 
 export const enviarWhatsappDeRenovacion = (principal: Principal, pedido: PedidoDeWhatsapp): Promise<ResultadoDeWhatsapp> =>
-  enviarWhatsappDeRenovacionCon(sql(), principal, envioConfigurado(), pedido)
+  enviarWhatsappDeRenovacionCon(sql(), principal, envioConfigurado(), pedido, dependenciasDeDrive())
 
 export const prepararWhatsappDePago = (principal: Principal, polizaId: string, numero: number): Promise<WhatsappAlCliente> =>
   prepararWhatsappDePagoCon(sql(), principal, envioConfigurado(), polizaId, numero)

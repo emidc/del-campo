@@ -12,6 +12,7 @@ import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { CabeceraDeDialogo } from '@/app/_componentes/CabeceraDeDialogo'
+import { TextoConEnlaces } from '@/app/_componentes/TextoConEnlaces'
 import { fecha, instante } from '@/lib/formato'
 
 import { Campo } from '../poliza/FormularioDePoliza'
@@ -20,6 +21,15 @@ import { enviarPorWhatsapp, prepararEnvioPorWhatsapp } from './acciones'
 
 // El mismo tope que valida el servidor (`comunicacion/domain/plantillas.ts`).
 const MAX_VARIABLE = 200
+
+type Listo = Extract<WhatsappPreparado, { estado: 'LISTO' }>
+
+const SIN_COMPARTIR: Readonly<Record<Extract<NonNullable<Listo['compartir']>['ofrecido'], { disponible: false }>['motivo'], string>> = {
+  RECONECTAR: 'Para compartirla, conectá tu Gmail en Comunicación con el permiso de Drive.',
+  NO_ES_ARCHIVO: 'El enlace no lleva a un archivo de Drive.',
+  SIN_ACCESO: 'Tu cuenta de Google no puede abrir el archivo en Drive.',
+  NO_PUEDE_COMPARTIR: 'Drive no te deja compartir este archivo.',
+}
 
 const IMPEDIMENTOS: Readonly<Record<Exclude<WhatsappPreparado['estado'], 'LISTO'>, string>> = {
   SIN_CONFIGURAR: 'El envío por WhatsApp no está configurado.',
@@ -49,6 +59,9 @@ export function EnvioPorWhatsapp({
   // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido.
   const [para, setPara] = useState('')
   const [valores, setValores] = useState<Readonly<Record<number, string>>>({})
+  // La póliza se comparte en Drive sólo si la persona lo elige.
+  const [compartir, setCompartir] = useState(false)
+  const [publico, setPublico] = useState(false)
   // Mientras no se sepa que no salió, el mismo modal reintenta con la misma clave: no se envía dos veces.
   const [clave, setClave] = useState(() => crypto.randomUUID())
   const [estado, enviar] = useActionState<ResultadoDeEnvioPorWhatsapp, FormData>(enviarPorWhatsapp, null)
@@ -109,6 +122,8 @@ export function EnvioPorWhatsapp({
             <input type="hidden" name="poliza" value={listo.poliza.id} />
             <input type="hidden" name="cuota" value={listo.cuota === null ? '' : String(listo.cuota.numero)} />
             <input type="hidden" name="clave" value={clave} />
+            <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
+            <input type="hidden" name="publico" value={publico ? 'si' : ''} />
             {listo.envios.length > 0 ? (
               <p className="meta">
                 Ya se envió: {listo.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
@@ -151,11 +166,59 @@ export function EnvioPorWhatsapp({
                 <span>Vista previa (el texto aprobado por Meta)</span>
                 <p className="vista-de-whatsapp">
                   {listo.partes.map((p, i) =>
-                    typeof p === 'number' ? <strong key={i}>{(valores[p] ?? '').trim() || '…'}</strong> : <span key={i}>{p}</span>,
+                    typeof p === 'number' ? (
+                      <strong key={i}>
+                        <TextoConEnlaces texto={(valores[p] ?? '').trim() || '…'} />
+                      </strong>
+                    ) : (
+                      <span key={i}>{p}</span>
+                    ),
                   )}
                 </p>
               </div>
             </div>
+            {listo.compartir === null ? null : (
+              <div className="opciones-de-drive">
+                {listo.compartir.mail === null ? null : (
+                  <label className="interruptor">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={compartir}
+                      disabled={!listo.compartir.ofrecido.disponible}
+                      onChange={(e) => {
+                        setCompartir(e.target.checked)
+                      }}
+                    />
+                    <span>
+                      Compartir la póliza en Drive con {listo.compartir.mail}
+                      {listo.compartir.ofrecido.disponible ? (
+                        <span className="meta"> · Como lector. Sólo la abre si ese mail tiene cuenta de Google.</span>
+                      ) : null}
+                    </span>
+                  </label>
+                )}
+                <label className="interruptor">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={publico}
+                    disabled={!listo.compartir.ofrecido.disponible}
+                    onChange={(e) => {
+                      setPublico(e.target.checked)
+                    }}
+                  />
+                  <span>
+                    Compartir la póliza con cualquiera que tenga el enlace
+                    {listo.compartir.ofrecido.disponible ? (
+                      <span className="meta"> · Como lector, sin iniciar sesión en Google.</span>
+                    ) : (
+                      <span className="meta"> · {SIN_COMPARTIR[listo.compartir.ofrecido.motivo]}</span>
+                    )}
+                  </span>
+                </label>
+              </div>
+            )}
             {listo.descartados > 0 ? (
               <p className="meta">
                 {listo.descartados === 1 ? 'Un teléfono cargado no se ofrece' : `${String(listo.descartados)} teléfonos cargados no se ofrecen`} porque

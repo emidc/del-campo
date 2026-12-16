@@ -62,6 +62,14 @@ describe('Drive para la póliza del mail de renovación (D-0092)', () => {
     assert.deepEqual(JSON.parse(cuerpoDe(llamadas[1].init)), { type: 'user', role: 'reader', emailAddress: 'ana@bodega.test' })
   })
 
+  it('comparte como lector con cualquiera que tenga el enlace', async () => {
+    const llamadas: Llamada[] = []
+    await driveCon('at', fetchDePrueba([Response.json({ id: 'p2' })], llamadas)).compartirConEnlace('abc')
+    assert.equal(new URL(llamadas[0]?.url ?? '').pathname, '/drive/v3/files/abc/permissions')
+    assert.equal(llamadas[0]?.init?.method, 'POST')
+    assert.deepEqual(JSON.parse(cuerpoDe(llamadas[0].init)), { type: 'anyone', role: 'reader' })
+  })
+
   it('un 401 es el permiso revocado y otro error se informa con su estado', async () => {
     await assert.rejects(driveCon('at', fetchDePrueba([new Response(null, { status: 401 })], [])).archivo('abc'), PermisoRevocado)
     await assert.rejects(

@@ -1351,6 +1351,22 @@ a.chip:hover {
   overflow-wrap: anywhere;
 }
 
+/* El mail y el teléfono principal; los demás son secundarios. */
+.etiqueta-principal {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #e6effa;
+  color: var(--marca-profunda);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+button.boton-principal {
+  font-size: 12.5px;
+  padding: 2px 8px;
+}
+
 /* ── Edición en la misma fila ──────────────────────────────────────────────── */
 
 .icono {
@@ -4186,6 +4202,44 @@ a.leyenda-resumen__fila:hover {
 
 .tabla-polizas-cliente .vigencia {
   white-space: nowrap;
+}
+
+/* Los destinatarios del mail: uno por campo, con ✕ para quitarlo y un + para sumar otro. */
+.destinatarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.destinatario {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.destinatario input {
+  max-width: 100%;
+}
+
+/* El mensaje del mail como lo lee el cliente, con los enlaces clickeables; al tocarlo se edita. */
+.cuerpo-de-mail {
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  padding: 8px 10px;
+  min-height: 40px;
+  max-height: 26rem;
+  overflow-y: auto;
+  background: #fff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.cuerpo-de-mail:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 1px;
 }
 
 /* Las opciones de Drive del mail de renovación: adjuntar y compartir la póliza (D-0092). */
