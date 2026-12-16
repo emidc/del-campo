@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { AccesoDenegado } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
-import { agregarContactoCon, contactosDeClienteCon, corregirContactoCon, quitarContactoCon } from './contactos.ts'
+import { agregarContactoCon, contactosDeClienteCon, corregirContactoCon, marcarPrincipalCon, quitarContactoCon } from './contactos.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -116,6 +116,43 @@ describe('teléfonos y mails del cliente (T-0068)', () => {
       assert.equal(await corregirContactoCon(tx, quien, m.ana, primero.id, '555'), 'invalido')
       assert.equal(await corregirContactoCon(tx, quien, m.ana, primero.id, '(261) 555 0404'), 'repetido')
       assert.deepEqual(await valores(tx, m.ana), ['PHONE 261 555-0303', 'PHONE 261 555-0404'])
+    })
+  })
+
+  it('hay un mail y un teléfono principal: el primero cargado, hasta que se elige otro', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const principales = async () =>
+        (await contactosDeClienteCon(tx, quien, m.ana)).filter((c) => c.primary).map((c) => `${c.channel} ${c.value}`)
+      // Uno solo de cada tipo: es el principal.
+      assert.equal(await agregarContactoCon(tx, quien, m.ana, 'EMAIL', 'ana@sintetico.test'), 'guardado')
+      assert.deepEqual(await principales(), ['PHONE 261 555-0101', 'EMAIL ana@sintetico.test'])
+      // El que se agrega después es secundario.
+      await tx`update contact_point set created_at = created_at - interval '1 day' where party_id = ${m.ana}`
+      assert.equal(await agregarContactoCon(tx, quien, m.ana, 'PHONE', '261 555-0909'), 'guardado')
+      assert.equal(await agregarContactoCon(tx, quien, m.ana, 'EMAIL', 'ana.trabajo@sintetico.test'), 'guardado')
+      assert.deepEqual(await principales(), ['PHONE 261 555-0101', 'EMAIL ana@sintetico.test'])
+
+      // Se elige otro: queda primero y el anterior pasa a secundario. El otro tipo no cambia.
+      const trabajo = (await contactosDeClienteCon(tx, quien, m.ana)).find((c) => c.value === 'ana.trabajo@sintetico.test')
+      assert.ok(trabajo)
+      assert.equal(await marcarPrincipalCon(tx, quien, m.ana, trabajo.id), 'guardado')
+      assert.deepEqual(await principales(), ['PHONE 261 555-0101', 'EMAIL ana.trabajo@sintetico.test'])
+      assert.deepEqual(await valores(tx, m.ana), [
+        'PHONE 261 555-0101',
+        'PHONE 261 555-0909',
+        'EMAIL ana.trabajo@sintetico.test',
+        'EMAIL ana@sintetico.test',
+      ])
+
+      // Corregir el principal lo deja principal.
+      assert.equal(await corregirContactoCon(tx, quien, m.ana, trabajo.id, 'ana.oficina@sintetico.test'), 'guardado')
+      assert.deepEqual(await principales(), ['PHONE 261 555-0101', 'EMAIL ana.oficina@sintetico.test'])
+
+      // No se marca el contacto de otro cliente.
+      const [otro] = await tx<{ id: string }[]>`insert into party (kind) values ('PERSON') returning id`
+      assert.ok(otro)
+      assert.equal(await marcarPrincipalCon(tx, quien, otro.id, m.importado), 'inexistente')
     })
   })
 

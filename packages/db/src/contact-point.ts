@@ -18,7 +18,15 @@ export interface ContactPoint {
   readonly value: string
   /** De dónde salió: `Broker OS` si lo cargó el equipo. */
   readonly source: string | null
+  /**
+   * El principal de su tipo (mail, o teléfono): el marcado o, si no hay ninguno, el primero que
+   * se cargó. Hay uno solo por tipo.
+   */
+  readonly primary: boolean
 }
+
+/** Mails por un lado; teléfonos y WhatsApp, por otro. */
+const esMail = (channel: ContactChannel): boolean => channel === 'EMAIL'
 
 export interface CleanContact {
   readonly value: string
@@ -43,13 +51,32 @@ export const cleanContact = (channel: ContactChannel, raw: string): CleanContact
   return n.length >= 10 && n.length <= 15 ? { value, normalized: n } : null
 }
 
-/** Los teléfonos y mails vigentes de un cliente: primero teléfonos, después mails. */
+/**
+ * Los teléfonos y mails vigentes de un cliente: primero teléfonos, después mails; en cada
+ * grupo, el principal primero y los demás en el orden en que se cargaron.
+ */
 export const listContactPoints = async (sql: QueryExecutor, partyId: string): Promise<ContactPoint[]> =>
   sql<ContactPoint[]>`
-    select id, channel, value, source
+    select id, channel, value, source,
+           row_number() over (partition by channel = 'EMAIL' order by is_primary desc, created_at, value collate "C", id) = 1 as "primary"
     from contact_point
     where party_id = ${partyId} and status = 'ACTIVE' and (valid_to is null or valid_to > now())
-    order by (channel = 'EMAIL'), created_at, value collate "C"`
+    order by (channel = 'EMAIL'), "primary" desc, created_at, value collate "C"`
+
+/**
+ * Marca un teléfono o un mail vigente del cliente como el principal de su tipo; los demás de
+ * ese tipo dejan de serlo. `false` si no era uno vigente suyo.
+ */
+export const setPrimaryContactPoint = async (sql: QueryExecutor, partyId: string, id: string): Promise<boolean> => {
+  const elegido = (await listContactPoints(sql, partyId)).find((c) => c.id === id)
+  if (elegido === undefined) return false
+  const mail = esMail(elegido.channel)
+  await sql`
+    update contact_point set is_primary = (id = ${id})
+    where party_id = ${partyId} and (channel = 'EMAIL') = ${mail}
+      and (is_primary or id = ${id})`
+  return true
+}
 
 export type AddContactResult = { readonly kind: 'ok'; readonly id: string } | { readonly kind: 'duplicate' }
 

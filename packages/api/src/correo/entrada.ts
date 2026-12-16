@@ -212,6 +212,12 @@ export const prepararMailDeRenovacion = (principal: Principal, polizaId: string,
   return prepararMailDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, polizaId)
 }
 
+/** Lo que el envío por WhatsApp usa para compartir la póliza en Drive; `null` si el correo no está configurado. */
+export const dependenciasDeDrive = (env: Env = process.env): DependenciasDeEnvio | null => {
+  const config = configSegura(env)
+  return config === null ? null : dependencias(config, baseDeLaApp())
+}
+
 /** Envía la póliza renovada desde el Gmail de quien está en sesión. */
 export const enviarMailDeRenovacion = (principal: Principal, pedido: PedidoDeEnvio, env: Env = process.env): Promise<ResultadoDeEnvio> => {
   const config = configSegura(env)

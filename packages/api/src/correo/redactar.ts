@@ -9,7 +9,8 @@ import { textoDeHtml } from './mime.ts'
 
 export interface MailNuevo {
   readonly de: { readonly nombre: string; readonly direccion: string }
-  readonly para: string
+  /** Uno o varios destinatarios. */
+  readonly para: string | readonly string[]
   readonly asunto: string
   readonly cuerpo: string
   /** La firma de Gmail de quien envía, en HTML, tal como la guarda Gmail. */
@@ -107,12 +108,13 @@ const conAdjuntos = (cuerpoMime: readonly string[], adjuntos: readonly Adjunto[]
 
 /** El mensaje en base64url, o un error si algún dato podría alterar los encabezados. */
 export const mensajeMime = (mail: MailNuevo): string => {
-  if (!esDireccion(mail.de.direccion) || !esDireccion(mail.para)) throw new Error('dirección inválida')
+  const para = typeof mail.para === 'string' ? [mail.para] : mail.para
+  if (!esDireccion(mail.de.direccion) || para.length === 0 || !para.every(esDireccion)) throw new Error('dirección inválida')
   if (/[\r\n]/.test(mail.asunto) || /[\r\n]/.test(mail.de.nombre)) throw new Error('el asunto y el nombre van en una línea')
   const cuerpo = mail.cuerpo.replace(/\r\n/g, '\n')
   const nombre = llano(mail.de.nombre, NOMBRE_LLANO) ? mail.de.nombre : codificado(mail.de.nombre)
   const asunto = llano(mail.asunto, ASUNTO_LLANO) ? mail.asunto : codificado(mail.asunto)
-  const encabezados = [`From: ${nombre} <${mail.de.direccion}>`, `To: ${mail.para}`, `Subject: ${asunto}`, 'MIME-Version: 1.0']
+  const encabezados = [`From: ${nombre} <${mail.de.direccion}>`, `To: ${para.join(', ')}`, `Subject: ${asunto}`, 'MIME-Version: 1.0']
   const firma = (mail.firma ?? '').trim()
   const cuerpoMime = firma === '' ? textoSolo(cuerpo) : textoConFirma(cuerpo, firma)
   const adjuntos = mail.adjuntos ?? []

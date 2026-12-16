@@ -44,6 +44,13 @@ describe('mail de texto para Gmail', () => {
     assert.throws(() => mensajeMime({ ...base, para: 'ana@bodega.test, otro@x.test' }))
     assert.throws(() => mensajeMime({ ...base, para: 'Ana <ana@bodega.test>' }))
     assert.throws(() => mensajeMime({ ...base, para: 'ana@bodega.test; otro@x.test' }))
+    assert.throws(() => mensajeMime({ ...base, para: [] }))
+    assert.throws(() => mensajeMime({ ...base, para: ['ana@bodega.test', 'otro@x.test\r\nBcc: z@x.test'] }))
+  })
+
+  it('va a varios destinatarios en el mismo «To»', () => {
+    const raw = mensajeMime({ de: { nombre: 'Victoria', direccion: 'vgv@delcamposeguros.com' }, para: ['ana@bodega.test', 'admin@bodega.test'], asunto: 'Hola', cuerpo: 'x' })
+    assert.match(Buffer.from(raw, 'base64url').toString('utf8'), /\r\nTo: ana@bodega\.test, admin@bodega\.test\r\n/)
   })
 
   it('con firma va en texto y en HTML, con un límite que no aparece en el texto', () => {

@@ -214,6 +214,7 @@ export {
   deleteContactPoint,
   endContactPoint,
   listContactPoints,
+  setPrimaryContactPoint,
 } from './contact-point.ts'
 export type { AddContactResult, CleanContact, ContactChannel, ContactPoint } from './contact-point.ts'
 export { normalizarTelefono } from './import/contactos-zoho.ts'

@@ -3,7 +3,7 @@
 // decidiendo. Todo el equipo los ve y los edita.
 
 import type { ContactChannel, ContactPoint } from '@del-campo/db'
-import { addContactPoint, cleanContact, deleteContactPoint, endContactPoint, listContactPoints } from '@del-campo/db'
+import { addContactPoint, cleanContact, deleteContactPoint, endContactPoint, listContactPoints, setPrimaryContactPoint } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -77,11 +77,19 @@ export const corregirContactoCon = async (
     await endContactPoint(tx, partyId, id)
     const resultado = await addContactPoint(tx, partyId, canal === 'WHATSAPP' ? 'PHONE' : canal, limpio)
     if (resultado.kind === 'duplicate') throw new ContactoRepetido()
+    // El corregido sigue siendo el principal, aunque ahora sea el último cargado.
+    if (anterior.primary) await setPrimaryContactPoint(tx, partyId, resultado.id)
     return 'guardado'
   }).catch((error: unknown) => {
     if (error instanceof ContactoRepetido) return 'repetido'
     throw error
   })
+}
+
+/** Marca el teléfono o el mail como el principal de su tipo. */
+export const marcarPrincipalCon = async (conexion: Conexion, principal: Principal, partyId: string, id: string): Promise<ResultadoDeContacto> => {
+  if (!UUID.test(partyId) || !UUID.test(id)) return 'inexistente'
+  return (await conDatos(conexion, principal, (tx) => setPrimaryContactPoint(tx, partyId, id))) ? 'guardado' : 'inexistente'
 }
 
 /** Corta la transacción de una corrección para que la baja del anterior no quede hecha. */
@@ -95,3 +103,5 @@ export const quitarContacto = (principal: Principal, partyId: string, id: string
   quitarContactoCon(sql(), principal, partyId, id)
 export const corregirContacto = (principal: Principal, partyId: string, id: string, valor: string): Promise<ResultadoDeContacto> =>
   corregirContactoCon(sql(), principal, partyId, id, valor)
+export const marcarPrincipal = (principal: Principal, partyId: string, id: string): Promise<ResultadoDeContacto> =>
+  marcarPrincipalCon(sql(), principal, partyId, id)

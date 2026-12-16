@@ -17,6 +17,7 @@ import {
   convertir,
   corregir,
   empresasQueCoinciden,
+  marcarPrincipal,
   personasQueCoinciden,
   quitar,
   quitarDeLaEmpresa,
@@ -41,6 +42,8 @@ export interface ContactoDeFicha {
   readonly id: string
   readonly channel: 'PHONE' | 'WHATSAPP' | 'EMAIL'
   readonly value: string
+  /** El mail o el teléfono principal; los demás de su tipo son secundarios. */
+  readonly primary: boolean
 }
 
 /** Una fila de teléfono o mail: lápiz para editar; al editar, ✕, ✓ y Eliminar. */
@@ -48,6 +51,7 @@ export function FilaDeContacto({ parte, contacto }: { readonly parte: string; re
   const [editando, setEditando] = useState(false)
   const [estado, guardar] = useActionState(corregir, null)
   const [estadoBaja, darDeBaja] = useActionState(quitar, null)
+  const [estadoPrincipal, hacerPrincipal] = useActionState(marcarPrincipal, null)
   const cerrar = () => { setEditando(false); }
   useCerrarAlGuardar(estado, cerrar)
   const tipo = contacto.channel === 'EMAIL' ? 'Mail' : 'Teléfono'
@@ -55,7 +59,10 @@ export function FilaDeContacto({ parte, contacto }: { readonly parte: string; re
   return (
     <li className={editando ? 'contacto editable editable--abierto' : 'contacto editable'}>
       <div>
-        <p className="meta">{tipo}</p>
+        <p className="meta">
+          {tipo}
+          {contacto.primary ? <span className="etiqueta-principal">Principal</span> : null}
+        </p>
         {editando ? (
           <>
             <form action={guardar} className="edicion-en-fila">
@@ -88,9 +95,21 @@ export function FilaDeContacto({ parte, contacto }: { readonly parte: string; re
         ) : (
           <span className="editable__valor">
             <span>{contacto.value}</span>
-            <BotonLapiz etiqueta={`Editar ${tipo.toLowerCase()} ${contacto.value}`} onClick={() => { setEditando(true); }} />
+            <span className="fila-acciones">
+              {contacto.primary ? null : (
+                <form action={hacerPrincipal}>
+                  <input type="hidden" name="parte" value={parte} />
+                  <input type="hidden" name="contacto" value={contacto.id} />
+                  <BotonEnviar className="boton-icono lapiz boton-principal" title={`Usar ${contacto.value} como ${tipo.toLowerCase()} principal`}>
+                    Hacer principal
+                  </BotonEnviar>
+                </form>
+              )}
+              <BotonLapiz etiqueta={`Editar ${tipo.toLowerCase()} ${contacto.value}`} onClick={() => { setEditando(true); }} />
+            </span>
           </span>
         )}
+        <MensajeDeError estado={estadoPrincipal} />
       </div>
     </li>
   )

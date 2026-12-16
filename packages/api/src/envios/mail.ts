@@ -27,6 +27,8 @@ export type DependenciasDeEnvio = Dependencias & { readonly drive?: (accessToken
 
 export const ASUNTO_MAXIMO = 200
 export const CUERPO_MAXIMO = 10_000
+/** Los destinatarios de un mismo mail, como mucho. */
+export const DESTINATARIOS_MAXIMO = 10
 
 /** Por qué se le escribe al cliente: la póliza renovada o una cuota. */
 export type Motivo = { readonly tipo: 'RENOVACION' } | { readonly tipo: 'PAGO'; readonly cuota: number }
@@ -100,7 +102,8 @@ export type AdjuntoOfrecido =
   | { readonly disponible: false; readonly motivo: 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO' | 'GRANDE' }
 
 /**
- * Si la póliza se puede compartir en Drive con el destinatario (D-0092). `NO_PUEDE_COMPARTIR`:
+ * Si la póliza se puede compartir en Drive con los destinatarios o con cualquiera que tenga el
+ * enlace (D-0092). `NO_PUEDE_COMPARTIR`:
  * Drive no le deja a tu cuenta compartirla (no sos editor, o el Workspace no lo permite).
  */
 export type CompartirOfrecido =
@@ -115,7 +118,7 @@ export type MailAlCliente =
       /** Sólo en el recordatorio de pago. */
       readonly cuota: CuotaAvisada | null
       readonly cliente: { readonly id: string; readonly nombre: string }
-      /** Los mails del tomador; vacío si no tiene ninguno cargado. */
+      /** Los mails del tomador, el principal primero; vacío si no tiene ninguno cargado. */
       readonly destinatarios: readonly string[]
       /** Cuántos mails cargados se dejaron afuera porque no son una dirección válida. */
       readonly descartados: number
@@ -279,12 +282,12 @@ export const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: s
       order by is_primary desc, created_at, direccion`
     // Lo importado de Zoho puede traer dos mails en un campo o texto suelto: no se ofrece.
     const destinatarios = mails.map((m) => m.direccion).filter(esDireccion)
-    // Los de WhatsApp primero, después el principal.
+    // El principal primero (el marcado en la ficha o, si no hay, el primero cargado), como en la ficha.
     const telefonos = await tx<{ valor: string }[]>`
       select value as valor from public.contact_point
       where party_id = ${poliza.clienteId} and channel in ('WHATSAPP', 'PHONE') and status = 'ACTIVE'
         and (valid_to is null or valid_to > now())
-      order by channel = 'WHATSAPP' desc, is_primary desc, created_at, id`
+      order by is_primary desc, created_at, value collate "C", id`
     const deWhatsapp = telefonosDeWhatsapp(telefonos.map((t) => t.valor))
     const cuotas = motivo.tipo === 'PAGO' ? await policyInstallments(tx, poliza.id) : null
     return {
@@ -450,7 +453,8 @@ export const prepararMailCon = async (
 
 export interface PedidoDeEnvio {
   readonly polizaId: string
-  readonly para: string
+  /** Uno o varios destinatarios: los mails del tomador u otros que escribió quien envía. */
+  readonly para: string | readonly string[]
   readonly asunto: string
   readonly cuerpo: string
   /** La dirección de Gmail desde la que sale, una de las de `MailAlCliente.de`; sin ella, la predeterminada. */
@@ -459,8 +463,67 @@ export interface PedidoDeEnvio {
   readonly conFirma?: boolean
   /** Adjuntar la póliza de Drive (sólo en la renovación). */
   readonly adjuntar?: boolean
-  /** Compartir la póliza en Drive con el destinatario, como lector (sólo en la renovación). */
+  /** Compartir la póliza en Drive con los destinatarios, como lector (sólo en la renovación). */
   readonly compartir?: boolean
+  /** Compartir la póliza en Drive con cualquiera que tenga el enlace, como lector (sólo en la renovación). */
+  readonly publico?: boolean
+}
+
+/** Los destinatarios limpios y sin repetir, o `null` si falta uno, sobra o alguno no es una dirección. */
+export const destinatariosDe = (para: string | readonly string[]): string[] | null => {
+  const lista = [...new Set((typeof para === 'string' ? [para] : para).map((d) => d.trim().toLowerCase()).filter((d) => d !== ''))]
+  return lista.length === 0 || lista.length > DESTINATARIOS_MAXIMO || !lista.every(esDireccion) ? null : lista
+}
+
+/** Comparte la póliza con cada mail y, si se pide, con cualquiera que tenga el enlace. */
+const compartirEn = async (drive: Drive, id: string, con: readonly string[], publico: boolean): Promise<void> => {
+  for (const email of con) await drive.compartir(id, email)
+  if (publico) await drive.compartirConEnlace(id)
+}
+
+/** El token y los permisos de la casilla de Gmail de quien envía, para usar su Drive; `null` si no hay una que sirva. */
+const accesoDeLaCasilla = async (
+  deps: DependenciasDeEnvio,
+  userId: string,
+): Promise<{ readonly token: string; readonly scopes: readonly string[] } | null> => {
+  const casilla = await casillaDeUsuario(deps.sql, userId)
+  if (casilla === null || estadoDe(casilla) !== null || casilla.refreshToken === null) return null
+  try {
+    return { token: await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave)), scopes: casilla.scopes }
+  } catch (error) {
+    console.error(`[envios] no se pidió el token para Drive: ${motivoDe(error)}`)
+    return null
+  }
+}
+
+/** Si quien envía puede compartir la póliza desde su Drive (para el envío por WhatsApp). */
+export const compartirOfrecido = async (deps: DependenciasDeEnvio, userId: string, enlace: string): Promise<CompartirOfrecido> => {
+  const acceso = await accesoDeLaCasilla(deps, userId)
+  if (acceso === null) return { disponible: false, motivo: 'RECONECTAR' }
+  const enDrive = await polizaEnDrive(deps, acceso.token, acceso.scopes, enlace)
+  if (typeof enDrive === 'string') return { disponible: false, motivo: enDrive }
+  return enDrive.archivo.puedeCompartir ? { disponible: true } : { disponible: false, motivo: 'NO_PUEDE_COMPARTIR' }
+}
+
+/** Comparte la póliza desde el Drive de quien envía; `false` si no se pudo. */
+export const compartirPoliza = async (
+  deps: DependenciasDeEnvio,
+  userId: string,
+  enlace: string,
+  con: readonly string[],
+  publico: boolean,
+): Promise<boolean> => {
+  const acceso = await accesoDeLaCasilla(deps, userId)
+  if (acceso === null) return false
+  const enDrive = await polizaEnDrive(deps, acceso.token, acceso.scopes, enlace)
+  if (typeof enDrive === 'string') return false
+  try {
+    await compartirEn(enDrive.drive, enDrive.id, con, publico)
+    return true
+  } catch (error) {
+    console.error(`[envios] Drive no compartió la póliza: ${motivoDe(error)}`)
+    return false
+  }
 }
 
 /**
@@ -513,9 +576,10 @@ export const enviarMailCon = async (
   if (leido === null) return { estado: 'INEXISTENTE' }
   const impedido = impedimento(leido)
   if (impedido !== null) return { estado: impedido }
-  const { poliza, destinatarios, perfil } = leido
-  const para = pedido.para.trim().toLowerCase()
-  if (!destinatarios.includes(para)) return { estado: 'DESTINATARIO' }
+  const { poliza, perfil } = leido
+  // Por defecto van los mails del tomador, pero quien envía puede sacar o agregar otros.
+  const para = destinatariosDe(pedido.para)
+  if (para === null) return { estado: 'DESTINATARIO' }
 
   const casilla = await casillaDeUsuario(deps.sql, leido.userId)
   const estado = estadoDe(casilla)
@@ -556,7 +620,8 @@ export const enviarMailCon = async (
   // Drive, con la cuenta de quien envía y antes del mail: si no se puede bajar o compartir la
   // póliza, no sale nada, porque el texto ya dice que va adjunta o que el enlace abre.
   let adjuntos: Adjunto[] = []
-  const conDrive = motivo.tipo === 'RENOVACION' && (pedido.adjuntar === true || pedido.compartir === true)
+  const publico = pedido.publico === true
+  const conDrive = motivo.tipo === 'RENOVACION' && (pedido.adjuntar === true || pedido.compartir === true || publico)
   if (conDrive) {
     const enDrive = poliza.enlace === null ? 'SIN_ACCESO' : await polizaEnDrive(deps, token, casilla.scopes, poliza.enlace)
     if (pedido.adjuntar === true) {
@@ -570,10 +635,10 @@ export const enviarMailCon = async (
         return { estado: 'ADJUNTO' }
       }
     }
-    if (pedido.compartir === true) {
+    if (pedido.compartir === true || publico) {
       if (typeof enDrive === 'string') return { estado: 'COMPARTIR' }
       try {
-        await enDrive.drive.compartir(enDrive.id, para)
+        await compartirEn(enDrive.drive, enDrive.id, pedido.compartir === true ? para : [], publico)
       } catch (error) {
         console.error(`[envios] Drive no compartió la póliza: ${motivoDe(error)}`)
         return { estado: 'COMPARTIR' }
@@ -603,7 +668,7 @@ export const enviarMailCon = async (
   try {
     const [fila] = await deps.sql<{ id: string }[]>`
       insert into communication.policy_delivery (policy_id, reason, installment_number, channel, recipient, sent_by_user_id)
-      values (${poliza.id}, ${motivo.tipo}, ${motivo.tipo === 'PAGO' ? motivo.cuota : null}, 'EMAIL', ${para}, ${casilla.userId})
+      values (${poliza.id}, ${motivo.tipo}, ${motivo.tipo === 'PAGO' ? motivo.cuota : null}, 'EMAIL', ${para.join(', ')}, ${casilla.userId})
       returning id`
     envioId = fila?.id ?? null
   } catch (error) {

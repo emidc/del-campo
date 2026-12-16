@@ -56,14 +56,14 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeEnvio['estado'], 'ENVIADO'>, st
   INEXISTENTE: 'No se encontró la póliza.',
   INCOMPLETA: 'Antes de enviarla, tildá «Información completa» y cargá el enlace de Drive.',
   PAGADA: 'La cuota ya está marcada como pagada.',
-  DESTINATARIO: 'Elegí uno de los mails del cliente.',
+  DESTINATARIO: 'Revisá los destinatarios: hace falta al menos uno, hasta 10, y cada uno con la forma nombre@dominio.com.',
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
   ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
   INCIERTO: 'Gmail no confirmó el envío y puede haber salido. Antes de volver a enviarlo, fijate en tus Enviados de Gmail.',
   REMITENTE: 'La dirección elegida en «De» ya no está en tu Gmail. Cerrá y volvé a abrir el envío.',
   ADJUNTO: 'No se pudo bajar la póliza de Drive y el mail no salió. Probá de nuevo o enviala con el enlace.',
   COMPARTIR:
-    'Drive no compartió la póliza con ese mail y el mail no salió. Puede que no sea una cuenta de Google: enviala sin compartir o adjuntala.',
+    'Drive no compartió la póliza y el mail no salió. Puede que algún destinatario no sea una cuenta de Google: probá compartirla con cualquiera que tenga el enlace, o adjuntala.',
 }
 
 export type ResultadoDeEnvioPorMail = null | { readonly ok: true } | { readonly ok: false; readonly error: string }
@@ -76,13 +76,14 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
   }
   const pedido = {
     polizaId: texto('poliza'),
-    para: texto('para'),
+    para: form.getAll('para').filter((d): d is string => typeof d === 'string'),
     asunto: texto('asunto'),
     cuerpo: texto('cuerpo'),
     de: texto('de'),
     conFirma: texto('firma') === 'gmail',
     adjuntar: texto('adjuntar') === 'si',
     compartir: texto('compartir') === 'si',
+    publico: texto('publico') === 'si',
   }
   // Con cuota es el recordatorio de pago; sin ella, la póliza renovada.
   const cuota = texto('cuota')
@@ -124,6 +125,7 @@ const AVISOS_DE_WHATSAPP: Readonly<Record<Exclude<ResultadoDeWhatsapp['estado'],
   INCIERTO:
     'WhatsApp no confirmó el envío y puede haber salido: quedó en la conversación como intento sin confirmar. Revisala antes de volver a enviarlo.',
   EN_CURSO: 'Este envío ya está en curso.',
+  COMPARTIR: 'Drive no compartió la póliza y el mensaje no salió. Probá sin compartirla o revisá el permiso de Drive en Comunicación.',
   REPETIDO:
     'Ya hubo un envío desde esta ventana que no se confirmó y puede haber salido. Revisá la conversación: para mandar otro, cerrá y volvé a abrir.',
 }
@@ -143,7 +145,14 @@ export async function enviarPorWhatsapp(_previo: ResultadoDeEnvioPorWhatsapp, fo
     const numero = /^variable-([1-9]\d?)$/.exec(campo)?.[1]
     if (numero !== undefined && typeof valor === 'string') valores[Number(numero)] = valor
   }
-  const pedido = { polizaId: texto('poliza'), para: texto('para'), clave: texto('clave'), valores }
+  const pedido = {
+    polizaId: texto('poliza'),
+    para: texto('para'),
+    clave: texto('clave'),
+    valores,
+    compartir: texto('compartir') === 'si',
+    publico: texto('publico') === 'si',
+  }
   const cuota = texto('cuota')
   try {
     const resultado = await consultar(
