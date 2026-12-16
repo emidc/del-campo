@@ -1,4 +1,4 @@
-import type { ClaimContact, ClaimStage, ServiceCaseEvent, ServiceCaseRequirement } from '@del-campo/api'
+import type { ClaimContact, ClaimStage, ServiceCaseEvent, ServiceCaseRequirement, TeamMember } from '@del-campo/api'
 import {
   AVISOS_DE_AGENDA,
   CATEGORIAS_DE_PROVEEDOR,
@@ -10,7 +10,6 @@ import {
   ETAPAS_DE_SINIESTRO,
   ETIQUETAS_DE_AVISO,
   ROLES_DE_INTERLOCUTOR,
-  PROVIDER_CATEGORIES,
   TIPOS_DE_SINIESTRO,
   candidatosAInterlocutor,
   companiasActivas,
@@ -30,61 +29,66 @@ import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Conversacion } from '@/app/_componentes/Conversacion'
-import { Retrato } from '@/app/_componentes/Retrato'
+import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplegable'
+import { CampoEditable } from '@/app/_componentes/Edicion'
+import { IconoCheck, IconoCopiar, IconoCorreo, IconoReloj, IconoTelefono, IconoWhatsapp } from '@/app/_componentes/Iconos'
+import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fecha, fechaHora, importe, importeEditable } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import {
   agregarRequisitoAEtapa,
-  anotar,
   asignar,
   cambiarDeInterlocutor,
   cerrar,
   cerrarSinTerminar,
   contactoDeHoy,
+  editarDato,
   esperar,
-  guardarDatos,
   moverEtapa,
   noAplica,
   reabrir,
-  sumarAlSiniestro,
   tomar,
 } from '../acciones'
+import { Anotador } from '../Anotador'
 import { CasillaDeRequisito } from '../CasillaDeRequisito'
 import { CopiarTexto } from '../CopiarTexto'
-import { ESPERAS, esperaDe, novedadesParaElCliente, plazoDeLaCompania } from '../senales'
+import {
+  DIAS_POR_VENCER,
+  ESPERAS,
+  cuandoFue,
+  diasEntre,
+  esperaDe,
+  novedadesParaElCliente,
+  numeroDeWhatsapp,
+  plazoDeLaCompania,
+} from '../senales'
+import { SumarInterlocutor } from '../SumarInterlocutor'
+import { TextoPlegable } from '../TextoPlegable'
 
 export const dynamic = 'force-dynamic'
 
 const hoyEnMendoza = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' })
 
-const describir = (evento: ServiceCaseEvent): string => {
-  switch (evento.kind) {
-    case 'ALTA':
-      return 'Denunció el siniestro'
-    case 'NOTA':
-      return 'Nota'
-    case 'CIERRE':
-      return 'Cerró el siniestro'
-    case 'ASIGNACION':
-      return `Asignó a ${evento.body ?? 'nadie'}`
-    case 'ETAPA':
-      return `Etapa: ${evento.body ?? ''}`
-    case 'REQUISITO':
-    case 'PROPUESTA':
-    case 'INTERLOCUTOR':
-      return evento.body ?? ''
-    case 'ESTADO':
-      return evento.fromStatus === 'CERRADA'
-        ? 'Reabrió el siniestro'
-        : (ESPERAS.find(([, , estado]) => estado === evento.toStatus)?.[1] ?? ESTADOS_DE_GESTION[evento.toStatus ?? 'ABIERTA'])
-  }
-}
+/** Quién mueve el siniestro, con palabras cortas para la barra de estado. */
+const MUEVE = [
+  ['NOS_TOCA', 'Nosotros'],
+  ['COMPANIA', 'Compañía'],
+  ['CLIENTE', 'Cliente'],
+] as const
 
-/** Eventos cuyo texto ya va en la descripción. */
+/** Eventos cuyo texto ya va en la línea: no se repite en un globo. */
 const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'INTERLOCUTOR'])
 
+/** La etapa a la que llevó un evento de etapa («Documentación → Inspección»). */
+const etapaDelEvento = (evento: ServiceCaseEvent): ClaimStage | undefined => {
+  const destino = evento.body?.split('→').pop()?.trim()
+  return CLAIM_STAGES.find((e) => ETAPAS_DE_SINIESTRO[e] === destino)
+}
+
 const cumplido = (r: ServiceCaseRequirement): boolean => r.doneAt !== null
+
+const ES_TELEFONO = /^[+\d][\d\s()-]{5,}$/
 
 /** El teléfono o correo escrito en el interlocutor, si no es uno de los que ya tiene en la base. */
 const contactoSuelto = (k: ClaimContact): string | null => {
@@ -92,6 +96,11 @@ const contactoSuelto = (k: ClaimContact): string | null => {
   const conocidos = new Set([...k.emails.map((e) => e.toLowerCase()), ...k.phones.map((t) => t.replace(/\D/g, ''))])
   const partes = k.contact.split(' · ').filter((p) => !conocidos.has(p.toLowerCase()) && !conocidos.has(p.replace(/\D/g, '')))
   return partes.length === 0 ? null : partes.join(' · ')
+}
+
+const haceDias = (dia: string, hoy: string): string => {
+  const dias = diasEntre(dia, hoy)
+  return dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${String(dias)} d`
 }
 
 export default async function SiniestroPage({
@@ -127,24 +136,44 @@ export default async function SiniestroPage({
   const actual = CLAIM_STAGES.indexOf(s.stage)
   const etapaVista: ClaimStage = (CLAIM_STAGES as readonly string[]).includes(etapaPedida ?? '') ? (etapaPedida as ClaimStage) : s.stage
   const requisitosDe = (e: ClaimStage) => s.case.requirements.filter((r) => r.stage === e)
+  const requisitosVistos = requisitosDe(etapaVista)
   const pendientesActual = requisitosDe(s.stage).filter((r) => !cumplido(r))
   const siguiente = CLAIM_STAGES[actual + 1]
   const anterior = CLAIM_STAGES[actual - 1]
   const plazo = plazoDeLaCompania(s, hoy)
   const espera = esperaDe(s.status)
-  const responsable = s.assignedEmail === null ? undefined : equipo.find((i) => i.email === s.assignedEmail)
   const evento = s.eventType === null ? 'Siniestro' : TIPOS_DE_SINIESTRO[s.eventType]
   // Un siniestro traído de Zoho que nadie tocó todavía: su etapa salió de los tildes de Zoho.
   // Las notas traídas de Zoho tienen su fecha de Zoho, anterior a la importación.
   const sinRevisar =
     s.imported && abierto && s.case.events.every((e) => e.kind === 'ALTA' || (s.importedAt !== null && e.createdAt < s.importedAt))
-  const delCliente = candidatos.filter((c) => c.category === null)
+
+  // Nombres en vez de correos: el equipo por correo y por usuario.
+  const porCorreo = new Map(equipo.map((i) => [i.email, i]))
+  const porUsuario = new Map(equipo.map((i) => [i.userId, i]))
+  const etiquetas = etiquetasDeIntegrantes(equipo)
+  const nombreDe = (correo: string | null): string => {
+    if (correo === null) return 'Integrante dado de baja'
+    const integrante = porCorreo.get(correo)
+    return integrante === undefined ? correo : (etiquetas.get(integrante) ?? integrante.name)
+  }
+  const opcionDe = (i: Pick<TeamMember, 'userId' | 'email'>): OpcionDesplegable => {
+    const integrante = porUsuario.get(i.userId)
+    return integrante === undefined
+      ? { valor: i.userId, etiqueta: i.email }
+      : {
+          valor: i.userId,
+          etiqueta: etiquetas.get(integrante) ?? integrante.name,
+          retrato: { usuario: integrante.userId, conFoto: integrante.hasPhoto },
+        }
+  }
+  const integrantes = asignables.map(opcionDe)
+  const responsableActual = asignables.find((i) => i.email === s.assignedEmail)?.userId ?? ''
+
   const quien = (r: ServiceCaseRequirement): string | null => {
     if (r.doneAt === null) return cerrado ? 'Sin registrar' : null
     const deZoho = s.importedAt !== null && r.doneAt < s.importedAt
-    return [r.notApplicable ? 'No aplica' : null, deZoho ? 'en Zoho' : (r.doneByEmail ?? 'integrante dado de baja'), deZoho ? fecha(r.doneAt) : fechaHora(r.doneAt)]
-      .filter((x) => x !== null)
-      .join(' · ')
+    return [deZoho ? 'En Zoho' : nombreDe(r.doneByEmail), deZoho ? fecha(r.doneAt) : cuandoFue(r.doneAt, hoy)].join(' · ')
   }
   const claseDeEtapa = (i: number): string => {
     if (cerrado && s.stage === 'CIERRE') return 'paso paso--hecho'
@@ -154,63 +183,97 @@ export default async function SiniestroPage({
   }
   const textoAviso = aviso === null ? null : `${aviso.charAt(0).toUpperCase()}${aviso.slice(1)}.`
 
+  /** Qué hizo, en minúscula después del nombre. */
+  const describir = (e: ServiceCaseEvent): string => {
+    switch (e.kind) {
+      case 'ALTA':
+        return 'denunció el siniestro'
+      case 'NOTA':
+        return 'anotó'
+      case 'CIERRE':
+        return 'cerró el siniestro'
+      case 'ASIGNACION':
+        return e.body === null || e.body === 'sin responsable' ? 'lo dejó sin responsable' : `se lo asignó a ${nombreDe(e.body)}`
+      case 'ETAPA':
+        return `lo movió de ${(e.body ?? '').replace('→', 'a')}`
+      case 'REQUISITO':
+      case 'PROPUESTA':
+      case 'INTERLOCUTOR':
+        return e.body ?? ''
+      case 'ESTADO': {
+        if (e.fromStatus === 'CERRADA') return 'reabrió el siniestro'
+        const etiqueta = ESPERAS.find(([, , estado]) => estado === e.toStatus)?.[1] ?? ESTADOS_DE_GESTION[e.toStatus ?? 'ABIERTA']
+        return `marcó «${etiqueta}»`
+      }
+    }
+  }
+
+  const companiasConLaActual =
+    s.insurerId !== null && !companias.some((c) => c.id === s.insurerId)
+      ? [...companias, { id: s.insurerId, name: s.insurerName ?? 'Compañía actual' }]
+      : companias
+  const sinCargar = <span className="sin-cargar">Sin cargar</span>
+  const dato = (campo: string) => ({ accion: editarDato, ocultos: { id: s.id, campo } })
+
   return (
-    <main className="envoltorio envoltorio--ancho">
+    <main className="envoltorio envoltorio--ancho siniestros">
       <Cabecera lote={lote} email={principal.email} />
       <nav className="migas" aria-label="Migas de pan">
         <Link href={cerrado ? '/siniestros?historial=1' : '/siniestros'}>Siniestros</Link>
         <span aria-hidden="true">›</span>
-        <span>
-          {evento} · {s.partyName ?? 'sin nombre'}
-        </span>
+        <span>{s.partyName ?? 'Sin nombre'}</span>
       </nav>
 
-      <header className="encabezado">
+      <header className="cabecera-siniestro">
         <div>
           <p className="antetitulo">
-            Siniestro{s.insurerName === null ? null : ` · ${s.insurerName}`}
-            {s.claimNumber === null ? ' · sin n.º de la compañía' : ` n.º ${s.claimNumber}`}
+            <span>{s.insurerName ?? 'Sin compañía'}</span>
+            {s.claimNumber === null ? (
+              <a className="chip chip--sin-numero" href="#datos">
+                Sin n.º de siniestro
+              </a>
+            ) : (
+              <span>· n.º {s.claimNumber}</span>
+            )}
           </p>
           <h1>
             {evento} — {s.partyName ?? 'sin nombre'}
           </h1>
-          <p className="meta">
+          <p className="cabecera-siniestro__enlaces">
+            {cerrado ? (
+              <span className="chip">Cerrado</span>
+            ) : (
+              <span className={`chip chip--etapa etapa-${s.stage}`}>{ETAPAS_DE_SINIESTRO[s.stage]}</span>
+            )}
             <Link href={`/parte/${s.partyId}?seccion=siniestros`}>Ficha del cliente</Link>
-            {s.policyNumber === null ? null : (
-              <>
-                {' · Póliza '}
-                {s.policyId === null ? (
-                  <span title="Esta póliza no está en Broker OS">{s.policyNumber}</span>
-                ) : (
-                  <Link href={`/poliza/${s.policyId}`}>{s.policyNumber}</Link>
-                )}
-              </>
+            {s.policyNumber === null ? null : s.policyId === null ? (
+              <span title="Esta póliza no está en Broker OS">Póliza {s.policyNumber}</span>
+            ) : (
+              <Link href={`/poliza/${s.policyId}`}>Póliza {s.policyNumber}</Link>
             )}
-            {s.occurredOn === null ? null : ` · ${fecha(s.occurredOn)}${s.occurredTime === null ? '' : ` ${s.occurredTime}`}`}
-            {s.location === null ? null : ` · ${s.location}`}
             {s.driveFolderUrl === null ? null : (
-              <>
-                {' · '}
-                <a href={s.driveFolderUrl} target="_blank" rel="noreferrer">
-                  Carpeta de Drive
-                </a>
-              </>
+              <a href={s.driveFolderUrl} target="_blank" rel="noreferrer">
+                Carpeta de Drive
+              </a>
             )}
-          </p>
-          <div className="chips">
-            {cerrado ? <span className="chip">Cerrado</span> : <span className="chip chip--activo">{ETAPAS_DE_SINIESTRO[s.stage]}</span>}
             {s.imported ? <span className="chip">De Zoho</span> : null}
-          </div>
+          </p>
         </div>
         <div className="responsable-siniestro">
-          {responsable === undefined ? (
-            <span className="meta">{s.assignedEmail ?? 'Sin responsable'}</span>
-          ) : (
-            <span className="persona">
-              <Retrato usuario={responsable.userId} nombre={responsable.name} conFoto={responsable.hasPhoto} tamano={32} />
-              <span>{s.assignedToMe ? 'Vos' : responsable.name}</span>
-            </span>
-          )}
+          <form action={asignar}>
+            <input type="hidden" name="id" value={s.id} />
+            <Desplegable
+              name="responsable"
+              etiqueta="Responsable"
+              prefijo="Responsable"
+              vacio="Sin responsable"
+              valor={responsableActual}
+              opciones={integrantes}
+              enviarAlElegir
+              variante="pastilla"
+              alDerecha
+            />
+          </form>
           {s.assignedToMe ? null : (
             <form action={tomar}>
               <input type="hidden" name="id" value={s.id} />
@@ -231,69 +294,169 @@ export default async function SiniestroPage({
         </p>
       ) : null}
 
+      {abierto ? (
+        <div className="barra-siniestro">
+          <div className="barra-siniestro__grupo">
+            <span className="barra-siniestro__rotulo" id="rotulo-mueve">
+              Quién mueve
+            </span>
+            <form action={esperar} className="mueve" aria-labelledby="rotulo-mueve">
+              <input type="hidden" name="id" value={s.id} />
+              {MUEVE.map(([valor, etiqueta]) => (
+                <button
+                  key={valor}
+                  type="submit"
+                  name="espera"
+                  value={valor}
+                  className={[
+                    'mueve__opcion',
+                    valor === 'NOS_TOCA' ? null : 'mueve__opcion--espera',
+                    valor === espera ? 'mueve__opcion--activa' : null,
+                  ]
+                    .filter((c) => c !== null)
+                    .join(' ')}
+                  aria-pressed={valor === espera}
+                >
+                  {valor === 'NOS_TOCA' ? null : <IconoReloj />}
+                  {etiqueta}
+                </button>
+              ))}
+            </form>
+          </div>
+          {plazo === null ? null : (
+            <a
+              href="#plazo"
+              className={
+                plazo.faltan < 0
+                  ? 'chip chip--plazo chip--vencido'
+                  : plazo.faltan <= DIAS_POR_VENCER
+                    ? 'chip chip--plazo chip--por-vencer'
+                    : 'chip chip--plazo'
+              }
+            >
+              {plazo.faltan < 0
+                ? `Plazo de la compañía vencido hace ${String(-plazo.faltan)} d`
+                : plazo.faltan === 0
+                  ? 'La compañía tiene hasta hoy'
+                  : `La compañía tiene hasta el ${fecha(plazo.vence)}`}
+            </a>
+          )}
+          <details className="globo barra-siniestro__fin">
+            <summary className="boton boton--secundario boton--chico">
+              <IconoCopiar />
+              Novedades para el cliente
+            </summary>
+            <div className="globo__panel">
+              <h2>Novedades para el cliente</h2>
+              <CopiarTexto
+                boton="Copiar para WhatsApp"
+                texto={novedadesParaElCliente({
+                  nombre: s.partyFirstName,
+                  insurerName: s.insurerName,
+                  claimNumber: s.claimNumber,
+                  etapa: ETAPAS_DE_SINIESTRO[s.stage],
+                  espera,
+                })}
+              />
+            </div>
+          </details>
+        </div>
+      ) : null}
+
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
           <section className="tarjeta" aria-labelledby="etapas">
-            <div className="encabezado-tarjeta">
-              <h2 id="etapas">Etapas</h2>
-              {abierto ? (
-                <form action={esperar} className="espera" aria-label="Quién tiene que mover">
-                  <input type="hidden" name="id" value={s.id} />
-                  {ESPERAS.map(([valor, etiqueta]) => (
-                    <button
-                      key={valor}
-                      type="submit"
-                      name="espera"
-                      value={valor}
-                      className={valor === espera ? 'espera__opcion espera__opcion--activa' : 'espera__opcion'}
-                      aria-pressed={valor === espera}
-                    >
-                      {etiqueta}
-                    </button>
-                  ))}
-                </form>
-              ) : null}
-            </div>
+            <h2 id="etapas">Etapas</h2>
 
             <ol className="pasos" aria-label="Etapas del siniestro">
               {CLAIM_STAGES.map((etapa, i) => {
                 const reqs = requisitosDe(etapa)
                 const hechos = reqs.filter(cumplido).length
+                const clase = claseDeEtapa(i)
+                const estado = clase.includes('hecho')
+                  ? ', hecha'
+                  : clase.includes('actual')
+                    ? ', etapa actual'
+                    : clase.includes('cerrado')
+                      ? ', cerrado en esta etapa'
+                      : ''
                 return (
-                  <li key={etapa} className={`${claseDeEtapa(i)}${etapa === etapaVista ? ' paso--visto' : ''}`}>
+                  <li key={etapa} className={`${clase} etapa-${etapa}${etapa === etapaVista ? ' paso--visto' : ''}`}>
                     <Link
                       href={etapa === s.stage ? `/siniestros/${s.id}` : `/siniestros/${s.id}?etapa=${etapa}`}
                       aria-current={i === actual && abierto ? 'step' : undefined}
+                      aria-label={`${ETAPAS_DE_SINIESTRO[etapa]}: ${reqs.length === 0 ? 'sin requisitos' : `${String(hechos)} de ${String(reqs.length)} requisitos`}${estado}${etapa === etapaVista ? ', se muestran sus requisitos' : ''}`}
                       scroll={false}
                     >
+                      <span className="paso__punto" aria-hidden="true">
+                        {clase.includes('hecho') ? <IconoCheck /> : i + 1}
+                      </span>
                       <span className="paso__nombre">{ETAPAS_DE_SINIESTRO[etapa]}</span>
                       <span className="paso__cuenta">{reqs.length === 0 ? '—' : `${String(hechos)}/${String(reqs.length)}`}</span>
-                      {etapa === etapaVista ? <span className="sr">, se muestran sus requisitos</span> : null}
                     </Link>
                   </li>
                 )
               })}
             </ol>
+            <p className="pasos__resumen" aria-hidden="true">
+              Etapa {actual + 1} de {CLAIM_STAGES.length} · {ETAPAS_DE_SINIESTRO[s.stage]}
+              {requisitosDe(s.stage).length === 0
+                ? null
+                : ` · ${String(requisitosDe(s.stage).filter(cumplido).length)}/${String(requisitosDe(s.stage).length)}`}
+            </p>
 
             {plazo === null ? null : (
-              <p className={plazo.faltan < 0 ? 'plazo plazo--vencido' : 'plazo'}>
-                {plazo.faltan < 0
-                  ? `Venció el plazo de la compañía hace ${String(-plazo.faltan)} ${plazo.faltan === -1 ? 'día' : 'días'} (art. 56, Ley 17.418).`
-                  : `La compañía tiene hasta el ${fecha(plazo.vence)} para pronunciarse (${plazo.faltan === 0 ? 'vence hoy' : `faltan ${String(plazo.faltan)} ${plazo.faltan === 1 ? 'día' : 'días'}`}).`}
-              </p>
+              <div
+                id="plazo"
+                className={
+                  plazo.faltan < 0 ? 'plazo plazo--vencido' : plazo.faltan <= DIAS_POR_VENCER ? 'plazo plazo--por-vencer' : 'plazo'
+                }
+              >
+                <p>
+                  {plazo.faltan < 0 ? (
+                    <>
+                      <strong>
+                        Venció el plazo de la compañía hace {-plazo.faltan} {plazo.faltan === -1 ? 'día' : 'días'}.
+                      </strong>{' '}
+                      Tenía hasta el {fecha(plazo.vence)} para pronunciarse (art. 56, Ley 17.418).
+                    </>
+                  ) : (
+                    <>
+                      La compañía tiene hasta el <strong>{fecha(plazo.vence)}</strong> para pronunciarse (
+                      {plazo.faltan === 0 ? 'vence hoy' : `faltan ${String(plazo.faltan)} ${plazo.faltan === 1 ? 'día' : 'días'}`}).
+                    </>
+                  )}
+                </p>
+                {abierto ? (
+                  <AgendarEnCalendar
+                    que="PLAZO_DE_SINIESTRO"
+                    id={s.id}
+                    fecha={plazo.vence}
+                    aviso="3"
+                    avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+                    boton="Agendar el plazo"
+                    ayuda="La compañía tiene 30 días desde que recibió la documentación completa para pronunciarse (art. 56, Ley 17.418). Cuenta desde que se cumplió el último requisito de Documentación."
+                  />
+                ) : null}
+              </div>
             )}
 
-            <div className="etapa-vista">
+            <div className={`etapa-vista etapa-${etapaVista}`}>
               <h3>
-                {ETAPAS_DE_SINIESTRO[etapaVista]}
-                {etapaVista === s.stage && abierto ? <span className="meta"> · etapa actual</span> : null}
+                Requisitos de {ETAPAS_DE_SINIESTRO[etapaVista]}
+                {etapaVista === s.stage && abierto ? <span className="chip chip--etapa">Etapa actual</span> : null}
               </h3>
-              {requisitosDe(etapaVista).length === 0 ? (
+              {requisitosVistos.length === 0 ? (
                 <p className="meta">{etapaVista === 'CIERRE' ? 'Sin requisitos: al cerrar se anota cómo terminó.' : 'Sin requisitos.'}</p>
               ) : (
                 <ul className="requisitos">
-                  {requisitosDe(etapaVista).map((r) => (
-                    <li key={r.id} className={r.notApplicable ? 'requisito requisito--no-aplica' : 'requisito'}>
+                  {requisitosVistos.map((r) => (
+                    <li
+                      key={r.id}
+                      className={
+                        r.notApplicable ? 'requisito requisito--no-aplica' : cumplido(r) ? 'requisito requisito--hecho' : 'requisito'
+                      }
+                    >
                       {r.notApplicable ? (
                         <span className="requisito__casilla">
                           <input type="checkbox" checked disabled aria-label={`${r.name}: no aplica`} />
@@ -303,7 +466,9 @@ export default async function SiniestroPage({
                         <CasillaDeRequisito siniestro={s.id} requisito={r.id} nombre={r.name} cumplido={cumplido(r)} bloqueada={cerrado} />
                       )}
                       <span className="requisito__detalle">
-                        {quien(r) === null ? null : <span className="meta">{quien(r)}</span>}
+                        {quien(r) === null ? null : (
+                          <span className="meta">{r.notApplicable ? `No aplica · ${quien(r) ?? ''}` : quien(r)}</span>
+                        )}
                         {cerrado || (cumplido(r) && !r.notApplicable) ? null : (
                           <form action={noAplica}>
                             <input type="hidden" name="id" value={s.id} />
@@ -328,7 +493,13 @@ export default async function SiniestroPage({
                       <label className="sr" htmlFor="requisito-nuevo">
                         Requisito
                       </label>
-                      <input id="requisito-nuevo" name="nombre" maxLength={200} required placeholder="Por ejemplo: Copia de la denuncia policial" />
+                      <input
+                        id="requisito-nuevo"
+                        name="nombre"
+                        maxLength={200}
+                        required
+                        placeholder="Por ejemplo: Copia de la denuncia policial"
+                      />
                       <BotonEnviar className="boton--secundario boton--chico">Agregar</BotonEnviar>
                     </form>
                   </details>
@@ -336,10 +507,13 @@ export default async function SiniestroPage({
                   <div className="avance">
                     {s.stage === 'PAGO' || s.stage === 'CIERRE' ? null : pendientesActual.length > 0 ? (
                       <>
-                        <button type="button" className="boton" disabled>
-                          Avanzar a {siguiente === undefined ? '' : ETAPAS_DE_SINIESTRO[siguiente]}
+                        <button type="button" className="boton" aria-disabled="true" aria-describedby="falta-para-avanzar">
+                          Avanzar a {siguiente === undefined ? '' : ETAPAS_DE_SINIESTRO[siguiente]} →
                         </button>
-                        <span className="meta">Para avanzar falta: {pendientesActual.map((r) => r.name).join(', ')}.</span>
+                        <span id="falta-para-avanzar" className="avance__falta">
+                          Faltan {pendientesActual.length} de {requisitosDe(s.stage).length}:{' '}
+                          {pendientesActual.map((r) => r.name).join(', ')}.
+                        </span>
                       </>
                     ) : (
                       <form action={moverEtapa}>
@@ -362,17 +536,36 @@ export default async function SiniestroPage({
                       <input type="hidden" name="id" value={s.id} />
                       <h3>Cerrar siniestro</h3>
                       {pendientesActual.length > 0 ? (
-                        <p className="meta">Para cerrar falta: {pendientesActual.map((r) => r.name).join(', ')}.</p>
+                        <p className="meta" id="falta-para-cerrar">
+                          Para cerrar falta: {pendientesActual.map((r) => r.name).join(', ')}.
+                        </p>
                       ) : null}
                       <div className="campo">
                         <label htmlFor="resultado">Cómo terminó</label>
-                        <input id="resultado" name="resultado" required maxLength={2000} placeholder="Por ejemplo: la compañía pagó por transferencia" />
+                        <input
+                          id="resultado"
+                          name="resultado"
+                          required
+                          maxLength={2000}
+                          placeholder="Por ejemplo: la compañía pagó por transferencia"
+                        />
                       </div>
                       <div className="campo">
                         <label htmlFor="monto">Monto liquidado (opcional)</label>
-                        <input id="monto" name="monto" inputMode="decimal" placeholder="850.000,50" defaultValue={importeEditable(s.settledAmount)} />
+                        <input
+                          id="monto"
+                          name="monto"
+                          inputMode="decimal"
+                          placeholder="850.000,50"
+                          defaultValue={importeEditable(s.settledAmount)}
+                        />
                       </div>
-                      <BotonEnviar disabled={pendientesActual.length > 0}>Cerrar siniestro</BotonEnviar>
+                      <BotonEnviar
+                        disabled={pendientesActual.length > 0}
+                        aria-describedby={pendientesActual.length > 0 ? 'falta-para-cerrar' : undefined}
+                      >
+                        Cerrar siniestro
+                      </BotonEnviar>
                     </form>
                   ) : null}
                 </>
@@ -382,10 +575,18 @@ export default async function SiniestroPage({
             {abierto ? (
               <details className="cerrar-sin-terminar">
                 <summary>Cerrar sin terminar…</summary>
-                <form action={cerrarSinTerminar} className="formulario-compacto">
+                <form action={cerrarSinTerminar} className="formulario-compacto formulario-compacto--dos">
                   <input type="hidden" name="id" value={s.id} />
-                  <label htmlFor="motivo">¿Por qué se cierra?</label>
-                  <input id="motivo" name="motivo" required maxLength={2000} placeholder="Por ejemplo: el cliente desistió" />
+                  <label className="sr" htmlFor="motivo">
+                    ¿Por qué se cierra?
+                  </label>
+                  <input
+                    id="motivo"
+                    name="motivo"
+                    required
+                    maxLength={2000}
+                    placeholder="¿Por qué se cierra? Por ejemplo: el cliente desistió"
+                  />
                   <BotonEnviar className="boton--secundario boton--chico">Cerrar</BotonEnviar>
                 </form>
               </details>
@@ -406,54 +607,78 @@ export default async function SiniestroPage({
                 </form>
               </div>
             )}
-
-            {abierto && plazo !== null ? (
-              <AgendarEnCalendar
-                que="PLAZO_DE_SINIESTRO"
-                id={s.id}
-                fecha={plazo.vence}
-                aviso="3"
-                avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
-                boton="Agendar el plazo de la compañía"
-                ayuda="La compañía tiene 30 días desde que recibió la documentación completa para pronunciarse (art. 56, Ley 17.418). Cuenta desde que se cumplió el último requisito de Documentación."
-              />
-            ) : null}
           </section>
 
           <section className="tarjeta" aria-labelledby="actividad">
             <h2 id="actividad">Actividad</h2>
-            <form action={anotar} className="formulario-compacto formulario-compacto--dos">
-              <input type="hidden" name="id" value={s.id} />
-              <label className="sr" htmlFor="nota">
-                Nota
-              </label>
-              <textarea id="nota" name="nota" rows={2} required placeholder="Anotá una novedad: qué dijo la compañía, qué mandó el cliente…" />
-              <BotonEnviar className="boton--secundario boton--chico">Anotar</BotonEnviar>
-            </form>
+            <Anotador siniestro={s.id} />
             <ol className="actividad">
-              {[...s.case.events].reverse().map((e) => (
-                <li key={e.id}>
-                  <p className="meta">
-                    {fechaHora(e.createdAt)} · {e.authorEmail ?? 'integrante dado de baja'}
-                  </p>
-                  <p className="actividad__que">{describir(e)}</p>
-                  {e.body === null || SIN_CUERPO.has(e.kind) ? null : <p className="actividad__texto">{e.body}</p>}
-                </li>
-              ))}
+              {[...s.case.events].reverse().map((e) => {
+                const autor = e.authorEmail === null ? undefined : porCorreo.get(e.authorEmail)
+                const nombre = nombreDe(e.authorEmail)
+                const cuando = (
+                  <time className="actividad__cuando" dateTime={e.createdAt} title={fechaHora(e.createdAt)}>
+                    {cuandoFue(e.createdAt, hoy)}
+                  </time>
+                )
+                const cuerpo = e.body === null || SIN_CUERPO.has(e.kind) ? null : e.body
+                if (cuerpo !== null) {
+                  return (
+                    <li key={e.id} className="actividad__hecho">
+                      {autor === undefined ? (
+                        <span className="retrato retrato--iniciales" aria-hidden="true" style={{ width: 28, height: 28, fontSize: 11 }}>
+                          ?
+                        </span>
+                      ) : (
+                        <Retrato usuario={autor.userId} nombre={autor.name} conFoto={autor.hasPhoto} tamano={28} />
+                      )}
+                      <div>
+                        <p className="actividad__linea">
+                          <strong>{nombre}</strong>
+                          {e.kind === 'NOTA' ? null : ` ${describir(e)}`} · {cuando}
+                        </p>
+                        <p className="actividad__cuerpo">{cuerpo}</p>
+                      </div>
+                    </li>
+                  )
+                }
+                const etapa = e.kind === 'ETAPA' ? etapaDelEvento(e) : undefined
+                return (
+                  <li
+                    key={e.id}
+                    className={etapa === undefined ? 'actividad__hecho' : `actividad__hecho actividad__hecho--etapa etapa-${etapa}`}
+                  >
+                    <span className="actividad__punto" aria-hidden="true" />
+                    <p className="actividad__linea">
+                      <strong>{nombre}</strong>
+                      {SIN_CUERPO.has(e.kind) && e.kind !== 'ASIGNACION' && e.kind !== 'ETAPA' ? ' · ' : ' '}
+                      {describir(e)} · {cuando}
+                    </p>
+                  </li>
+                )
+              })}
             </ol>
           </section>
 
           <details className="tarjeta" id="correos">
             <summary>
               <h2 style={{ display: 'inline' }}>Correos</h2>{' '}
-              <span className="meta">{correos.hilos.length === 0 ? 'ninguno' : `${String(correos.hilos.length)} ${correos.hilos.length === 1 ? 'hilo' : 'hilos'}`}</span>
+              <span className="meta">
+                {correos.hilos.length === 0
+                  ? 'ninguno'
+                  : `${String(correos.hilos.length)} ${correos.hilos.length === 1 ? 'hilo' : 'hilos'}`}
+              </span>
             </summary>
             {correos.hilos.length === 0 ? (
               <p className="meta">
                 Para sumar uno, abrilo desde la pestaña Comunicación de la ficha del cliente y elegí este siniestro como tema.
               </p>
             ) : (
-              <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} cuenta={principal.email} />
+              <Conversacion
+                correos={correos.correos}
+                hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))}
+                cuenta={principal.email}
+              />
             )}
           </details>
         </div>
@@ -461,323 +686,266 @@ export default async function SiniestroPage({
         <aside className="ficha-siniestro__lateral">
           <section className="tarjeta" id="datos" aria-labelledby="titulo-datos">
             <h2 id="titulo-datos">Datos del siniestro</h2>
-            <h3 className="meta">Descripción del siniestro</h3>
-            {s.narrative === null ? <p className="meta">Sin descripción.</p> : <p className="texto-largo">{s.narrative}</p>}
-            <h3 className="meta">Relato del asegurado</h3>
-            {s.insuredStatement === null ? <p className="meta">Sin relato del asegurado.</p> : <p className="texto-largo">{s.insuredStatement}</p>}
-            <dl className="kv">
-              <dt>Compañía</dt>
-              <dd>{s.insurerName ?? '—'}</dd>
-              <dt>N.º de siniestro</dt>
-              <dd>{s.claimNumber ?? <span className="pendiente">Sin cargar</span>}</dd>
-              <dt>Tipo</dt>
-              <dd>{evento}</dd>
-              <dt>Riesgo</dt>
-              <dd>{s.risk ?? '—'}</dd>
-              <dt>Fecha y hora</dt>
-              <dd>
-                {fecha(s.occurredOn)}
-                {s.occurredTime === null ? null : ` ${s.occurredTime}`}
-              </dd>
-              <dt>Lugar</dt>
-              <dd>{s.location ?? '—'}</dd>
-              {s.cause === null ? null : (
-                <>
-                  <dt>Causa</dt>
-                  <dd>{s.cause}</dd>
-                </>
-              )}
-              <dt>Estimado</dt>
-              <dd>{importe(s.estimatedAmount, s.estimatedAmount === null ? null : s.currency)}</dd>
-              <dt>Liquidado</dt>
-              <dd>{importe(s.settledAmount, s.settledAmount === null ? null : s.currency)}</dd>
-              <dt>Carpeta</dt>
-              <dd>
+            <dl className="kv kv--siniestro">
+              <CampoEditable
+                etiqueta="Compañía"
+                valor={s.insurerId ?? ''}
+                tipo="select"
+                opciones={[
+                  { valor: '', etiqueta: 'Sin compañía' },
+                  ...companiasConLaActual.map((c) => ({ valor: c.id, etiqueta: c.name })),
+                ]}
+                {...dato('compania')}
+              >
+                {s.insurerName ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable etiqueta="N.º de siniestro" valor={s.claimNumber ?? ''} largo={60} {...dato('numero')}>
+                {s.claimNumber ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable
+                etiqueta="Tipo"
+                valor={s.eventType ?? ''}
+                tipo="select"
+                opciones={[
+                  { valor: '', etiqueta: 'Sin tipo' },
+                  ...CLAIM_EVENT_TYPES.map((t) => ({ valor: t, etiqueta: TIPOS_DE_SINIESTRO[t] })),
+                ]}
+                {...dato('tipo')}
+              >
+                {s.eventType === null ? sinCargar : TIPOS_DE_SINIESTRO[s.eventType]}
+              </CampoEditable>
+              <CampoEditable
+                etiqueta="Riesgo"
+                valor={s.risk ?? ''}
+                tipo="select"
+                opciones={[
+                  { valor: '', etiqueta: 'Sin riesgo' },
+                  ...(s.risk === null || riesgos.includes(s.risk) ? riesgos : [s.risk, ...riesgos]).map((r) => ({ valor: r, etiqueta: r })),
+                ]}
+                {...dato('riesgo')}
+              >
+                {s.risk ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable etiqueta="Fecha" valor={s.occurredOn ?? ''} tipo="date" {...dato('fecha')}>
+                {s.occurredOn === null ? sinCargar : fecha(s.occurredOn)}
+              </CampoEditable>
+              <CampoEditable etiqueta="Hora" valor={s.occurredTime ?? ''} tipo="time" {...dato('hora')}>
+                {s.occurredTime ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable etiqueta="Lugar" valor={s.location ?? ''} largo={300} {...dato('lugar')}>
+                {s.location ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable etiqueta="Causa" valor={s.cause ?? ''} largo={500} {...dato('causa')}>
+                {s.cause ?? sinCargar}
+              </CampoEditable>
+              <CampoEditable etiqueta="Estimado" valor={importeEditable(s.estimatedAmount)} tipo="importe" {...dato('estimado')}>
+                {s.estimatedAmount === null ? sinCargar : importe(s.estimatedAmount, s.currency)}
+              </CampoEditable>
+              <CampoEditable etiqueta="Liquidado" valor={importeEditable(s.settledAmount)} tipo="importe" {...dato('liquidado')}>
+                {s.settledAmount === null ? sinCargar : importe(s.settledAmount, s.currency)}
+              </CampoEditable>
+              <CampoEditable
+                etiqueta="Moneda"
+                valor={s.currency}
+                tipo="select"
+                opciones={[
+                  { valor: 'ARS', etiqueta: 'Pesos' },
+                  { valor: 'USD', etiqueta: 'Dólares' },
+                ]}
+                {...dato('moneda')}
+              >
+                {s.currency === 'USD' ? 'Dólares' : 'Pesos'}
+              </CampoEditable>
+              <CampoEditable etiqueta="Carpeta" valor={s.driveFolderUrl ?? ''} tipo="url" {...dato('carpeta')}>
                 {s.driveFolderUrl === null ? (
-                  <span className="pendiente">Sin carpeta de Drive</span>
+                  sinCargar
                 ) : (
                   <a href={s.driveFolderUrl} target="_blank" rel="noreferrer">
                     Abrir en Drive
                   </a>
                 )}
-              </dd>
+              </CampoEditable>
             </dl>
-            <details>
-              <summary>Editar datos</summary>
-              <form action={guardarDatos} className="formulario-lateral">
-                <input type="hidden" name="id" value={s.id} />
-                <label htmlFor="d-compania">Compañía</label>
-                <select id="d-compania" name="compania" defaultValue={s.insurerId ?? ''}>
-                  <option value="">Sin compañía</option>
-                  {companias.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                  {s.insurerId !== null && !companias.some((c) => c.id === s.insurerId) ? (
-                    <option value={s.insurerId}>{s.insurerName}</option>
-                  ) : null}
-                </select>
-                <label htmlFor="d-numero">N.º de siniestro de la compañía</label>
-                <input id="d-numero" name="numero" maxLength={60} defaultValue={s.claimNumber ?? ''} />
-                <label htmlFor="d-tipo">Tipo</label>
-                <select id="d-tipo" name="tipo" defaultValue={s.eventType ?? ''}>
-                  <option value="">Sin tipo</option>
-                  {CLAIM_EVENT_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {TIPOS_DE_SINIESTRO[t]}
-                    </option>
-                  ))}
-                </select>
-                <label htmlFor="d-riesgo">Riesgo</label>
-                <select id="d-riesgo" name="riesgo" defaultValue={s.risk ?? ''}>
-                  <option value="">Sin riesgo</option>
-                  {(s.risk === null || riesgos.includes(s.risk) ? riesgos : [s.risk, ...riesgos]).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <div className="formulario-lateral__par">
-                  <span>
-                    <label htmlFor="d-fecha">Fecha</label>
-                    <input id="d-fecha" name="fecha" type="date" defaultValue={s.occurredOn ?? ''} />
-                  </span>
-                  <span>
-                    <label htmlFor="d-hora">Hora</label>
-                    <input id="d-hora" name="hora" type="time" defaultValue={s.occurredTime ?? ''} />
-                  </span>
-                </div>
-                <label htmlFor="d-lugar">Lugar</label>
-                <input id="d-lugar" name="lugar" maxLength={300} defaultValue={s.location ?? ''} />
-                <label htmlFor="d-relato">Descripción del siniestro</label>
-                <textarea id="d-relato" name="relato" rows={4} maxLength={5000} defaultValue={s.narrative ?? ''} />
-                <label htmlFor="d-relato-asegurado">Relato del asegurado</label>
-                <textarea id="d-relato-asegurado" name="relatoAsegurado" rows={4} maxLength={5000} defaultValue={s.insuredStatement ?? ''} />
-                <label htmlFor="d-causa">Causa</label>
-                <input id="d-causa" name="causa" maxLength={500} defaultValue={s.cause ?? ''} />
-                <div className="formulario-lateral__par">
-                  <span>
-                    <label htmlFor="d-estimado">Monto estimado</label>
-                    <input id="d-estimado" name="estimado" inputMode="decimal" defaultValue={importeEditable(s.estimatedAmount)} />
-                  </span>
-                  <span>
-                    <label htmlFor="d-liquidado">Monto liquidado</label>
-                    <input id="d-liquidado" name="liquidado" inputMode="decimal" defaultValue={importeEditable(s.settledAmount)} />
-                  </span>
-                </div>
-                <label htmlFor="d-moneda">Moneda</label>
-                <select id="d-moneda" name="moneda" defaultValue={s.currency}>
-                  <option value="ARS">Pesos</option>
-                  <option value="USD">Dólares</option>
-                </select>
-                <label htmlFor="d-carpeta">Carpeta de Google Drive</label>
-                <input
-                  id="d-carpeta"
-                  name="carpeta"
-                  type="url"
-                  maxLength={500}
-                  placeholder="https://drive.google.com/drive/folders/…"
-                  defaultValue={s.driveFolderUrl ?? ''}
-                />
-                <BotonEnviar>Guardar datos</BotonEnviar>
-              </form>
-            </details>
+            <dl className="kv kv--siniestro kv--apilado">
+              <CampoEditable
+                etiqueta="Descripción del siniestro"
+                valor={s.narrative ?? ''}
+                tipo="texto-largo"
+                largo={5000}
+                {...dato('relato')}
+              >
+                {s.narrative === null ? sinCargar : <TextoPlegable texto={s.narrative} />}
+              </CampoEditable>
+              <CampoEditable
+                etiqueta="Relato del asegurado"
+                valor={s.insuredStatement ?? ''}
+                tipo="texto-largo"
+                largo={5000}
+                {...dato('relatoAsegurado')}
+              >
+                {s.insuredStatement === null ? sinCargar : <TextoPlegable texto={s.insuredStatement} />}
+              </CampoEditable>
+            </dl>
           </section>
 
           <section className="tarjeta" id="interlocutores" aria-labelledby="titulo-interlocutores">
             <h2 id="titulo-interlocutores">Interlocutores</h2>
             {contactos.length === 0 ? <p className="meta">Todavía no hay interlocutores.</p> : null}
             <ul className="interlocutores">
-              {contactos.map((k) => (
-                <li key={k.id} className="interlocutor">
-                  <p className="interlocutor__quien">
-                    <span className="meta">{ROLES_DE_INTERLOCUTOR[k.role]}</span>{' '}
-                    {k.partyId === null ? k.name : <Link href={`/parte/${k.partyId}`}>{k.name}</Link>}
-                  </p>
-                  {k.phones.length + k.emails.length === 0 ? null : (
-                    <p className="meta">
-                      {[
-                        ...k.phones.map((t) => (
-                          <a key={t} href={`tel:${t.replace(/[^\d+]/g, '')}`}>
-                            {t}
+              {contactos.map((k) => {
+                const suelto = contactoSuelto(k)
+                const telefono = k.phones[0] ?? (suelto !== null && ES_TELEFONO.test(suelto) ? suelto : undefined)
+                const whatsapp = telefono === undefined ? null : numeroDeWhatsapp(telefono)
+                const correo = k.emails[0]
+                const atiende =
+                  k.assignedUserId === null
+                    ? null
+                    : k.assignedToMe
+                      ? 'vos'
+                      : (porUsuario.get(k.assignedUserId)?.name ?? k.assignedEmail ?? 'un integrante dado de baja')
+                const datos = [...k.phones, ...k.emails, ...(suelto === null ? [] : [suelto])]
+                return (
+                  <li key={k.id} className="interlocutor">
+                    <div className="interlocutor__cabeza">
+                      <div className="interlocutor__quien">
+                        <span className="chip">{ROLES_DE_INTERLOCUTOR[k.role]}</span>
+                        <span className="interlocutor__nombre">
+                          {k.partyId === null ? k.name : <Link href={`/parte/${k.partyId}`}>{k.name}</Link>}
+                        </span>
+                      </div>
+                      <div className="interlocutor__medios">
+                        {telefono === undefined ? null : (
+                          <a
+                            className="boton-medio"
+                            href={`tel:${telefono.replace(/[^\d+]/g, '')}`}
+                            aria-label={`Llamar a ${k.name}`}
+                            title={`Llamar: ${telefono}`}
+                          >
+                            <IconoTelefono />
                           </a>
-                        )),
-                        ...k.emails.map((e) => (
-                          <a key={e} href={`mailto:${e}`}>
-                            {e}
+                        )}
+                        {whatsapp === null ? null : (
+                          <a
+                            className="boton-medio boton-medio--whatsapp"
+                            href={`https://wa.me/${whatsapp}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Escribirle a ${k.name} por WhatsApp`}
+                            title="WhatsApp"
+                          >
+                            <IconoWhatsapp />
                           </a>
-                        )),
-                      ].flatMap((enlace, i) => (i === 0 ? [enlace] : [' · ', enlace]))}
+                        )}
+                        {correo === undefined ? null : (
+                          <a
+                            className="boton-medio"
+                            href={`mailto:${correo}`}
+                            aria-label={`Escribirle a ${k.name} por correo`}
+                            title={correo}
+                          >
+                            <IconoCorreo />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    {datos.length === 0 ? null : <p className="interlocutor__datos">{datos.join(' · ')}</p>}
+                    {k.pending === null ? (
+                      <p className="interlocutor__nada">Nada pendiente</p>
+                    ) : (
+                      <p className="interlocutor__pendiente">
+                        <strong>Pendiente:</strong> {k.pending}
+                      </p>
+                    )}
+                    <p className="interlocutor__meta">
+                      {k.lastContactOn === null ? 'Sin contacto registrado' : `Último contacto ${haceDias(k.lastContactOn, hoy)}`}
+                      {atiende === null ? null : ` · Lo atiende ${atiende}`}
                     </p>
-                  )}
-                  {contactoSuelto(k) === null ? null : (
-                    <p className="meta">
-                      {/^[+\d][\d\s()-]{5,}$/.test(contactoSuelto(k) ?? '') ? (
-                        <a href={`tel:${(contactoSuelto(k) ?? '').replace(/[^\d+]/g, '')}`}>{contactoSuelto(k)}</a>
-                      ) : (
-                        contactoSuelto(k)
-                      )}
-                    </p>
-                  )}
-                  <p className={k.pending === null ? 'meta' : 'pendiente'}>{k.pending ?? 'Sin intervención'}</p>
-                  <p className="meta">
-                    {k.lastContactOn === null ? 'Sin contacto registrado' : `Último contacto: ${fecha(k.lastContactOn)}`}
-                    {k.assignedEmail === null ? null : ` · lo atiende ${k.assignedToMe ? 'vos' : k.assignedEmail}`}
-                  </p>
-                  {abierto ? (
-                    <>
-                      <form action={contactoDeHoy} className="formulario-compacto formulario-compacto--dos">
-                        <input type="hidden" name="id" value={s.id} />
-                        <input type="hidden" name="interlocutor" value={k.id} />
-                        <label className="sr" htmlFor={`hable-${k.id}`}>
-                          Qué se habló con {k.name}
-                        </label>
-                        <input id={`hable-${k.id}`} name="comentario" maxLength={500} placeholder="Qué se habló (opcional)" />
-                        <BotonEnviar className="boton--secundario boton--chico">Hablé hoy</BotonEnviar>
-                      </form>
-                      <details>
-                        <summary>Cambiar pendiente o responsable</summary>
-                        <form action={cambiarDeInterlocutor} className="formulario-lateral">
-                          <input type="hidden" name="id" value={s.id} />
-                          <input type="hidden" name="interlocutor" value={k.id} />
-                          <label htmlFor={`pendiente-${k.id}`}>Pendiente (vacío: sin intervención)</label>
-                          <input id={`pendiente-${k.id}`} name="pendiente" maxLength={300} defaultValue={k.pending ?? ''} />
-                          <label htmlFor={`responsable-${k.id}`}>Lo atiende</label>
-                          <select id={`responsable-${k.id}`} name="responsable" defaultValue={k.assignedUserId ?? ''}>
-                            <option value="">Nadie</option>
-                            {asignables.map((i) => (
-                              <option key={i.userId} value={i.userId}>
-                                {i.email}
-                              </option>
-                            ))}
-                          </select>
-                          <BotonEnviar className="boton--secundario boton--chico">Guardar</BotonEnviar>
-                        </form>
-                      </details>
-                    </>
-                  ) : null}
-                </li>
-              ))}
+                    {abierto ? (
+                      <div className="interlocutor__acciones">
+                        <details>
+                          <summary>Hablé hoy</summary>
+                          <form action={contactoDeHoy} className="formulario-compacto formulario-compacto--dos">
+                            <input type="hidden" name="id" value={s.id} />
+                            <input type="hidden" name="interlocutor" value={k.id} />
+                            <label className="sr" htmlFor={`hable-${k.id}`}>
+                              Qué se habló con {k.name}
+                            </label>
+                            <input id={`hable-${k.id}`} name="comentario" maxLength={500} placeholder="Qué se habló (opcional)" />
+                            <BotonEnviar className="boton--chico">Anotar</BotonEnviar>
+                          </form>
+                        </details>
+                        <details>
+                          <summary>Cambiar pendiente o quién lo atiende</summary>
+                          <form action={cambiarDeInterlocutor} className="formulario-lateral">
+                            <input type="hidden" name="id" value={s.id} />
+                            <input type="hidden" name="interlocutor" value={k.id} />
+                            <div className="formulario-lateral__campo">
+                              <label htmlFor={`pendiente-${k.id}`}>Pendiente</label>
+                              <input
+                                id={`pendiente-${k.id}`}
+                                name="pendiente"
+                                maxLength={300}
+                                defaultValue={k.pending ?? ''}
+                                placeholder="Vacío: nada pendiente"
+                              />
+                            </div>
+                            <div className="formulario-lateral__campo">
+                              <label htmlFor={`responsable-${k.id}`}>Lo atiende</label>
+                              <Desplegable
+                                id={`responsable-${k.id}`}
+                                name="responsable"
+                                etiqueta="Lo atiende"
+                                vacio="Nadie"
+                                valor={k.assignedUserId ?? ''}
+                                opciones={integrantes}
+                              />
+                            </div>
+                            <BotonEnviar className="boton--secundario boton--chico">Guardar</BotonEnviar>
+                          </form>
+                        </details>
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
             {abierto ? (
-              <details>
+              <details className="sumar-interlocutor">
                 <summary>+ Sumar interlocutor</summary>
-                <form action={sumarAlSiniestro} className="formulario-lateral">
-                  <input type="hidden" name="id" value={s.id} />
-                  <label htmlFor="i-rol">Rol</label>
-                  <select id="i-rol" name="rol" defaultValue="LIQUIDADOR">
-                    {CLAIM_CONTACT_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {ROLES_DE_INTERLOCUTOR[r]}
-                      </option>
-                    ))}
-                  </select>
-                  <label htmlFor="i-parte">De la base</label>
-                  <select id="i-parte" name="parte" defaultValue="">
-                    <option value="">Nadie de la base: escribo el nombre</option>
-                    {delCliente.length === 0 ? null : (
-                      <optgroup label="Del cliente">
-                        {delCliente.map((c) => (
-                          <option key={c.partyId} value={c.partyId}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {PROVIDER_CATEGORIES.map((categoria) => {
-                      const deEsta = candidatos.filter((c) => c.category === categoria)
-                      return deEsta.length === 0 ? null : (
-                        <optgroup key={categoria} label={CATEGORIAS_DE_PROVEEDOR[categoria]}>
-                          {deEsta.map((c) => (
-                            <option key={c.partyId} value={c.partyId}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )
-                    })}
-                  </select>
-                  <label htmlFor="i-nombre">Nombre (si no está en la base, o para nombrar a la persona)</label>
-                  <input id="i-nombre" name="nombre" maxLength={200} />
-                  <label htmlFor="i-contacto">Otro teléfono o correo</label>
-                  <input id="i-contacto" name="contacto" maxLength={200} />
-                  <p className="meta">
-                    ¿Un estudio o taller que no está? <Link href="/clientes/proveedores/nuevo">Cargalo como proveedor</Link>.
-                  </p>
-                  <label htmlFor="i-pendiente">Pendiente</label>
-                  <input id="i-pendiente" name="pendiente" maxLength={300} />
-                  <label htmlFor="i-responsable">Lo atiende</label>
-                  <select id="i-responsable" name="responsable" defaultValue="">
-                    <option value="">Nadie</option>
-                    {asignables.map((i) => (
-                      <option key={i.userId} value={i.userId}>
-                        {i.email}
-                      </option>
-                    ))}
-                  </select>
-                  <BotonEnviar className="boton--secundario boton--chico">Sumar</BotonEnviar>
-                </form>
+                <SumarInterlocutor
+                  siniestro={s.id}
+                  roles={CLAIM_CONTACT_ROLES.map((r) => ({ valor: r, etiqueta: ROLES_DE_INTERLOCUTOR[r] }))}
+                  candidatos={candidatos}
+                  grupos={{ CLIENTE: 'Del cliente', ...CATEGORIAS_DE_PROVEEDOR }}
+                  integrantes={integrantes}
+                />
               </details>
             ) : null}
           </section>
 
-          {abierto ? (
-            <section className="tarjeta" aria-labelledby="titulo-novedades">
-              <h2 id="titulo-novedades">Novedades para el cliente</h2>
-              <CopiarTexto
-                boton="Copiar para WhatsApp"
-                texto={novedadesParaElCliente({
-                  nombre: s.partyFirstName,
-                  insurerName: s.insurerName,
-                  claimNumber: s.claimNumber,
-                  etapa: ETAPAS_DE_SINIESTRO[s.stage],
-                  espera,
-                })}
-              />
-            </section>
-          ) : null}
-
           <section className="tarjeta" aria-labelledby="titulo-tareas">
-            <h2 id="titulo-tareas">Tareas</h2>
+            <div className="encabezado-tarjeta">
+              <h2 id="titulo-tareas">Tareas</h2>
+              <Link className="encabezado-tarjeta__accion" href={`/tareas/nueva?gestion=${s.id}`}>
+                + Nueva tarea
+              </Link>
+            </div>
             {susTareas.length === 0 ? (
               <p className="meta">Sin tareas.</p>
             ) : (
-              <ul className="lista">
+              <ul className="tareas-siniestro">
                 {susTareas.map((t) => (
                   <li key={t.id}>
                     <Link href={`/tareas/${t.id}`}>{t.title}</Link>
                     <span className="meta">
                       {' '}
-                      · {ESTADOS_DE_TAREA[t.status]} · {t.assignedToMe ? 'vos' : (t.assignedEmail ?? 'sin responsable')}
+                      · {ESTADOS_DE_TAREA[t.status]} · {t.assignedToMe ? 'vos' : (t.assignedName ?? t.assignedEmail ?? 'sin responsable')}
                       {t.dueDate === null ? null : ` · vence ${fecha(t.dueDate)}`}
                     </span>
                   </li>
                 ))}
               </ul>
             )}
-            <p className="meta">
-              <Link href={`/tareas/nueva?gestion=${s.id}`}>Nueva tarea para este siniestro</Link>
-            </p>
-          </section>
-
-          <section className="tarjeta" aria-labelledby="titulo-responsable">
-            <h2 id="titulo-responsable">Responsable</h2>
-            <form action={asignar} className="formulario-lateral">
-              <input type="hidden" name="id" value={s.id} />
-              <label className="sr" htmlFor="responsable">
-                Responsable
-              </label>
-              <select id="responsable" name="responsable" defaultValue={asignables.find((i) => i.email === s.assignedEmail)?.userId ?? ''}>
-                <option value="">Sin responsable</option>
-                {asignables.map((i) => (
-                  <option key={i.userId} value={i.userId}>
-                    {equipo.find((e) => e.userId === i.userId)?.name ?? i.email}
-                  </option>
-                ))}
-              </select>
-              <BotonEnviar className="boton--secundario boton--chico">Asignar</BotonEnviar>
-            </form>
           </section>
         </aside>
       </div>

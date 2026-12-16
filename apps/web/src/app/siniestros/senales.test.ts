@@ -67,3 +67,27 @@ test('las novedades para el cliente dicen etapa y qué se espera', () => {
     'Hola, te cuento cómo va tu siniestro: está en la etapa de Documentación. Para seguir, necesitamos lo que te pedimos. Cualquier cosa, escribinos.',
   )
 })
+
+test('la urgencia de una tarjeta: plazo vencido, por vencer o quieto', async () => {
+  const { urgenciaDe } = await import('./senales.ts')
+  assert.equal(urgenciaDe(base, '2026-12-05'), 'VENCIDO')
+  assert.equal(urgenciaDe(base, '2026-11-26'), 'POR_VENCER')
+  assert.equal(urgenciaDe({ ...base, stage: 'DOCUMENTACION' }, '2026-12-30'), 'QUIETO')
+  assert.equal(urgenciaDe({ ...base, stage: 'DOCUMENTACION' }, '2026-12-12'), null)
+})
+
+test('cuándo fue, corto: hoy, ayer, sin año en el mismo año', async () => {
+  const { cuandoFue } = await import('./senales.ts')
+  assert.equal(cuandoFue('2026-12-16 19:47:00', '2026-12-16'), 'hoy 19:47')
+  assert.equal(cuandoFue('2026-12-15 08:05:00', '2026-12-16'), 'ayer 08:05')
+  assert.equal(cuandoFue('2026-11-02 10:00:00', '2026-12-16'), '02/11 10:00')
+  assert.equal(cuandoFue('2025-11-02 10:00:00', '2026-12-16'), '02/11/2025 10:00')
+})
+
+test('un teléfono argentino como número de WhatsApp', async () => {
+  const { numeroDeWhatsapp } = await import('./senales.ts')
+  assert.equal(numeroDeWhatsapp('261 555 0101'), '5492615550101')
+  assert.equal(numeroDeWhatsapp('+54 9 261 555-0101'), '5492615550101')
+  assert.equal(numeroDeWhatsapp('0261 155550101'), null)
+  assert.equal(numeroDeWhatsapp('4250101'), null)
+})

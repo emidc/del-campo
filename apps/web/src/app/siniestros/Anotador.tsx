@@ -1,0 +1,61 @@
+'use client'
+
+// El campo para anotar una novedad en la actividad del siniestro: crece con el texto (de
+// dos a seis líneas) y Ctrl+Enter (⌘+Enter en Mac) anota sin ir al botón.
+
+import { useRef } from 'react'
+
+import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+
+import { anotar } from './acciones'
+
+const ajustar = (campo: HTMLTextAreaElement | null): void => {
+  if (campo === null) return
+  campo.style.height = 'auto'
+  const alto = Number.parseFloat(getComputedStyle(campo).lineHeight) || 21
+  const maximo = alto * 6 + 18
+  campo.style.height = `${String(Math.min(campo.scrollHeight + 2, maximo))}px`
+  campo.style.overflowY = campo.scrollHeight + 2 > maximo ? 'auto' : 'hidden'
+}
+
+export function Anotador({ siniestro }: { readonly siniestro: string }) {
+  const campo = useRef<HTMLTextAreaElement>(null)
+  return (
+    <form
+      action={anotar}
+      className="anotador"
+      onReset={() => {
+        requestAnimationFrame(() => {
+          ajustar(campo.current)
+        })
+      }}
+    >
+      <input type="hidden" name="id" value={siniestro} />
+      <label className="sr" htmlFor="nota">
+        Nota
+      </label>
+      <textarea
+        ref={campo}
+        id="nota"
+        name="nota"
+        rows={2}
+        required
+        maxLength={5000}
+        placeholder="Anotá una novedad: qué dijo la compañía, qué mandó el cliente…"
+        onInput={(e) => {
+          ajustar(e.currentTarget)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }
+        }}
+      />
+      <div className="anotador__pie">
+        <span className="anotador__ayuda">Ctrl+Enter para anotar</span>
+        <BotonEnviar className="boton--chico">Anotar</BotonEnviar>
+      </div>
+    </form>
+  )
+}

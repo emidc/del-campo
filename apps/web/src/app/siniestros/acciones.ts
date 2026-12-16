@@ -5,7 +5,7 @@
 // base rechaza con un motivo para la persona (requisitos pendientes, etapa) vuelve a la ficha
 // como aviso en vez de una pantalla de error.
 
-import type { ClaimCurrency } from '@del-campo/api'
+import type { ClaimCurrency, ClaimData } from '@del-campo/api'
 import {
   agregarRequisito,
   anotarGestion,
@@ -26,6 +26,7 @@ import {
   moverEtapaSiniestro,
   policy,
   registrarContacto,
+  siniestro,
   sumarInterlocutor,
   tomarGestion,
 } from '@del-campo/api'
@@ -215,49 +216,100 @@ export async function anotar(form: FormData): Promise<void> {
   refrescar(id)
 }
 
-export async function guardarDatos(form: FormData): Promise<void> {
+/**
+ * Un dato del siniestro editado en el lugar, con el lápiz: lee los datos guardados, cambia
+ * sólo ese campo y guarda. Si el valor no sirve, la edición sigue abierta con el motivo.
+ */
+export async function editarDato(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
-  const tipo = opcional(form, 'tipo')
-  const fecha = opcional(form, 'fecha')
-  const hora = opcional(form, 'hora')
-  const compania = opcional(form, 'compania')
-  const moneda: ClaimCurrency = texto(form, 'moneda') === 'USD' ? 'USD' : 'ARS'
-  const monto = (campo: string): string | null | undefined => {
-    const escrito = texto(form, campo)
-    if (escrito === '') return null
-    return leerPrima(escrito) ?? undefined
+  const campo = texto(form, 'campo')
+  const valor = texto(form, 'valor')
+  const nulo = valor === '' ? null : valor
+  if (!esUuid(id)) return { ok: false, error: 'No se encontró el siniestro.' }
+  const s = await consultar(siniestro(principal, id))
+  if (s === null) return { ok: false, error: 'No se encontró el siniestro.' }
+  const datos: ClaimData = {
+    insurerId: s.insurerId,
+    claimNumber: s.claimNumber,
+    eventType: s.eventType,
+    risk: s.risk,
+    occurredOn: s.occurredOn,
+    occurredTime: s.occurredTime,
+    location: s.location,
+    narrative: s.narrative,
+    insuredStatement: s.insuredStatement,
+    cause: s.cause,
+    estimatedAmount: s.estimatedAmount,
+    settledAmount: s.settledAmount,
+    currency: s.currency,
+    driveFolderUrl: s.driveFolderUrl,
   }
-  const estimado = monto('estimado')
-  const liquidado = monto('liquidado')
-  if (estimado === undefined || liquidado === undefined) {
-    conAviso(id, 'los montos tienen que ser números positivos, por ejemplo 850.000,50', '#datos')
+  const monto = (): string | null | undefined => (nulo === null ? null : (leerPrima(nulo) ?? undefined))
+  let cambio: Partial<ClaimData>
+  switch (campo) {
+    case 'compania':
+      if (nulo !== null && !esUuid(nulo)) return { ok: false, error: 'Elegí una compañía de la lista.' }
+      cambio = { insurerId: nulo }
+      break
+    case 'numero':
+      cambio = { claimNumber: nulo?.slice(0, 60) ?? null }
+      break
+    case 'tipo':
+      if (nulo !== null && !esTipoDeSiniestro(nulo)) return { ok: false, error: 'Elegí un tipo de la lista.' }
+      cambio = { eventType: nulo !== null && esTipoDeSiniestro(nulo) ? nulo : null }
+      break
+    case 'riesgo':
+      cambio = { risk: nulo?.slice(0, 100) ?? null }
+      break
+    case 'fecha':
+      if (nulo !== null && !FECHA.test(nulo)) return { ok: false, error: 'Elegí una fecha válida.' }
+      cambio = { occurredOn: nulo }
+      break
+    case 'hora':
+      if (nulo !== null && !HORA.test(nulo)) return { ok: false, error: 'Escribí la hora como 18:30.' }
+      cambio = { occurredTime: nulo }
+      break
+    case 'lugar':
+      cambio = { location: nulo?.slice(0, 300) ?? null }
+      break
+    case 'relato':
+      cambio = { narrative: nulo?.slice(0, 5000) ?? null }
+      break
+    case 'relatoAsegurado':
+      cambio = { insuredStatement: nulo?.slice(0, 5000) ?? null }
+      break
+    case 'causa':
+      cambio = { cause: nulo?.slice(0, 500) ?? null }
+      break
+    case 'estimado':
+    case 'liquidado': {
+      const leido = monto()
+      if (leido === undefined) return { ok: false, error: 'Escribí un número positivo, por ejemplo 850.000,50.' }
+      cambio = campo === 'estimado' ? { estimatedAmount: leido } : { settledAmount: leido }
+      break
+    }
+    case 'moneda':
+      cambio = { currency: (nulo === 'USD' ? 'USD' : 'ARS') satisfies ClaimCurrency }
+      break
+    case 'carpeta': {
+      const carpeta = carpetaDeSiniestro(nulo)
+      if (carpeta === undefined) return { ok: false, error: 'Pegá la URL de una carpeta de Drive, como https://drive.google.com/drive/folders/…' }
+      cambio = { driveFolderUrl: carpeta }
+      break
+    }
+    default:
+      return { ok: false, error: 'Ese dato no se puede editar.' }
   }
-  const carpeta = carpetaDeSiniestro(opcional(form, 'carpeta'))
-  if (carpeta === undefined) conAviso(id, 'pegá la URL de una carpeta de Drive, como https://drive.google.com/drive/folders/…', '#datos')
-  if ((tipo !== null && !esTipoDeSiniestro(tipo)) || (fecha !== null && !FECHA.test(fecha)) || (hora !== null && !HORA.test(hora))) {
-    throw new Error('Tipo, fecha u hora inválidos.')
+  try {
+    await consultar(guardarDatosDeSiniestro(principal, id, { ...datos, ...cambio }))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('siniestro: no se pudo guardar el dato', error)
+    return { ok: false, error: 'No se pudo guardar. Probá de nuevo.' }
   }
-  await consultar(
-    guardarDatosDeSiniestro(principal, id, {
-      insurerId: compania !== null && esUuid(compania) ? compania : null,
-      claimNumber: opcional(form, 'numero'),
-      eventType: tipo !== null && esTipoDeSiniestro(tipo) ? tipo : null,
-      risk: opcional(form, 'riesgo')?.slice(0, 100) ?? null,
-      occurredOn: fecha,
-      occurredTime: hora,
-      location: opcional(form, 'lugar'),
-      narrative: opcional(form, 'relato'),
-      insuredStatement: opcional(form, 'relatoAsegurado'),
-      cause: opcional(form, 'causa'),
-      estimatedAmount: estimado ?? null,
-      settledAmount: liquidado ?? null,
-      currency: moneda,
-      driveFolderUrl: carpeta ?? null,
-    }),
-  )
   refrescar(id)
-  redirect(ficha(id))
+  return { ok: true }
 }
 
 // Interlocutores: alguien de la base (el cliente, sus contactos o un proveedor) o un nombre

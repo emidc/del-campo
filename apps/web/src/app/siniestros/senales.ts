@@ -130,3 +130,46 @@ export const novedadesParaElCliente = (s: {
         : 'Lo estamos gestionando nosotros.'
   return `Hola${s.nombre === null ? '' : ` ${s.nombre}`}, te cuento cómo va ${siniestro}: está en la etapa de ${s.etapa}. ${espera} Cualquier cosa, escribinos.`
 }
+
+/** Desde cuántos días antes de vencer el plazo de la compañía se avisa «por vencer». */
+export const DIAS_POR_VENCER = 7
+
+export type Urgencia = 'VENCIDO' | 'POR_VENCER' | 'QUIETO'
+
+/**
+ * La urgencia de un siniestro en curso, para el borde de su tarjeta: el plazo de la compañía
+ * vencido o por vencer, o muchos días sin movimiento. `null` si no hay nada que apurar.
+ */
+export const urgenciaDe = (
+  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded' | 'lastActivityAt'>,
+  hoy: string,
+): Urgencia | null => {
+  const plazo = plazoDeLaCompania(s, hoy)
+  if (plazo !== null && plazo.faltan < 0) return 'VENCIDO'
+  if (plazo !== null && plazo.faltan <= DIAS_POR_VENCER) return 'POR_VENCER'
+  return diasSinNovedades(s, hoy) === null ? null : 'QUIETO'
+}
+
+/**
+ * Cuándo pasó algo, corto: «hoy 19:47», «ayer 10:02», «15/12 19:47» en el mismo año y
+ * «15/12/2025 19:47» si es de otro. Lee la fecha y la hora como vienen en la marca.
+ */
+export const cuandoFue = (marca: string, hoy: string): string => {
+  const dia = marca.slice(0, 10)
+  const hora = marca.slice(11, 16)
+  const conHora = (texto: string): string => (hora === '' ? texto : `${texto} ${hora}`)
+  if (dia === hoy) return conHora('hoy')
+  if (diasEntre(dia, hoy) === 1) return conHora('ayer')
+  const [anio = '', mes = '', d = ''] = dia.split('-')
+  return conHora(anio === hoy.slice(0, 4) ? `${d}/${mes}` : `${d}/${mes}/${anio}`)
+}
+
+/** Un teléfono argentino como número de WhatsApp (549 + característica + número), o `null` si no se puede saber. */
+export const numeroDeWhatsapp = (telefono: string): string | null => {
+  let d = telefono.replace(/\D/g, '')
+  if (d.startsWith('00')) d = d.slice(2)
+  if (d.startsWith('54')) d = d.slice(2)
+  if (d.startsWith('9')) d = d.slice(1)
+  if (d.startsWith('0')) d = d.slice(1)
+  return d.length === 10 ? `549${d}` : null
+}

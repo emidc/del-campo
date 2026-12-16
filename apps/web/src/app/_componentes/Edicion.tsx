@@ -77,7 +77,7 @@ export function CampoEditable({
   readonly etiqueta: string
   readonly valor: string
   /** `texto-largo`: varias líneas (Ctrl+Enter guarda). `casillas`: varias opciones, cada una como `valor`. */
-  readonly tipo?: 'text' | 'date' | 'importe' | 'select' | 'url' | 'texto-largo' | 'casillas'
+  readonly tipo?: 'text' | 'date' | 'time' | 'importe' | 'select' | 'url' | 'texto-largo' | 'casillas'
   readonly opciones?: readonly Opcion[]
   /** Largo máximo del texto; por omisión 160 (500 en una URL, 4000 en un texto largo). */
   readonly largo?: number
@@ -141,7 +141,7 @@ export function CampoEditable({
             ) : (
               <input
                 name="valor"
-                type={tipo === 'date' ? 'date' : tipo === 'url' ? 'url' : 'text'}
+                type={tipo === 'date' || tipo === 'time' || tipo === 'url' ? tipo : 'text'}
                 inputMode={tipo === 'importe' ? 'decimal' : undefined}
                 defaultValue={valor}
                 aria-label={etiqueta}
