@@ -178,6 +178,18 @@ export {
   updateProviderCategory,
 } from './provider.ts'
 export type { NewProvider, NewProviderResult, ProviderCategory, ProviderList, ProviderListItem, ProviderStatus } from './provider.ts'
+// Accesos de los productores a los portales de las compañías (0056).
+export {
+  addPortalAccess,
+  cleanPortalAccess,
+  cleanPortalUrl,
+  deletePortalAccess,
+  listPortalAccesses,
+  listPortalProducers,
+  revealPortalPassword,
+  updatePortalAccess,
+} from './portal-access.ts'
+export type { CleanPortalAccessResult, PortalAccess, PortalAccessData, PortalAccessInput, PortalAccessProblem } from './portal-access.ts'
 // Siniestros como sección propia (0053).
 export {
   CLAIM_EVENT_TYPES,
