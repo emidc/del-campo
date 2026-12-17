@@ -56,6 +56,7 @@ cliente.
 | `GMAIL_OAUTH_CLIENT_ID` | Cliente OAuth web del proyecto de Google Cloud **interno** «broker-os-correo», sólo para conectar Gmail (T-0073). No es el del login, que es External. | Production, Preview | Owner |
 | `GMAIL_OAUTH_CLIENT_SECRET` | Secreto de ese cliente. | Production, Preview | Owner |
 | `GMAIL_TOKEN_KEY` | Cifra el permiso de Gmail de cada casilla. 32 bytes en base64 (`openssl rand -base64 32`). Si se cambia, cada persona tiene que reconectar. | Production, Preview | Owner, generada por él |
+| `PORTALES_KEY` | Cifra las contraseñas de los portales de las compañías (ficha de cada compañía, «Accesos al portal»). 32 bytes en base64 (`openssl rand -base64 32`), distinta de `GMAIL_TOKEN_KEY`. Sin ella se cargan usuarios pero no contraseñas. Si se cambia o se pierde, las contraseñas guardadas no se pueden leer y hay que volver a cargarlas. | Production, Preview | Owner, generada por él |
 
 Notas de uso:
 

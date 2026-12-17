@@ -30,7 +30,10 @@ import {
   tareas,
   todayInMendoza,
   automotoresDeCliente,
+  accesosDeCompania,
+  portalesConClave,
 } from '@del-campo/api'
+import type { Principal } from '@del-campo/api'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Suspense } from 'react'
@@ -62,6 +65,7 @@ import {
 } from './acciones'
 import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
+import { TarjetaDePortal } from './PortalDeCompania'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 
 import { CANALES, Comunicacion, desdeDeLaVentana, temaDeLaUrl, type Canal } from './Comunicacion'
@@ -440,6 +444,18 @@ export default async function PartePage({
 
           {/* Navegación organizacional de §63: empresa → contactos y contacto → empresas. */}
           <div>
+            {proveedor?.category === 'COMPANIA' ? (
+              <Suspense
+                fallback={
+                  <section className="tarjeta">
+                    <h2>Accesos al portal</h2>
+                    <p className="meta">Cargando…</p>
+                  </section>
+                }
+              >
+                <AccesosAlPortal principal={principal} parte={vista.partyId} />
+              </Suspense>
+            ) : null}
             {esEmpresa || vista.contacts.length > 0 ? (
               <section className="tarjeta">
                 <div className="encabezado-tarjeta">
@@ -723,5 +739,29 @@ export default async function PartePage({
         </section>
       ) : null}
     </main>
+  )
+}
+
+/** «Accesos al portal» de una compañía: se lee aparte, sólo en la ficha de una compañía. Sin contraseñas: se piden al tocar Ver o Copiar. */
+async function AccesosAlPortal({ principal, parte }: { readonly principal: Principal; readonly parte: string }) {
+  const { accesos, productores } = await consultar(accesosDeCompania(principal, parte))
+  return (
+    <TarjetaDePortal
+      parte={parte}
+      productores={productores}
+      conClave={portalesConClave()}
+      accesos={accesos.map((a) => ({
+        id: a.id,
+        productor: a.producer,
+        usuario: a.username,
+        codigo: a.producerCode,
+        portal: a.portalUrl,
+        conContrasena: a.hasPassword,
+        cambio:
+          a.passwordChangedAt === null
+            ? null
+            : `Contraseña cambiada el ${instante(a.passwordChangedAt)}${a.passwordChangedBy === null ? '' : ` por ${a.passwordChangedBy}`}`,
+      }))}
+    />
   )
 }

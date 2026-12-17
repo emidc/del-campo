@@ -348,6 +348,18 @@ export type { AutomotoresDePoliza, DatosDeAutomotor, ResultadoDeAutomotor, Vehic
 export { MENSAJE_DE_NOTA, agregarNota, archivarNota, editarNota, eliminarNota, notasDeCliente } from './clientes/notas.ts'
 export type { PartyNote, ResultadoDeNota } from './clientes/notas.ts'
 
+// Accesos de los productores a los portales de las compañías (0056).
+export {
+  MENSAJE_DE_ACCESO,
+  MENSAJE_SIN_CONTRASENA,
+  accesosDeCompania,
+  eliminarAcceso,
+  guardarAcceso,
+  portalesConClave,
+  revelarContrasena,
+} from './clientes/portales.ts'
+export type { AccesosDeCompania, DatosDeAcceso, PortalAccess, ResultadoDeAcceso, Revelacion } from './clientes/portales.ts'
+
 // Pólizas y contactos editables desde la app (0023).
 export {
   BLOQUEOS,
