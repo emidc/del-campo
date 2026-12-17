@@ -55,7 +55,7 @@ export default async function NuevoSiniestroPage({
       (c, i, todos) => todos.findIndex((otro) => otro.policyId === c.policyId) === i,
     )
     return (
-      <main className="envoltorio">
+      <main className="envoltorio siniestros">
         <Cabecera lote={lote} email={principal.email} />
         <p className="meta">
           <Link href="/siniestros">← Siniestros</Link>
@@ -124,7 +124,7 @@ export default async function NuevoSiniestroPage({
   const companiaInicial = vistaPoliza?.detail.insurer.id ?? ''
 
   return (
-    <main className="envoltorio">
+    <main className="envoltorio siniestros">
       <Cabecera lote={lote} email={principal.email} />
       <p className="meta">
         <Link href="/siniestros">← Siniestros</Link>
