@@ -417,3 +417,13 @@ export {
   updateTeamEvent,
 } from './team-event.ts'
 export type { TeamEvent, TeamEventGuest, TeamEventInput, TeamEventKind } from './team-event.ts'
+export {
+  addClientLocation,
+  cleanAddress,
+  deleteClientLocation,
+  formatAddress,
+  listClientLocations,
+  updateClientLocation,
+  updatePartyAddress,
+} from './address.ts'
+export type { Address, AddressInput, AddressResult, ClientLocation, LocationResult } from './address.ts'

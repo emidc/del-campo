@@ -344,6 +344,18 @@ export {
 } from './clientes/automotores.ts'
 export type { AutomotoresDePoliza, DatosDeAutomotor, ResultadoDeAutomotor, Vehicle } from './clientes/automotores.ts'
 
+// Dirección del cliente y ubicaciones de la empresa (0057).
+export {
+  MENSAJE_DE_UBICACION,
+  agregarUbicacion,
+  corregirUbicacion,
+  editarDireccion,
+  formatAddress,
+  quitarUbicacion,
+  ubicacionesDeCliente,
+} from './clientes/direccion.ts'
+export type { Address, AddressInput, AddressResult, ClientLocation, ResultadoDeUbicacion } from './clientes/direccion.ts'
+
 // Notas de una parte (0032).
 export { MENSAJE_DE_NOTA, agregarNota, archivarNota, editarNota, eliminarNota, notasDeCliente } from './clientes/notas.ts'
 export type { PartyNote, ResultadoDeNota } from './clientes/notas.ts'

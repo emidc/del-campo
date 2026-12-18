@@ -1,5 +1,6 @@
 import type postgres from 'postgres'
 
+import type { Address } from './address.ts'
 import { todayInMendoza } from './policy-edit.ts'
 import { formatCuit, formatDni } from './text-format.ts'
 
@@ -164,6 +165,8 @@ export interface PartyOverview {
   readonly rating: string | null
   /** Sólo empresas: hasta 500 caracteres, tipo oración (0038). */
   readonly activity: string | null
+  /** Domicilio, distrito, provincia y código postal (0057). */
+  readonly address: Address
   readonly policies: readonly PartyPolicy[]
   readonly organizations: readonly PartyMembershipSummary[]
   readonly contacts: readonly PartyMembershipSummary[]
@@ -287,6 +290,10 @@ interface PartyRow {
   readonly description: string | null
   readonly rating: string | null
   readonly activity: string | null
+  readonly address: string | null
+  readonly locality: string | null
+  readonly province: string | null
+  readonly postal_code: string | null
 }
 
 interface MembershipRow {
@@ -925,6 +932,10 @@ export const getPartyOverview = async (
       p.description,
       p.rating,
       p.activity,
+      p.address,
+      p.locality,
+      p.province,
+      p.postal_code,
       (
         select dl.drive_url from document_link dl
         where dl.resource_type = 'PARTY' and dl.resource_id = p.id
@@ -1036,6 +1047,7 @@ export const getPartyOverview = async (
     description: party.description,
     rating: party.rating,
     activity: party.activity,
+    address: { address: party.address, locality: party.locality, province: party.province, postalCode: party.postal_code },
     policies,
     organizations: organizationRows.map(membershipFromRow),
     contacts: contactRows.map(membershipFromRow),

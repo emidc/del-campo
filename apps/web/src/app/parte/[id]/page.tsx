@@ -30,6 +30,7 @@ import {
   tareas,
   todayInMendoza,
   automotoresDeCliente,
+  ubicacionesDeCliente,
   accesosDeCompania,
   portalesConClave,
 } from '@del-campo/api'
@@ -67,6 +68,7 @@ import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { TarjetaDePortal } from './PortalDeCompania'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
+import { DireccionEditable, FilaDeUbicacion, NuevaUbicacion } from './Direccion'
 
 import { CANALES, Comunicacion, desdeDeLaVentana, temaDeLaUrl, type Canal } from './Comunicacion'
 import { SeccionRiesgos } from './SeccionRiesgos'
@@ -127,7 +129,7 @@ export default async function PartePage({
   const tema = temaDeLaUrl(unico('tema'))
   const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
   desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
-  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susSiniestros, registro, proveedor] = await consultar(
+  const [lote, vista, susGestiones, susTareas, comunicacion, susTemas, susContactos, bloqueos, prospecto, integrantes, responsableId, susNotas, susAutomotores, susSiniestros, registro, proveedor, susUbicaciones] = await consultar(
     Promise.all([
       latestBatch(principal),
       party(principal, id, asOf, new Date().toISOString()),
@@ -147,6 +149,7 @@ export default async function PartePage({
       pedida === 'siniestros' ? siniestros(principal, { scope: 'TODOS', partyId: id, limit: 500 }) : Promise.resolve(null),
       siniestralidad(principal, { partyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
       estadoDeProveedor(principal, id),
+      ubicacionesDeCliente(principal, id),
     ]),
   )
   if (vista === null) notFound()
@@ -336,6 +339,7 @@ export default async function PartePage({
                   </CampoEditable>
                 </>
               )}
+              <DireccionEditable parte={vista.partyId} direccion={vista.address} />
               <CampoEditable
                 etiqueta="Descripción"
                 valor={vista.description ?? ''}
@@ -507,6 +511,23 @@ export default async function PartePage({
                         </Link>
                         {miembro.roleOrPosition === null ? null : <p className="meta">{miembro.roleOrPosition}</p>}
                       </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
+            {esEmpresa ? (
+              <section className="tarjeta" id="ubicaciones">
+                <div className="encabezado-tarjeta">
+                  <h2>Ubicaciones</h2>
+                  <NuevaUbicacion parte={vista.partyId} />
+                </div>
+                {susUbicaciones.length === 0 ? (
+                  <p className="meta">Ninguna cargada. Cargá cada planta, depósito u oficina con un nombre que la distinga.</p>
+                ) : (
+                  <ul className="lista">
+                    {susUbicaciones.map((u) => (
+                      <FilaDeUbicacion key={u.id} parte={vista.partyId} ubicacion={u} />
                     ))}
                   </ul>
                 )}

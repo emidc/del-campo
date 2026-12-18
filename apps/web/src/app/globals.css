@@ -6407,3 +6407,12 @@ button.portal-compania__copiar {
   margin-bottom: 4px;
   border-bottom: 1px solid var(--borde);
 }
+
+/* Dirección y ubicaciones (0057). */
+.edicion-en-fila input.direccion-cp {
+  flex: 0 1 7rem;
+}
+
+.edicion-en-fila input.ubicacion-nombre {
+  flex: 1 1 100%;
+}
