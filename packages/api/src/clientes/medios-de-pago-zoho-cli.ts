@@ -3,7 +3,12 @@
 // packages/db/src/import/medios-de-pago-zoho.ts).
 //
 //   MEDIOS_DE_PAGO_DATABASE_URL=<base de destino> MEDIOS_DE_PAGO_KEY=<la misma que en Vercel> \
+//   [MEDIOS_DE_PAGO_VINCULOS_URL=<base con party_source_link, si el destino no lo tiene>] \
 //   node packages/api/src/clientes/medios-de-pago-zoho-cli.ts <Contactos_*.csv> <Cuentas_*.csv> --usuario=<correo> [--aplicar]
+//
+// Producción casi no tiene el vínculo cliente↔ID de Zoho: está en la base local de la
+// importación. Con MEDIOS_DE_PAGO_VINCULOS_URL se lee de ahí, y sólo se usan los vínculos
+// cuyo cliente existe en la base que se carga.
 //
 // `--usuario` es el integrante del equipo a cuyo nombre quedan cargados. Sin `--aplicar` no
 // escribe nada: muestra qué haría. Con `--aplicar` carga todo en una sola transacción. Correrlo
@@ -73,8 +78,13 @@ for (const [entidad, ruta] of [['Contactos', rutaContactos], ['Cuentas', rutaCue
   }
 }
 
-const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || !url.includes('@')
-const sql = postgres(url, { max: 1, ssl: local ? false : 'require', onnotice: () => undefined })
+const conectar = (u: string): postgres.Sql => {
+  const local = /@(localhost|127\.0\.0\.1)[:/]/.test(u) || !u.includes('@')
+  return postgres(u, { max: 1, ssl: local ? false : 'require', onnotice: () => undefined })
+}
+const sql = conectar(url)
+const urlVinculos = process.env.MEDIOS_DE_PAGO_VINCULOS_URL ?? ''
+const otra = urlVinculos === '' ? null : conectar(urlVinculos)
 
 try {
   const [usuario] = await sql<{ id: string }[]>`select id::text as id from app_user where lower(email) = ${correo} and status = 'ACTIVE'`
@@ -90,7 +100,9 @@ try {
   }
 
   await sql.begin(async (tx) => {
-    const plan = planificarMediosDePagoZoho(filas, await vinculosDeClientes(tx), await mediosExistentes(tx))
+    const enLaBase = new Set((await tx<{ id: string }[]>`select id::text as id from party`).map((p) => p.id))
+    const clientes = new Map([...(await vinculosDeClientes(otra ?? tx))].filter(([, partyId]) => enLaBase.has(partyId)))
+    const plan = planificarMediosDePagoZoho(filas, clientes, await mediosExistentes(tx))
     const porMotivo = new Map<string, number>()
     for (const r of plan.revisar) porMotivo.set(`${r.campo} ${r.motivo}`, (porMotivo.get(`${r.campo} ${r.motivo}`) ?? 0) + 1)
     const salida = join(tmpdir(), `medios-de-pago-zoho-revisar-${String(Date.now())}.csv`)
@@ -100,6 +112,7 @@ try {
     process.stdout.write(
       [
         `filas leídas de Zoho: ${n(filas.length)} (con CBU ${n(filas.filter((f) => f.cbu.trim() !== '').length)}, con tarjeta ${n(filas.filter((f) => f.tarjetaNumero.trim() !== '').length)})`,
+        `clientes con ID de Zoho en la base: ${n(clientes.size)}${otra === null ? '' : ' (vínculos leídos de MEDIOS_DE_PAGO_VINCULOS_URL)'}`,
         `altas: ${n(plan.altas.length)} (débitos ${n(plan.altas.filter((a) => a.kind === 'DEBITO').length)}, tarjetas ${n(plan.altas.filter((a) => a.kind === 'CREDITO').length)}; sin banco ${n(plan.altas.filter((a) => a.bank === null).length)})`,
         `ya estaban en Broker OS: ${n(plan.yaCargados)}`,
         `repetidos en Zoho: ${n(plan.repetidos)}`,
@@ -118,4 +131,5 @@ try {
   })
 } finally {
   await sql.end()
+  await otra?.end()
 }
