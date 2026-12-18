@@ -1,11 +1,17 @@
 'use client'
 
 // El comentario de renovación de una fila: se escribe en la celda y se guarda al salir de
-// ella o con Enter (Mayúscula + Enter agrega un renglón). Escape descarta lo escrito.
+// ella o con Enter (Mayúscula + Enter agrega un renglón). Escape descarta lo escrito. El
+// campo crece con el texto, así el comentario se ve entero.
 
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 
 import { comentar } from './acciones'
+
+const ajustar = (el: HTMLTextAreaElement) => {
+  el.style.height = 'auto'
+  el.style.height = `${String(el.scrollHeight)}px`
+}
 
 export function Comentario({ poliza, numero, inicial }: { readonly poliza: string; readonly numero: string; readonly inicial: string | null }) {
   const [guardado, setGuardado] = useState(inicial ?? '')
@@ -14,10 +20,10 @@ export function Comentario({ poliza, numero, inicial }: { readonly poliza: strin
   const [guardando, iniciar] = useTransition()
   const campo = useRef<HTMLTextAreaElement>(null)
 
-  const ajustar = (el: HTMLTextAreaElement) => {
-    el.style.height = 'auto'
-    el.style.height = `${String(el.scrollHeight)}px`
-  }
+  // Al abrir la lista, un comentario de más de un renglón se ve entero, no sólo al enfocarlo.
+  useEffect(() => {
+    if (campo.current !== null) ajustar(campo.current)
+  }, [])
 
   const guardar = () => {
     if (texto.trim() === guardado.trim()) return

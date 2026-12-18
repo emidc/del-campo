@@ -16,6 +16,8 @@ export const ESTADOS_DE_RENOVACION: Readonly<Record<RenewalState, string>> = {
   PENDIENTE: 'Pendiente',
   CON_GESTION: 'Con gestión',
   RENOVADA: 'Renovada',
+  ANULADA: 'Anulada',
+  NO_SE_RENUEVA: 'No se renueva',
 }
 
 export const renovaciones = async (principal: Principal, filtro: RenewalFilter): Promise<RenewalItem[]> =>

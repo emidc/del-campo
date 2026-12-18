@@ -16,6 +16,7 @@ import {
   paysInCash,
   policyInstallments,
   setInstallmentPaid,
+  setInstallmentsPaidFrom,
 } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
@@ -110,6 +111,17 @@ export const marcarCuotaCon = async (
   return (await conDatos(conexion, principal, (tx) => setInstallmentPaid(tx, policyId, numero, pagada))) ? 'guardado' : 'inexistente'
 }
 
+/** «Pagada completa»: marca como pagadas la cuota `numero` y todas las que siguen. */
+export const marcarPagadaCompletaCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  policyId: string,
+  numero: number,
+): Promise<ResultadoDeCuotas> => {
+  if (!esUuid(policyId) || !Number.isInteger(numero) || numero < 1 || numero > MAX_INSTALLMENTS) return 'inexistente'
+  return (await conDatos(conexion, principal, (tx) => setInstallmentsPaidFrom(tx, policyId, numero))) ? 'guardado' : 'inexistente'
+}
+
 /** Agrega las cuotas que faltan para cubrir la vigencia de la póliza. */
 export const completarCuotasCon = async (conexion: Conexion, principal: Principal, policyId: string): Promise<ResultadoDeCuotas> => {
   if (!esUuid(policyId)) return 'inexistente'
@@ -170,5 +182,7 @@ export const editarCuotas = (principal: Principal, policyId: string, datos: Dato
   editarCuotasCon(sql(), principal, policyId, datos)
 export const marcarCuota = (principal: Principal, policyId: string, numero: number, pagada: boolean): Promise<ResultadoDeCuotas> =>
   marcarCuotaCon(sql(), principal, policyId, numero, pagada)
+export const marcarPagadaCompleta = (principal: Principal, policyId: string, numero: number): Promise<ResultadoDeCuotas> =>
+  marcarPagadaCompletaCon(sql(), principal, policyId, numero)
 export const completarCuotas = (principal: Principal, policyId: string): Promise<ResultadoDeCuotas> => completarCuotasCon(sql(), principal, policyId)
 export const pagosDelMes = (principal: Principal, hoy: string): Promise<Pago[]> => pagosDelMesCon(sql(), principal, hoy)

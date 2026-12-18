@@ -5,7 +5,7 @@
 // `conDatos`; la base decide.
 
 import type { ResultadoDeCuotas } from '@del-campo/api'
-import { MENSAJE_DE_CUOTAS, completarCuotas, editarCuotas, marcarCuota } from '@del-campo/api'
+import { MENSAJE_DE_CUOTAS, completarCuotas, editarCuotas, marcarCuota, marcarPagadaCompleta } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
 import { consultar, requireAdmitted } from '@/lib/sesion'
@@ -50,6 +50,12 @@ export async function editarPlan(_previo: ResultadoDeCuota | null, form: FormDat
 export async function marcarPago(poliza: string, numero: number, pagada: boolean): Promise<ResultadoDeCuota> {
   const principal = await requireAdmitted()
   return responder(poliza, marcarCuota(principal, poliza, numero, pagada))
+}
+
+/** Desde Pagos, «Pagada completa»: esta cuota y todas las que siguen quedan pagadas. */
+export async function marcarPagadaCompletaDesde(poliza: string, numero: number): Promise<ResultadoDeCuota> {
+  const principal = await requireAdmitted()
+  return responder(poliza, marcarPagadaCompleta(principal, poliza, numero))
 }
 
 /** Desde el aviso «Faltan cuotas»: agrega las que faltan para cubrir la vigencia. */

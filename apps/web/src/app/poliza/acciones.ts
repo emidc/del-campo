@@ -1,11 +1,11 @@
 'use server'
 
 // Acciones de póliza: edición por campo, endosos y borrado desde la ficha; renovación,
-// refacturación y edición de la póliza nueva desde Renovaciones. Cada una vuelve a pasar
+// refacturación, edición de la póliza nueva y cambio de estado desde Renovaciones. Cada una vuelve a pasar
 // por el guard de sesión y por `conDatos`; la base decide. Devuelven `{ ok }` o
 // `{ error }` para que el formulario quede abierto si algo falla.
 
-import type { PolicyTerms } from '@del-campo/api'
+import type { PolicyTerms, RenewalOutcome } from '@del-campo/api'
 import {
   anularPoliza,
   describirBloqueos,
@@ -14,6 +14,7 @@ import {
   editarPoliza as editarPolizaCompleta,
   eliminarPoliza,
   esUuid,
+  estadoDeRenovacion,
   isPolicyField,
   pagoDeEndoso,
   refacturar,
@@ -197,6 +198,23 @@ export async function editarPoliza(_previo: Resultado, form: FormData): Promise<
       complete: texto(form, 'completa') === '1',
     }),
   )
+  if (resultado === null) return error(FALLO)
+  if (resultado.kind === 'invalid') return error(resultado.message)
+  if (resultado.kind === 'not_found') return error('No se encontró la póliza.')
+  revalidatePath('/renovaciones')
+  revalidatePath(`/poliza/${poliza}`)
+  return { ok: true }
+}
+
+const ESTADOS_DESDE_RENOVACIONES: readonly RenewalOutcome[] = ['ANULADA', 'NO_SE_RENUEVA', 'DESHACER']
+
+/** Desde Renovaciones: la póliza pasa a Anulada o a No se renueva, o vuelve a como estaba. */
+export async function cambiarEstadoDesdeRenovaciones(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const poliza = texto(form, 'poliza')
+  const estado = ESTADOS_DESDE_RENOVACIONES.find((e) => e === texto(form, 'estado'))
+  if (estado === undefined) return error('Elegí el estado.')
+  const resultado = await intentar(estadoDeRenovacion(principal, poliza, estado))
   if (resultado === null) return error(FALLO)
   if (resultado.kind === 'invalid') return error(resultado.message)
   if (resultado.kind === 'not_found') return error('No se encontró la póliza.')

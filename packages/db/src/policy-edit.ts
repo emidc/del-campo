@@ -12,7 +12,13 @@ import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
 /** Estados de póliza que escribe Broker OS. Los del origen se muestran tal cual vienen. */
-export const POLICY_STATUS = { vigente: 'ACTIVE', vencida: 'EXPIRED', renovada: 'RENEWED', anulada: 'CANCELLED' } as const
+export const POLICY_STATUS = {
+  vigente: 'ACTIVE',
+  vencida: 'EXPIRED',
+  renovada: 'RENEWED',
+  anulada: 'CANCELLED',
+  noSeRenueva: 'NOT_RENEWED',
+} as const
 
 /** Los estados de Zoho, como los escribe Broker OS. Lo desconocido queda como vino. */
 export const statusFromZoho = (estado: string | undefined | null): string | null => {
@@ -24,6 +30,7 @@ export const statusFromZoho = (estado: string | undefined | null): string | null
     VENCIDA: POLICY_STATUS.vencida,
     RENOVADA: POLICY_STATUS.renovada,
     ANULADA: POLICY_STATUS.anulada,
+    'NO SE RENUEVA': POLICY_STATUS.noSeRenueva,
   }
   return mapa[clave] ?? limpio
 }
@@ -124,6 +131,49 @@ export const setPolicyCancelled = async (sql: QueryExecutor, policyId: string, t
   await sql`
     insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
     values (authz.usuario(), 'app', ${deshacer ? 'policy.uncancel' : 'policy.cancel'}, 'policy', ${policyId}, 'ok')`
+  return { kind: 'ok' }
+}
+
+/** Lo que se elige desde Renovaciones: anularla, que no se renueva o volver atrás. */
+export type RenewalOutcome = 'ANULADA' | 'NO_SE_RENUEVA' | 'DESHACER'
+
+/**
+ * Cambia el estado de la póliza desde Renovaciones: a Anulada o a No se renueva, desde
+ * Vigente, Vencida o el otro de los dos; Deshacer la devuelve a Vigente o, si su vigencia
+ * ya terminó, a Vencida. Una póliza Renovada o con sucesora no se toca. Cambia la versión
+ * abierta y deja constancia de quién lo hizo.
+ */
+export const setRenewalOutcome = async (sql: QueryExecutor, policyId: string, outcome: RenewalOutcome, today: string): Promise<EditResult> => {
+  if (!isDate(today)) throw new Error('setRenewalOutcome: today tiene que ser AAAA-MM-DD')
+  const [version] = await sql<{ id: string; status: string | null; term_end_date: string; renewed: boolean }[]>`
+    select v.id, v.status, to_char(v.term_end_date, 'YYYY-MM-DD') as term_end_date,
+      exists (select 1 from policy s where s.renewed_from_policy_id = v.policy_id) as renewed
+    from policy_version v where v.policy_id = ${policyId} and v.effective_to is null
+    order by v.version_number desc limit 1 for update`
+  if (version === undefined) return { kind: 'not_found' }
+  const cerradas: readonly string[] = [POLICY_STATUS.anulada, POLICY_STATUS.noSeRenueva]
+  const abiertas: readonly (string | null)[] = [POLICY_STATUS.vigente, POLICY_STATUS.vencida, null]
+  const desde = version.status
+  if (version.renewed || desde === POLICY_STATUS.renovada)
+    return { kind: 'invalid', message: 'La póliza ya está renovada: su estado no se cambia desde Renovaciones.' }
+  const nuevo =
+    outcome === 'DESHACER'
+      ? version.term_end_date <= today
+        ? POLICY_STATUS.vencida
+        : POLICY_STATUS.vigente
+      : outcome === 'ANULADA'
+        ? POLICY_STATUS.anulada
+        : POLICY_STATUS.noSeRenueva
+  const valido = outcome === 'DESHACER' ? cerradas.includes(desde ?? '') : [...abiertas, ...cerradas].includes(desde) && desde !== nuevo
+  if (!valido)
+    return {
+      kind: 'invalid',
+      message: outcome === 'DESHACER' ? 'La póliza no está Anulada ni marcada como No se renueva.' : 'La póliza ya tiene ese estado.',
+    }
+  await sql`update policy_version set status = ${nuevo} where id = ${version.id}`
+  await sql`
+    insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+    values (authz.usuario(), 'app', ${`policy.renewal_outcome.${outcome.toLowerCase()}`}, 'policy', ${policyId}, 'ok')`
   return { kind: 'ok' }
 }
 

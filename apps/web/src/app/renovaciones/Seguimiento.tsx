@@ -14,14 +14,15 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
-import { IconoCorreo, IconoGestion, IconoRefacturar, IconoRenovar, IconoTarea, IconoWhatsapp } from '@/app/_componentes/Iconos'
+import { IconoCorreo, IconoGestion, IconoNoSigue, IconoRefacturar, IconoRenovar, IconoTarea, IconoWhatsapp } from '@/app/_componentes/Iconos'
 import { importeEditable } from '@/lib/formato'
 
-import { editarPoliza, registrarEndoso, renovar } from '../poliza/acciones'
+import { cambiarEstadoDesdeRenovaciones, editarPoliza, registrarEndoso, renovar } from '../poliza/acciones'
 import type { Valores } from '../poliza/FormularioDePoliza'
 import { Campo, CampoDrive, CamposDelAlta, ModalDeFormulario as Modal } from '../poliza/FormularioDePoliza'
 import { EnvioPorMail } from './EnvioPorMail'
 import { EnvioPorWhatsapp } from './EnvioPorWhatsapp'
+import { EstadoCerrado } from './EstadoCerrado'
 import { IndicadorDeEnvio, llego } from './IndicadorDeEnvio'
 
 /** Un enlace con forma de botón chico, ícono y nombre emergente. */
@@ -119,7 +120,7 @@ export function Seguimiento({
   /** Lo que ya se le envió al cliente de la póliza nueva, del más nuevo al más viejo. */
   readonly envios: readonly Envio[]
 }) {
-  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | 'mail' | 'whatsapp' | null>(null)
+  const [modal, setModal] = useState<'renovar' | 'editar' | 'refacturar' | 'mail' | 'whatsapp' | 'estado' | null>(null)
   const cerrar = () => { setModal(null); }
   const actuales: Valores = {
     inicio: item.termStartDate,
@@ -139,6 +140,7 @@ export function Seguimiento({
   const porWhatsapp = envios.find((e) => e.canal === 'WHATSAPP' && e.motivo === 'RENOVACION')
   const completa = sucesora?.complete === true
   const enviada = llego(porMail) || llego(porWhatsapp)
+  const cerrada = item.state === 'ANULADA' || item.state === 'NO_SE_RENUEVA'
 
   return (
     <div className="acciones-seguimiento">
@@ -195,6 +197,34 @@ export function Seguimiento({
           <IconoRefacturar />
         </AccionBoton>
       ) : null}
+      {item.successorPolicyId === null && !cerrada ? (
+        <AccionBoton nombre="Anulada o No se renueva" onClick={() => { setModal('estado'); }}>
+          <IconoNoSigue />
+        </AccionBoton>
+      ) : null}
+      {item.successorPolicyId === null && cerrada ? <EstadoCerrado poliza={item.policyId} numero={item.policyNumber} estado={item.state} /> : null}
+
+      <Modal titulo={`Cambiar el estado de la póliza ${item.policyNumber}`} abierto={modal === 'estado'} onCerrar={cerrar} accion={cambiarEstadoDesdeRenovaciones}>
+        {() => (
+          <>
+            <p className="meta">
+              La póliza deja de contarse como vigente y sale de las pendientes de renovar. Se puede deshacer desde esta misma fila.
+            </p>
+            <input type="hidden" name="poliza" value={item.policyId} />
+            <fieldset className="formulario-modal opciones-de-estado">
+              <legend className="solo-lectores">Nuevo estado</legend>
+              <label className="casilla-con-texto">
+                <input type="radio" name="estado" value="NO_SE_RENUEVA" defaultChecked required />
+                No se renueva
+              </label>
+              <label className="casilla-con-texto">
+                <input type="radio" name="estado" value="ANULADA" />
+                Anulada
+              </label>
+            </fieldset>
+          </>
+        )}
+      </Modal>
 
       <Modal titulo={`Renovar la póliza ${item.policyNumber}`} abierto={modal === 'renovar'} onCerrar={cerrar} accion={renovar}>
         {() => (

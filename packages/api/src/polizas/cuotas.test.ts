@@ -62,6 +62,7 @@ const poliza = (id: string, cambios: Partial<RenewalItem> = {}): RenewalItem => 
   caseStatus: null,
   caseAssignedEmail: null,
   comment: null,
+  policyStatus: 'ACTIVE',
   ...cambios,
 })
 

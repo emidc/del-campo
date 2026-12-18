@@ -289,6 +289,23 @@ export const setInstallmentPaid = async (sql: QueryExecutor, policyId: string, n
   return true
 }
 
+/**
+ * «Pagada completa»: marca como pagadas la cuota `from` y todas las que siguen. Las que ya
+ * estaban pagadas quedan como estaban. Si el plan no estaba guardado, guarda primero el
+ * propuesto. `false` si la póliza no existe, no la ve o no tiene esa cuota.
+ */
+export const setInstallmentsPaidFrom = async (sql: QueryExecutor, policyId: string, from: number): Promise<boolean> => {
+  const actual = await policyInstallments(sql, policyId)
+  if (actual?.installments.some((c) => c.number === from) !== true) return false
+  if (!actual.saved) await saveInstallmentPlan(sql, policyId, actual.installments)
+  await sql`
+    update policy_installment
+    set paid_at = clock_timestamp(), paid_by_user_id = authz.usuario(),
+        updated_by_user_id = authz.usuario(), updated_at = clock_timestamp()
+    where policy_id = ${policyId} and number >= ${from} and paid_at is null`
+  return true
+}
+
 /** Sin mayúsculas ni tildes, para comparar «Caución» con «CAUCION». */
 export const normalizeText = (texto: string): string =>
   texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()

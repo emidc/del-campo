@@ -17,6 +17,7 @@ import { AccionEnlace } from '../renovaciones/Seguimiento'
 import { AvisoDePago } from './AvisoDePago'
 import type { EstadoDePago, FiltrosDePagos } from './filtros'
 import { enlace as enlaceCon, filtrar, hayFiltros, leerFiltros, opcionesDe, proximoMes } from './filtros'
+import { PagadaCompleta } from './PagadaCompleta'
 
 export const dynamic = 'force-dynamic'
 
@@ -214,6 +215,9 @@ export default async function PagosPage({
                           />
                           Pagada
                         </label>
+                        {p.cuota.number < p.total ? (
+                          <PagadaCompleta poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} />
+                        ) : null}
                       </div>
                     </td>
                   </tr>

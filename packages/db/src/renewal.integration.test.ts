@@ -10,6 +10,7 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import { setRenewalOutcome } from './policy-edit.ts'
 import { listRenewals, saveRenewalComment } from './renewal.ts'
 import { createServiceCase } from './service-case.ts'
 
@@ -211,6 +212,41 @@ describe('renovaciones (C6-02b)', () => {
       assert.equal(await saveRenewalComment(tx, m.manual, ''), true)
       assert.equal(await comentario(), null)
       assert.equal(await saveRenewalComment(tx, '00000000-0000-4000-8000-000000000000', 'x'), false)
+    })
+  })
+
+  it('desde Renovaciones la póliza pasa a No se renueva o Anulada, y se deshace', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const v = await ventana(tx)
+      const [hoy] = await tx<{ d: string }[]>`select to_char(current_date, 'YYYY-MM-DD') as d`
+      const dia = hoy?.d ?? ''
+      const fila = async () => (await listRenewals(tx, v)).find((r) => r.policyId === m.manual)
+      const estado = async () => {
+        const [r] = await tx<{ status: string | null }[]>`select status from policy_version where policy_id = ${m.manual} and effective_to is null`
+        return r?.status
+      }
+
+      assert.deepEqual(await setRenewalOutcome(tx, m.manual, 'NO_SE_RENUEVA', dia), { kind: 'ok' })
+      assert.equal(await estado(), 'NOT_RENEWED')
+      assert.equal((await fila())?.state, 'NO_SE_RENUEVA')
+      assert.equal((await setRenewalOutcome(tx, m.manual, 'NO_SE_RENUEVA', dia)).kind, 'invalid', 'ya tiene ese estado')
+
+      assert.deepEqual(await setRenewalOutcome(tx, m.manual, 'ANULADA', dia), { kind: 'ok' })
+      assert.equal((await fila())?.state, 'ANULADA')
+      assert.ok(!(await listRenewals(tx, { ...v, state: 'PENDIENTE' })).some((r) => r.policyId === m.manual))
+
+      assert.deepEqual(await setRenewalOutcome(tx, m.manual, 'DESHACER', dia), { kind: 'ok' })
+      assert.equal(await estado(), 'ACTIVE')
+      assert.equal((await fila())?.state, 'PENDIENTE')
+      assert.equal((await setRenewalOutcome(tx, m.manual, 'DESHACER', dia)).kind, 'invalid')
+
+      assert.equal((await setRenewalOutcome(tx, m.renovada, 'ANULADA', dia)).kind, 'invalid', 'una renovada no se toca')
+      assert.equal((await setRenewalOutcome(tx, '00000000-0000-4000-8000-000000000000', 'ANULADA', dia)).kind, 'not_found')
+      const [auditoria] = await tx<{ n: number }[]>`
+        select count(*)::int as n from audit_event where object_id = ${m.manual} and actor_user_id = ${m.op}`
+      assert.equal(auditoria?.n, 3)
     })
   })
 

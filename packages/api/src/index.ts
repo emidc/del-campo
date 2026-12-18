@@ -402,6 +402,7 @@ export {
   eliminarPoliza,
   enVigencia,
   esUuid,
+  estadoDeRenovacion,
   isPolicyField,
   pagoDeEndoso,
   refacturar,
@@ -413,6 +414,7 @@ export {
 export type {
   DeleteBlocker,
   EditResult,
+  RenewalOutcome,
   EndorsementEdit,
   PolicyEdit,
   PolicyField,
@@ -501,6 +503,7 @@ export {
   cuotasDelMes,
   editarCuotas,
   marcarCuota,
+  marcarPagadaCompleta,
   pagaEnEfectivo,
   pagosDelMes,
   splitAmount,

@@ -16,6 +16,7 @@ import {
   recalculateUntouchedPlans,
   saveInstallmentPlan,
   setInstallmentPaid,
+  setInstallmentsPaidFrom,
 } from './installment.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -73,6 +74,19 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<{ poliza: string; u
 }
 
 describe('cuotas de póliza (0036)', () => {
+  it('«Pagada completa» marca esa cuota y las que siguen, sin tocar las anteriores', async () => {
+    await descartable(async (tx) => {
+      const { poliza } = await sembrar(tx)
+      assert.equal(await setInstallmentPaid(tx, poliza, 3, true), true)
+      const [antes] = await tx<{ paid_at: Date }[]>`select paid_at from policy_installment where policy_id = ${poliza} and number = 3`
+      assert.equal(await setInstallmentsPaidFrom(tx, poliza, 2), true)
+      assert.deepEqual((await policyInstallments(tx, poliza))?.installments.map((c) => c.paid), [false, true, true])
+      const [despues] = await tx<{ paid_at: Date }[]>`select paid_at from policy_installment where policy_id = ${poliza} and number = 3`
+      assert.deepEqual(despues?.paid_at, antes?.paid_at, 'la que ya estaba pagada conserva su fecha')
+      assert.equal(await setInstallmentsPaidFrom(tx, poliza, 9), false)
+    })
+  })
+
   it('sin cuotas guardadas propone una por mes; marcar un pago guarda el plan entero', async () => {
     await descartable(async (tx) => {
       const { poliza, usuario } = await sembrar(tx)
