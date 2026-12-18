@@ -2,13 +2,11 @@ import {
   ACTIVITY_MAX,
   CATEGORIAS_DE_PROVEEDOR,
   MANUAL_PROVIDER_CATEGORIES,
-  ESTADOS_DE_GESTION,
   ESTADOS_DE_TAREA,
   ORIGENES_DE_PROSPECTO,
   PROSPECT_ORIGINS,
   DESCRIPTION_MAX,
   RATINGS,
-  TIPOS_DE_GESTION,
   DIAS_DE_COMUNICACION,
   bloqueosDeContacto,
   comunicacionDeCliente,
@@ -49,6 +47,8 @@ import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_compon
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { fechaDeHoy } from '@/lib/criterios'
 import { cambiarCategoria } from '@/app/clientes/proveedores/acciones'
+import { FilaDeGestion } from '@/app/gestiones/FilaDeGestion'
+import { ordenDeGestiones } from '@/app/gestiones/senales'
 import { TablaDeSiniestros } from '@/app/siniestros/TablaDeSiniestros'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { fecha, importe, instante } from '@/lib/formato'
@@ -187,7 +187,8 @@ export default async function PartePage({
   }))
   const notasActivas = notas.filter((n) => !n.archivada)
   const notasArchivadas = notas.filter((n) => n.archivada)
-  const polizasVigentes = enVigencia(vista.policies, todayInMendoza())
+  const hoyEnMendoza = todayInMendoza()
+  const polizasVigentes = enVigencia(vista.policies, hoyEnMendoza)
 
   const pestanas: readonly (readonly [Seccion, string])[] = [
     ['resumen', 'Resumen'],
@@ -642,39 +643,46 @@ export default async function PartePage({
       ) : null}
 
       {seccion === 'gestiones' ? (
-        <section className="tarjeta">
+        <section className="tarjeta gestiones">
           <h2>Gestiones</h2>
           {susGestiones.length === 0 ? (
             <p className="meta">Este cliente no tiene gestiones.</p>
           ) : (
-            <div className="desborde">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Gestión</th>
-                    <th>Tipo</th>
-                    <th>Estado</th>
-                    <th>Responsable</th>
-                    <th>Vence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {susGestiones.map((g) => (
-                    <tr key={g.id}>
-                      <td>
-                        <Link href={`/gestiones/${g.id}`}>{g.title}</Link>
-                      </td>
-                      <td>{TIPOS_DE_GESTION[g.kind]}</td>
-                      <td>{ESTADOS_DE_GESTION[g.status]}</td>
-                      <td>{g.assignedToMe ? 'vos' : (g.assignedEmail ?? '—')}</td>
-                      <td className={g.dueDate !== null && g.dueDate < asOf && g.status !== 'CERRADA' ? 'pendiente' : undefined}>
-                        {fecha(g.dueDate)}
-                      </td>
-                    </tr>
+            <>
+              {gestionesAbiertas === 0 ? (
+                <p className="meta">No tiene gestiones en curso.</p>
+              ) : (
+                <ul className="lista-gestiones">
+                  {ordenDeGestiones(susGestiones.filter((g) => g.status !== 'CERRADA')).map((g) => (
+                    <FilaDeGestion
+                      key={g.id}
+                      g={g}
+                      hoy={hoyEnMendoza}
+                      responsable={integrantes.find((i) => i.email === g.assignedEmail)}
+                      conCliente={false}
+                    />
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </ul>
+              )}
+              {susGestiones.length === gestionesAbiertas ? null : (
+                <details className="gestiones-cerradas">
+                  <summary>Cerradas ({susGestiones.length - gestionesAbiertas})</summary>
+                  <ul className="lista-gestiones">
+                    {susGestiones
+                      .filter((g) => g.status === 'CERRADA')
+                      .map((g) => (
+                        <FilaDeGestion
+                          key={g.id}
+                          g={g}
+                          hoy={hoyEnMendoza}
+                          responsable={integrantes.find((i) => i.email === g.assignedEmail)}
+                          conCliente={false}
+                        />
+                      ))}
+                  </ul>
+                </details>
+              )}
+            </>
           )}
         </section>
       ) : null}

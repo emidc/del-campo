@@ -88,7 +88,7 @@ export {
   renombrarGestion,
   asignarGestion,
   cambiarEstadoGestion,
-  cargaDelEquipo,
+  cambiarVencimientoGestion,
   crearGestion,
   esEstadoDeGestion,
   esEtapaDeSiniestro,

@@ -47,6 +47,7 @@ export {
   SERVICE_CASE_STATUSES,
   addServiceCaseNote,
   renameServiceCase,
+  setServiceCaseDueDate,
   assignServiceCase,
   changeServiceCaseStatus,
   createServiceCase,

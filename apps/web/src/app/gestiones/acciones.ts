@@ -7,10 +7,10 @@ import {
   anotarGestion,
   asignarGestion,
   cambiarEstadoGestion,
+  cambiarVencimientoGestion,
   crearGestion,
   deshacerEleccion,
   elegirPropuesta,
-  esEstadoDeGestion,
   esMonedaDeCotizacion,
   esTipoDeGestion,
   esUuid,
@@ -26,6 +26,8 @@ import { redirect } from 'next/navigation'
 
 import type { Resultado } from '@/app/_componentes/Edicion'
 import { consultar, requireAdmitted } from '@/lib/sesion'
+
+import { ESPERAS } from '../siniestros/senales'
 
 const texto = (form: FormData, campo: string): string => {
   const valor = form.get(campo)
@@ -66,18 +68,41 @@ export async function anotar(form: FormData): Promise<void> {
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
   const nota = texto(form, 'nota')
-  if (nota !== '') await consultar(anotarGestion(principal, id, nota))
-  revalidatePath(`/gestiones/${id}`)
+  if (nota !== '') await consultar(anotarGestion(principal, id, nota.slice(0, 5000)))
+  refrescar(id)
 }
 
-export async function cambiarEstado(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const estado = texto(form, 'estado')
-  if (!esEstadoDeGestion(estado)) throw new Error('Estado de gestión desconocido.')
-  await consultar(cambiarEstadoGestion(principal, id, estado, opcional(form, 'comentario')))
+const refrescar = (id: string): void => {
   revalidatePath(`/gestiones/${id}`)
   revalidatePath('/gestiones')
+}
+
+/** Quién tiene que mover: nos toca, esperando a la compañía o al cliente. */
+export async function esperar(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const estado = ESPERAS.find(([espera]) => espera === texto(form, 'espera'))?.[2]
+  if (estado === undefined) throw new Error('Espera desconocida.')
+  await consultar(cambiarEstadoGestion(principal, id, estado, null))
+  refrescar(id)
+}
+
+/** Cerrar pide cómo terminó: queda como resultado y en la historia. */
+export async function cerrar(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const resultado = texto(form, 'resultado')
+  if (resultado === '') redirect(`/gestiones/${id}?aviso=${encodeURIComponent('contá cómo terminó la gestión para cerrarla')}`)
+  await consultar(cambiarEstadoGestion(principal, id, 'CERRADA', resultado.slice(0, 2000)))
+  refrescar(id)
+}
+
+/** Reabrir la deja en curso, a cargo nuestro. */
+export async function reabrir(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  await consultar(cambiarEstadoGestion(principal, id, 'EN_CURSO', null))
+  refrescar(id)
 }
 
 export async function tomar(form: FormData): Promise<void> {
@@ -167,5 +192,23 @@ export async function renombrar(_previo: Resultado, form: FormData): Promise<Res
   }
   revalidatePath(`/gestiones/${id}`)
   revalidatePath('/gestiones')
+  return { ok: true }
+}
+
+/** El vencimiento, editado desde los datos de la ficha. Vacío lo quita. */
+export async function editarVencimiento(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const vence = opcional(form, 'valor')
+  if (!esUuid(id)) return { ok: false, error: 'No se encontró la gestión.' }
+  if (vence !== null && !FECHA.test(vence)) return { ok: false, error: 'Elegí una fecha válida.' }
+  try {
+    await consultar(cambiarVencimientoGestion(principal, id, vence))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error // redirect y notFound de Next
+    console.error('gestión: no se pudo cambiar el vencimiento', error)
+    return { ok: false, error: 'No se pudo guardar. Probá de nuevo en un momento.' }
+  }
+  refrescar(id)
   return { ok: true }
 }
