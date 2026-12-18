@@ -89,6 +89,8 @@ export interface ServiceCaseSummary {
   readonly createdAt: string
   readonly updatedAt: string
   readonly closedAt: string | null
+  /** Cómo terminó; sólo en una cerrada. */
+  readonly outcome: string | null
   /** Sólo en un siniestro. */
   readonly claimStage: ClaimStage | null
   /** Sólo en una cotización. */
@@ -106,7 +108,6 @@ export interface ServiceCaseEvent {
 }
 
 export interface ServiceCaseDetail extends ServiceCaseSummary {
-  readonly outcome: string | null
   readonly events: readonly ServiceCaseEvent[]
   /** Requisitos de todas las etapas, en orden; vacío si no es un siniestro. */
   readonly requirements: readonly ServiceCaseRequirement[]
@@ -117,6 +118,8 @@ export interface ServiceCaseDetail extends ServiceCaseSummary {
 export interface ServiceCaseFilter {
   /** Por defecto sólo las abiertas: lo cerrado se pide explícitamente. */
   readonly includeClosed?: boolean
+  /** Sólo las cerradas, de la cerrada más recientemente a la más antigua. */
+  readonly onlyClosed?: boolean
   readonly partyId?: string
   readonly policyId?: string
   readonly onlyMine?: boolean
@@ -187,6 +190,7 @@ const resumen = (row: SummaryRow): ServiceCaseSummary => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   closedAt: row.closed_at,
+  outcome: row.outcome,
   claimStage: row.claim_stage,
   quote:
     row.kind === 'COTIZACION'
@@ -244,14 +248,17 @@ export const listServiceCases = async (
   if (responsable !== null && !UUID.test(responsable)) return []
   const rows = await sql<SummaryRow[]>`
     ${seleccion(sql)}
-    where (${filter.includeClosed === true} or c.status <> 'CERRADA')
+    where (${filter.includeClosed === true || filter.onlyClosed === true} or c.status <> 'CERRADA')
+      and (${filter.onlyClosed !== true} or c.status = 'CERRADA')
       and (${filter.partyId ?? null}::uuid is null or c.party_id = ${filter.partyId ?? null}::uuid)
       and (${filter.policyId ?? null}::uuid is null or c.policy_id = ${filter.policyId ?? null}::uuid)
       and (${filter.onlyMine !== true} or c.assigned_user_id = authz.usuario())
       and (${!sinResponsable} or c.assigned_user_id is null)
       and (${responsable}::uuid is null or c.assigned_user_id = ${responsable}::uuid)
       and (${filter.excludeClaims !== true} or c.kind <> 'SINIESTRO')
-    order by (c.status = 'CERRADA'), c.due_date nulls last, c.updated_at desc
+    order by (c.status = 'CERRADA'),
+      case when ${filter.onlyClosed === true} then c.closed_at end desc,
+      c.due_date nulls last, c.updated_at desc
     limit 500
   `
   return rows.map(resumen)
@@ -309,7 +316,6 @@ export const getServiceCase = async (sql: QueryExecutor, id: string): Promise<Se
   `
   return {
     ...resumen(row),
-    outcome: row.outcome,
     quoteOptions: quoteOptions.map((o) => ({
       id: o.id,
       insurerId: o.insurer_id,
@@ -384,6 +390,27 @@ export const renameServiceCase = async (sql: QueryExecutor, id: string, title: s
   await sql`
     insert into service_case_event (service_case_id, kind, body, author_user_id)
     values (${id}, 'NOTA', ${`Cambió el nombre: «${antes.title}» → «${nuevo}»`}, authz.usuario())
+  `
+}
+
+/** `AAAA-MM-DD` como `DD/MM/AAAA`, para la historia. */
+const fechaLegible = (iso: string | null): string => (iso === null ? 'sin fecha' : `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`)
+
+/**
+ * Cambia el vencimiento de la gestión (`null` lo quita). Como el nombre, la historia no tiene
+ * un tipo «cambio», así que queda como nota.
+ */
+export const setServiceCaseDueDate = async (sql: QueryExecutor, id: string, dueDate: string | null): Promise<void> => {
+  if (dueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new Error('fecha inválida')
+  const [antes] = await sql<{ due_date: string | null }[]>`
+    select to_char(due_date, 'YYYY-MM-DD') as due_date from service_case where id = ${id} for update
+  `
+  if (antes === undefined) throw new Error('gestión inexistente o fuera de alcance')
+  if (antes.due_date === dueDate) return
+  await sql`update service_case set due_date = ${dueDate}::date, updated_at = now() where id = ${id}`
+  await sql`
+    insert into service_case_event (service_case_id, kind, body, author_user_id)
+    values (${id}, 'NOTA', ${`Cambió el vencimiento: ${fechaLegible(antes.due_date)} → ${fechaLegible(dueDate)}`}, authz.usuario())
   `
 }
 
@@ -622,7 +649,7 @@ export const recordQuoteAnswer = async (sql: QueryExecutor, optionId: string, an
     returning premium::text as premium
   `
   if (r === undefined) throw new Error('la propuesta no se actualizó')
-  const vence = answer.validUntil === null ? '' : `, vale hasta ${answer.validUntil}`
+  const vence = answer.validUntil === null ? '' : `, vale hasta ${fechaLegible(answer.validUntil)}`
   await anotarPropuesta(sql, o.service_case_id, `${o.name} cotizó ${montoLegible(r.premium, answer.currency)}${vence}`)
 }
 

@@ -26,6 +26,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
+import { Anotador } from '@/app/_componentes/Anotador'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Conversacion } from '@/app/_componentes/Conversacion'
@@ -38,6 +39,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import {
   agregarRequisitoAEtapa,
+  anotar,
   asignar,
   cambiarDeInterlocutor,
   cerrar,
@@ -50,7 +52,6 @@ import {
   reabrir,
   tomar,
 } from '../acciones'
-import { Anotador } from '../Anotador'
 import { CasillaDeRequisito } from '../CasillaDeRequisito'
 import { CopiarTexto } from '../CopiarTexto'
 import {
@@ -611,7 +612,7 @@ export default async function SiniestroPage({
 
           <section className="tarjeta" aria-labelledby="actividad">
             <h2 id="actividad">Actividad</h2>
-            <Anotador siniestro={s.id} />
+            <Anotador accion={anotar} id={s.id} />
             <ol className="actividad">
               {[...s.case.events].reverse().map((e) => {
                 const autor = e.authorEmail === null ? undefined : porCorreo.get(e.authorEmail)

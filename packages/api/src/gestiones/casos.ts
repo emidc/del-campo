@@ -31,12 +31,12 @@ import {
   changeServiceCaseStatus,
   createServiceCase,
   getServiceCase,
-  getWorkload,
   listAssignableMembers,
   listServiceCases,
   moveClaimStage,
   setClaimRequirementDone,
   renameServiceCase,
+  setServiceCaseDueDate,
   takeServiceCase,
   QUOTE_CURRENCIES,
   chooseQuoteOption,
@@ -115,6 +115,9 @@ export const crearGestion = async (principal: Principal, nueva: NewServiceCase):
 export const renombrarGestion = async (principal: Principal, id: string, nombre: string): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => renameServiceCase(ejecutor, id, nombre))
 
+export const cambiarVencimientoGestion = async (principal: Principal, id: string, vence: string | null): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => setServiceCaseDueDate(ejecutor, id, vence))
+
 export const anotarGestion = async (principal: Principal, id: string, nota: string): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => addServiceCaseNote(ejecutor, id, nota))
 
@@ -133,9 +136,6 @@ export const integrantesAsignables = async (principal: Principal, id: string): P
 
 export const asignarGestion = async (principal: Principal, id: string, usuario: string | null): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => assignServiceCase(ejecutor, id, usuario))
-
-export const cargaDelEquipo = async (principal: Principal): Promise<Workload[]> =>
-  conDatos(sql(), principal, (ejecutor) => getWorkload(ejecutor))
 
 export const moverEtapaSiniestro = async (principal: Principal, id: string, sentido: 'NEXT' | 'BACK'): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => moveClaimStage(ejecutor, id, sentido))

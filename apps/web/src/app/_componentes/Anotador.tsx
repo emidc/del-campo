@@ -1,13 +1,11 @@
 'use client'
 
-// El campo para anotar una novedad en la actividad del siniestro: crece con el texto (de
-// dos a seis líneas) y Ctrl+Enter (⌘+Enter en Mac) anota sin ir al botón.
+// El campo para anotar una novedad en la actividad de un siniestro o una gestión: crece con
+// el texto (de dos a seis líneas) y Ctrl+Enter (⌘+Enter en Mac) anota sin ir al botón.
 
 import { useRef } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
-
-import { anotar } from './acciones'
 
 const ajustar = (campo: HTMLTextAreaElement | null): void => {
   if (campo === null) return
@@ -18,11 +16,20 @@ const ajustar = (campo: HTMLTextAreaElement | null): void => {
   campo.style.overflowY = campo.scrollHeight + 2 > maximo ? 'auto' : 'hidden'
 }
 
-export function Anotador({ siniestro }: { readonly siniestro: string }) {
+export function Anotador({
+  accion,
+  id,
+  ayuda = 'Anotá una novedad: qué dijo la compañía, qué mandó el cliente…',
+}: {
+  /** La acción de servidor que guarda la nota; recibe `id` y `nota`. */
+  readonly accion: (form: FormData) => Promise<void>
+  readonly id: string
+  readonly ayuda?: string
+}) {
   const campo = useRef<HTMLTextAreaElement>(null)
   return (
     <form
-      action={anotar}
+      action={accion}
       className="anotador"
       onReset={() => {
         requestAnimationFrame(() => {
@@ -30,7 +37,7 @@ export function Anotador({ siniestro }: { readonly siniestro: string }) {
         })
       }}
     >
-      <input type="hidden" name="id" value={siniestro} />
+      <input type="hidden" name="id" value={id} />
       <label className="sr" htmlFor="nota">
         Nota
       </label>
@@ -41,7 +48,7 @@ export function Anotador({ siniestro }: { readonly siniestro: string }) {
         rows={2}
         required
         maxLength={5000}
-        placeholder="Anotá una novedad: qué dijo la compañía, qué mandó el cliente…"
+        placeholder={ayuda}
         onInput={(e) => {
           ajustar(e.currentTarget)
         }}

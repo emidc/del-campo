@@ -4772,7 +4772,7 @@ button.selector__boton:hover {
  * Cada etapa tiene su color (identidad) y la urgencia va aparte, en el borde izquierdo de la
  * tarjeta. Nunca sólo color: siempre hay un texto que dice lo mismo.
  */
-.siniestros {
+:is(.siniestros, .gestiones) {
   --etapa-texto: var(--marca);
   --etapa-fondo: var(--panel-2);
   --etapa-borde: var(--borde);
@@ -4824,7 +4824,7 @@ button.selector__boton:hover {
 }
 
 /* Campos de texto y listas: la misma letra que el resto, bordes suaves y un foco visible. */
-.siniestros :where(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']), select, textarea) {
+:is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']), select, textarea) {
   font: inherit;
   font-size: 14.5px;
   color: var(--tinta);
@@ -4836,73 +4836,73 @@ button.selector__boton:hover {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.siniestros :where(textarea) {
+:is(.siniestros, .gestiones) :where(textarea) {
   line-height: 1.5;
   resize: vertical;
 }
 
-.siniestros :where(input, textarea)::placeholder {
+:is(.siniestros, .gestiones) :where(input, textarea)::placeholder {
   color: #7a898f;
   opacity: 1;
 }
 
-.siniestros :where(input:not([type='checkbox'], [type='radio']), select, textarea):hover {
+:is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio']), select, textarea):hover {
   border-color: var(--tinta-suave);
 }
 
-.siniestros :where(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
+:is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
   outline: none;
   border-color: var(--acento);
   box-shadow: var(--foco);
 }
 
-.siniestros :where(select) {
+:is(.siniestros, .gestiones) :where(select) {
   appearance: none;
   padding-right: 34px;
   background: #fff right 12px center / 12px no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%235f6e74' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-.siniestros :where(input, select, textarea):disabled {
+:is(.siniestros, .gestiones) :where(input, select, textarea):disabled {
   background-color: var(--panel-2);
   color: var(--tinta-suave);
   cursor: not-allowed;
 }
 
-.siniestros :where(input[type='checkbox']) {
+:is(.siniestros, .gestiones) :where(input[type='checkbox']) {
   accent-color: var(--acento);
 }
 
 /* En el teléfono, menos de 16px hace que el navegador agrande la página al escribir. */
 @media (pointer: coarse) {
-  .siniestros :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  :is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio']), select, textarea) {
     font-size: 16px;
   }
 }
 
 /* Un botón bloqueado se ve bloqueado. El que está enviando conserva su aro de espera. */
-.siniestros button:disabled:not(.esperando),
-.siniestros button[aria-disabled='true'],
-.siniestros button:disabled:not(.esperando):hover,
-.siniestros button[aria-disabled='true']:hover {
+:is(.siniestros, .gestiones) button:disabled:not(.esperando),
+:is(.siniestros, .gestiones) button[aria-disabled='true'],
+:is(.siniestros, .gestiones) button:disabled:not(.esperando):hover,
+:is(.siniestros, .gestiones) button[aria-disabled='true']:hover {
   background: #e6ecee;
   border-color: #c9d4d8;
   color: var(--tinta-suave);
   cursor: not-allowed;
 }
 
-.siniestros .chip {
+:is(.siniestros, .gestiones) .chip {
   white-space: nowrap;
 }
 
 /* El lápiz de cada dato se insinúa siempre y se ve entero al pasar el cursor. */
-.siniestros .editable .lapiz {
+:is(.siniestros, .gestiones) .editable .lapiz {
   opacity: 0.35;
   transition: opacity 0.15s ease;
 }
 
-.siniestros .editable:hover .lapiz,
-.siniestros .editable .lapiz:focus-visible {
+:is(.siniestros, .gestiones) .editable:hover .lapiz,
+:is(.siniestros, .gestiones) .editable .lapiz:focus-visible {
   opacity: 1;
 }
 
@@ -4985,7 +4985,7 @@ button.selector__boton:hover {
   margin: 0 0 4px;
 }
 
-.siniestros .desplegable__buscador {
+:is(.siniestros, .gestiones) .desplegable__buscador {
   min-height: 36px;
   border-radius: 8px;
 }
@@ -5064,7 +5064,7 @@ button.filtro__opcion--activa.desplegable__opcion {
   align-items: center;
 }
 
-.siniestros .buscador-tablero input[type='search'] {
+:is(.siniestros, .gestiones) .buscador-tablero input[type='search'] {
   width: min(22rem, 100%);
   border-radius: 999px;
   padding-left: 36px;
@@ -5075,7 +5075,7 @@ button.filtro__opcion--activa.desplegable__opcion {
 @media (max-width: 700px) {
   .barra-tablero > *,
   .buscador-tablero,
-  .siniestros .buscador-tablero input[type='search'] {
+  :is(.siniestros, .gestiones) .buscador-tablero input[type='search'] {
     width: 100%;
   }
 
@@ -5435,7 +5435,7 @@ button.filtro__opcion--activa.desplegable__opcion {
   background: var(--ausente-fondo);
 }
 
-.siniestros .mueve__opcion {
+:is(.siniestros, .gestiones) .mueve__opcion {
   gap: 6px;
   min-height: 32px;
   padding: 4px 14px;
@@ -5447,26 +5447,26 @@ button.filtro__opcion--activa.desplegable__opcion {
   font-weight: 550;
 }
 
-.siniestros .mueve__opcion:hover {
+:is(.siniestros, .gestiones) .mueve__opcion:hover {
   background: #fff;
   color: var(--marca-profunda);
 }
 
-.siniestros .mueve__opcion svg {
+:is(.siniestros, .gestiones) .mueve__opcion svg {
   width: 14px;
   height: 14px;
 }
 
-.siniestros .mueve__opcion--activa,
-.siniestros .mueve__opcion--activa:hover {
+:is(.siniestros, .gestiones) .mueve__opcion--activa,
+:is(.siniestros, .gestiones) .mueve__opcion--activa:hover {
   background: var(--marca);
   color: #fff;
   font-weight: 650;
   box-shadow: 0 1px 3px rgb(19 41 77 / 18%);
 }
 
-.siniestros .mueve__opcion--espera.mueve__opcion--activa,
-.siniestros .mueve__opcion--espera.mueve__opcion--activa:hover {
+:is(.siniestros, .gestiones) .mueve__opcion--espera.mueve__opcion--activa,
+:is(.siniestros, .gestiones) .mueve__opcion--espera.mueve__opcion--activa:hover {
   background: #4e5f66;
 }
 
@@ -5476,8 +5476,9 @@ button.filtro__opcion--activa.desplegable__opcion {
     width: 100%;
   }
 
-  .siniestros .mueve__opcion {
+  :is(.siniestros, .gestiones) .mueve__opcion {
     flex: 1;
+    min-height: 44px;
     padding: 4px 8px;
   }
 }
@@ -5850,8 +5851,8 @@ a.chip {
   display: inline;
 }
 
-.siniestros button.boton-texto,
-.siniestros button.boton-texto:hover {
+:is(.siniestros, .gestiones) button.boton-texto,
+:is(.siniestros, .gestiones) button.boton-texto:hover {
   min-height: 0;
   padding: 0;
   border: 0;
@@ -5863,7 +5864,7 @@ a.chip {
   text-underline-offset: 2px;
 }
 
-.siniestros button.boton-texto:hover {
+:is(.siniestros, .gestiones) button.boton-texto:hover {
   color: var(--marca);
 }
 
@@ -5948,7 +5949,7 @@ a.chip {
   margin: 12px 0 4px;
 }
 
-.siniestros .anotador textarea {
+:is(.siniestros, .gestiones) .anotador textarea {
   width: 100%;
   min-height: 0;
   overflow-y: hidden;
@@ -6115,7 +6116,7 @@ a.chip {
   line-clamp: 4;
 }
 
-.siniestros button.texto-plegable__mas {
+:is(.siniestros, .gestiones) button.texto-plegable__mas {
   min-height: 0;
   margin-top: 2px;
   padding: 0;
@@ -6126,7 +6127,7 @@ a.chip {
   font-weight: 600;
 }
 
-.siniestros button.texto-plegable__mas:hover {
+:is(.siniestros, .gestiones) button.texto-plegable__mas:hover {
   background: none;
   color: var(--marca);
   text-decoration: underline;
@@ -6472,4 +6473,389 @@ button.valor-oculto__boton {
   background: transparent;
   color: #1f7a4d;
   cursor: default;
+}
+
+/* ── Gestiones: una lista por urgencia, con quién mueve y el plazo a la vista ── */
+
+.lista-gestiones {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fila-gestion {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 28px;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(19 41 77 / 6%);
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.fila-gestion:hover {
+  border-color: #c3d3d8;
+  box-shadow: 0 6px 16px rgb(19 41 77 / 12%);
+}
+
+.fila-gestion:has(a:focus-visible) {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+}
+
+.fila-gestion[data-urgencia]::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--urgencia);
+}
+
+.fila-gestion[data-urgencia='VENCIDO'] {
+  --urgencia: #c0392b;
+}
+
+.fila-gestion[data-urgencia='POR_VENCER'] {
+  --urgencia: #b7791f;
+}
+
+.fila-gestion[data-urgencia='QUIETO'] {
+  --urgencia: #a7b4b9;
+}
+
+.fila-gestion__texto {
+  min-width: 0;
+}
+
+.fila-gestion__titulo {
+  color: var(--marca-profunda);
+  font-weight: 650;
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* Toda la fila abre la gestión. */
+.fila-gestion__titulo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.fila-gestion__titulo:focus-visible {
+  outline: none;
+}
+
+.fila-gestion:hover .fila-gestion__titulo {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fila-gestion__detalle,
+.fila-gestion__resultado {
+  margin: 2px 0 0;
+  color: var(--tinta-suave);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.fila-gestion__resultado {
+  color: var(--tinta);
+}
+
+.fila-gestion__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0;
+}
+
+.fila-gestion__chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fila-gestion__responsable {
+  display: inline-flex;
+  justify-content: flex-end;
+}
+
+.fila-gestion__elegir {
+  grid-column: 2 / -1;
+  color: var(--acento);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.fila-gestion--cerrada {
+  background: var(--panel-2);
+  box-shadow: none;
+}
+
+@media (max-width: 700px) {
+  .fila-gestion {
+    grid-template-columns: minmax(0, 1fr) 28px;
+  }
+
+  .fila-gestion__texto {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .fila-gestion__responsable {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  .fila-gestion__chips {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
+
+  .fila-gestion__elegir {
+    grid-column: 2;
+  }
+}
+
+.gestiones-cerradas {
+  margin-top: 14px;
+}
+
+.gestiones-cerradas > summary {
+  color: var(--acento);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.gestiones .buscador-tablero .desplegable {
+  flex: none;
+  margin-bottom: 0;
+}
+
+@media (min-width: 701px) {
+  .gestiones .buscador-tablero input[type='search'] {
+    width: 22rem;
+  }
+}
+
+@media (max-width: 700px) {
+  .gestiones .buscador-tablero {
+    flex-wrap: wrap;
+  }
+}
+
+.gestiones .leyenda-gestiones {
+  margin-top: 14px;
+}
+
+/* ── Propuestas de una cotización ── */
+
+.propuestas__resumen {
+  margin: 0 0 10px;
+}
+
+.propuestas {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.propuesta {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--panel);
+}
+
+.propuesta--elegida {
+  border-color: var(--marca);
+  box-shadow: inset 3px 0 0 var(--marca);
+}
+
+.propuesta__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.propuesta__compania {
+  color: var(--marca-profunda);
+  font-weight: 650;
+}
+
+.propuesta__prima {
+  color: var(--marca-profunda);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.propuesta__detalle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  color: var(--tinta-suave);
+  font-size: 13px;
+}
+
+.propuesta__detalle .chip {
+  padding: 1px 8px;
+  font-size: 11.5px;
+}
+
+.propuesta__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.propuesta__acciones form {
+  margin: 0;
+}
+
+.propuesta__cargar[open] {
+  flex: 1 1 100%;
+  order: 10;
+}
+
+.propuesta__cargar > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+}
+
+.propuesta__cargar > summary::-webkit-details-marker {
+  display: none;
+}
+
+.propuesta__corregir {
+  color: var(--acento);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.propuesta__formulario {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(6rem, 0.7fr) minmax(8rem, 1fr) minmax(0, 2fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 10px;
+}
+
+@media (max-width: 760px) {
+  .propuesta__formulario {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .propuesta__nota {
+    grid-column: 1 / -1;
+  }
+}
+
+.chip--barata {
+  border-color: #b7dcc2;
+  background: #e9f4ec;
+  color: #276b45;
+  font-weight: 600;
+}
+
+.chip--elegida {
+  border-color: var(--marca);
+  background: var(--marca);
+  color: #fff;
+  font-weight: 600;
+}
+
+.pedir-cotizacion {
+  margin-top: 4px;
+}
+
+/* ── Cerrar, reabrir y crear una gestión ── */
+
+.cerrar-gestion {
+  display: grid;
+  gap: 8px;
+}
+
+.cerrar-gestion label {
+  font-weight: 600;
+}
+
+.cerrar-gestion button {
+  justify-self: start;
+}
+
+.cierre--gestion {
+  justify-content: space-between;
+  margin: 0 0 16px;
+}
+
+.formulario-gestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 16px;
+  max-width: 46rem;
+  margin-top: 12px;
+}
+
+.formulario-gestion__ancho,
+.formulario-gestion__acciones {
+  grid-column: 1 / -1;
+}
+
+.formulario-gestion__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.formulario-gestion__acciones .meta {
+  margin: 0;
+}
+
+.formulario-gestion__fijo {
+  margin: 6px 0 0;
+  font-weight: 550;
+}
+
+.buscador-cliente {
+  max-width: 34rem;
+  margin-top: 8px;
+}
+
+@media (max-width: 560px) {
+  .formulario-gestion {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

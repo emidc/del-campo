@@ -30,6 +30,7 @@ import {
   moveClaimStage,
   renameServiceCase,
   setClaimRequirementDone,
+  setServiceCaseDueDate,
   takeServiceCase,
 } from './service-case.ts'
 
@@ -220,6 +221,44 @@ describe('gestiones manuales (0013)', () => {
         g.events.filter((e) => e.kind === 'NOTA').map((e) => e.body),
         ['Cambió el nombre: «Cambio de domicilio» → «Cambio de domicilio y patente»'],
       )
+    })
+  })
+
+  it('el vencimiento se cambia o se quita, queda en la historia y rechaza una fecha mal escrita', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const id = await createServiceCase(tx, {
+        kind: 'ENDOSO', title: 'Alta de camión', partyId: m.cliente, policyId: null, dueDate: '2030-01-15', note: null,
+      })
+      await setServiceCaseDueDate(tx, id, '2030-02-01')
+      await setServiceCaseDueDate(tx, id, '2030-02-01')
+      await setServiceCaseDueDate(tx, id, null)
+      await assert.rejects(setServiceCaseDueDate(tx, id, '01/02/2030'), /fecha inválida/)
+      const g = await getServiceCase(tx, id)
+      assert.ok(g)
+      assert.equal(g.dueDate, null)
+      assert.deepEqual(
+        g.events.filter((e) => e.kind === 'NOTA').map((e) => e.body),
+        ['Cambió el vencimiento: 15/01/2030 → 01/02/2030', 'Cambió el vencimiento: 01/02/2030 → sin fecha'],
+      )
+    })
+  })
+
+  it('el historial lista sólo las cerradas, la última cerrada primero', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const nueva = async (titulo: string): Promise<string> =>
+        createServiceCase(tx, { kind: 'OTRO', title: titulo, partyId: m.cliente, policyId: null, dueDate: null, note: null })
+      const abierta = await nueva('Sigue abierta')
+      const primera = await nueva('Cerrada primero')
+      const segunda = await nueva('Cerrada después')
+      await changeServiceCaseStatus(tx, primera, 'CERRADA', 'Listo')
+      await tx`update service_case set closed_at = now() - interval '2 days' where id = ${primera}`
+      await changeServiceCaseStatus(tx, segunda, 'CERRADA', null)
+      assert.deepEqual((await listServiceCases(tx, { onlyClosed: true })).map((g) => g.id), [segunda, primera])
+      assert.deepEqual((await listServiceCases(tx)).map((g) => g.id), [abierta])
     })
   })
 
@@ -467,7 +506,7 @@ describe('gestiones manuales (0013)', () => {
           'Pedida a Aseguradora Sintética',
           'Pedida a Compañía B',
           'Pedida a Compañía C',
-          'Compañía B cotizó $ 1.234.567,50, vale hasta 2026-12-31',
+          'Compañía B cotizó $ 1.234.567,50, vale hasta 31/12/2026',
           'Aseguradora Sintética cotizó US$ 950,00',
           'Compañía C no cotiza',
           'El cliente eligió Compañía B',
