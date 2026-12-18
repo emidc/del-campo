@@ -6336,11 +6336,13 @@ a.chip {
 
 /* ── Accesos al portal de una compañía ─────────────────────────────────────── */
 
-.portal-compania .estado {
+.portal-compania .estado,
+.medios-de-pago .estado {
   margin: 0 0 12px;
 }
 
-.portal-compania__datos {
+.portal-compania__datos,
+.medios-de-pago__datos {
   display: grid;
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: 4px 8px;
@@ -6348,12 +6350,14 @@ a.chip {
   align-items: center;
 }
 
-.portal-compania__datos dt {
+.portal-compania__datos dt,
+.medios-de-pago__datos dt {
   color: var(--tinta-suave);
   font-size: 13.5px;
 }
 
-.portal-compania__datos dd {
+.portal-compania__datos dd,
+.medios-de-pago__datos dd {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -6361,49 +6365,64 @@ a.chip {
   gap: 4px 8px;
 }
 
-.portal-compania__valor {
+.valor-oculto {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
 }
 
-.portal-compania__valor code {
+.valor-oculto code {
   font-size: 14px;
   overflow-wrap: anywhere;
   margin-right: 4px;
 }
 
-.portal-compania__oculta {
+.valor-oculto__oculto {
   letter-spacing: 0.12em;
   color: var(--tinta-suave);
 }
 
-button.portal-compania__ver,
-button.portal-compania__copiar {
+button.valor-oculto__boton {
   font-size: 12.5px;
   padding: 2px 8px;
 }
 
-.portal-compania__edicion {
+.portal-compania__edicion,
+.medios-de-pago__edicion {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.portal-compania__formulario {
+.portal-compania__formulario,
+.medios-de-pago__formulario {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
   gap: 0.6rem;
 }
 
 .portal-compania__formulario .error-en-fila,
-.portal-compania__ancho {
+.portal-compania__ancho,
+.medios-de-pago__formulario .error-en-fila,
+.medios-de-pago__formulario > .meta,
+.medios-de-pago__ancho {
   grid-column: 1 / -1;
 }
 
-.portal-compania > .portal-compania__edicion {
+.portal-compania > .portal-compania__edicion,
+.medios-de-pago > .medios-de-pago__edicion {
   padding-bottom: 12px;
   margin-bottom: 4px;
   border-bottom: 1px solid var(--borde);
+}
+
+.medios-de-pago__formulario > .meta {
+  margin: 0;
+}
+
+.medios-de-pago__vencida {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 0 8px;
 }

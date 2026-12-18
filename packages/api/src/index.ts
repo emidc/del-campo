@@ -360,6 +360,21 @@ export {
 } from './clientes/portales.ts'
 export type { AccesosDeCompania, DatosDeAcceso, PortalAccess, ResultadoDeAcceso, Revelacion } from './clientes/portales.ts'
 
+// Medios de pago de los clientes (0057).
+export {
+  CARD_BRAND_LABELS,
+  CARD_BRANDS,
+  MENSAJE_DE_MEDIO_DE_PAGO,
+  MENSAJE_SIN_NUMERO,
+  eliminarMedioDePago,
+  guardarMedioDePago,
+  mediosDePago,
+  mediosDePagoConClave,
+  revelarNumero,
+  SUGGESTED_BANKS,
+} from './clientes/medios-de-pago.ts'
+export type { CardBrand, DatosDeMedioDePago, NumeroRevelado, PaymentMethod, PaymentMethodKind, ResultadoDeMedioDePago } from './clientes/medios-de-pago.ts'
+
 // Pólizas y contactos editables desde la app (0023).
 export {
   BLOQUEOS,
