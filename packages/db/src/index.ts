@@ -190,6 +190,36 @@ export {
   updatePortalAccess,
 } from './portal-access.ts'
 export type { CleanPortalAccessResult, PortalAccess, PortalAccessData, PortalAccessInput, PortalAccessProblem } from './portal-access.ts'
+
+// Medios de pago de los clientes (0057).
+export {
+  addPaymentMethod,
+  bankFromCbu,
+  CARD_BRAND_LABELS,
+  CARD_BRANDS,
+  cardBrandFromNumber,
+  cleanPaymentMethod,
+  deletePaymentMethod,
+  getPaymentMethodKind,
+  isCardBrand,
+  isValidCbu,
+  listPaymentMethods,
+  parseCardExpiry,
+  partyIsVisible,
+  passesLuhn,
+  revealPaymentMethodNumber,
+  SUGGESTED_BANKS,
+  updatePaymentMethod,
+} from './payment-method.ts'
+export type {
+  CardBrand,
+  CleanPaymentMethodResult,
+  PaymentMethod,
+  PaymentMethodData,
+  PaymentMethodInput,
+  PaymentMethodKind,
+  PaymentMethodProblem,
+} from './payment-method.ts'
 // Siniestros como sección propia (0053).
 export {
   CLAIM_EVENT_TYPES,

@@ -165,7 +165,7 @@ export interface PartyOverview {
   readonly rating: string | null
   /** Sólo empresas: hasta 500 caracteres, tipo oración (0038). */
   readonly activity: string | null
-  /** Domicilio, distrito, provincia y código postal (0057). */
+  /** Domicilio, distrito, provincia y código postal (0058). */
   readonly address: Address
   readonly policies: readonly PartyPolicy[]
   readonly organizations: readonly PartyMembershipSummary[]

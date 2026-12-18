@@ -1,4 +1,4 @@
-// Dirección de un cliente y ubicaciones de una empresa (0057_direccion_y_ubicaciones.sql).
+// Dirección de un cliente y ubicaciones de una empresa (0058_direccion_y_ubicaciones.sql).
 // La dirección son cuatro datos sueltos: domicilio, distrito, provincia y código postal,
 // todos opcionales. Una ubicación es lo mismo con un nombre que la distingue («Planta
 // Luján», «Depósito»). Corren con el Ejecutor que les dan: desde la app, la transacción

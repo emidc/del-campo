@@ -1,7 +1,8 @@
 // El permiso de Google de cada casilla se guarda cifrado con AES-256-GCM. La clave vive en
 // Vercel (`GMAIL_TOKEN_KEY`), no en la base: una copia de la base sola no alcanza para leer
 // el correo de nadie. Formato: iv (12 bytes) · tag (16) · texto cifrado. Las contraseñas de
-// los portales de las compañías usan lo mismo con su propia clave (`PORTALES_KEY`).
+// los portales de las compañías y los números de los medios de pago usan lo mismo, cada uno
+// con su propia clave (`PORTALES_KEY`, `MEDIOS_DE_PAGO_KEY`).
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 
