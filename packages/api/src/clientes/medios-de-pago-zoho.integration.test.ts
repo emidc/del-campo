@@ -102,7 +102,7 @@ describe('medios de pago desde Zoho', () => {
       assert.equal(e.status, 1)
       salida = `${e.stdout?.toString() ?? ''}${e.stderr?.toString() ?? ''}`
     }
-    assert.match(salida, /no tiene «Tarjeta número», «Tarjeta marca», «Tarjeta vencimiento»/)
+    assert.match(salida, /no tiene «Tarjeta número» o «Tarjeta», «Tarjeta marca», «Tarjeta vencimiento»/)
     assert.match(salida, /Encabezados parecidos: Banco, CBU, Tarjeta Nro/)
     assert.equal(salida.includes(VISA) || salida.includes(CBU), false)
   })
