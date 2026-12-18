@@ -3,7 +3,8 @@
 // El modal para enviarle al cliente la plantilla de WhatsApp aprobada por Meta: la póliza
 // nueva, desde Renovaciones, o el recordatorio de una cuota, desde Pagos. Muestra a qué
 // teléfono sale y la vista previa; quien envía puede cambiar el saludo y, en el recordatorio,
-// el importe. El resto del texto no se puede cambiar: es el que aprobó Meta. El mensaje queda
+// el importe. En el recordatorio, un interruptor cambia a la plantilla con el link de pago y
+// pide el link. El resto del texto no se puede cambiar: es el que aprobó Meta. El mensaje queda
 // en la conversación de WhatsApp del cliente.
 
 import Link from 'next/link'
@@ -62,6 +63,8 @@ export function EnvioPorWhatsapp({
   // La póliza se comparte en Drive sólo si la persona lo elige.
   const [compartir, setCompartir] = useState(false)
   const [publico, setPublico] = useState(false)
+  // Sólo en el recordatorio: la plantilla con el link de pago.
+  const [conLink, setConLink] = useState(false)
   // Mientras no se sepa que no salió, el mismo modal reintenta con la misma clave: no se envía dos veces.
   const [clave, setClave] = useState(() => crypto.randomUUID())
   const [estado, enviar] = useActionState<ResultadoDeEnvioPorWhatsapp, FormData>(enviarPorWhatsapp, null)
@@ -98,6 +101,9 @@ export function EnvioPorWhatsapp({
   }, [estado, onCerrar, router])
 
   const listo = mensaje?.estado === 'LISTO' && mensaje.telefonos.length > 0 ? mensaje : null
+  const link = conLink && listo !== null ? listo.conLink : null
+  const partes = link === null ? (listo?.partes ?? []) : link.partes
+  const variables = listo === null ? [] : link === null ? listo.variables : [...listo.variables, link.variable]
 
   return (
     <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
@@ -124,6 +130,7 @@ export function EnvioPorWhatsapp({
             <input type="hidden" name="clave" value={clave} />
             <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
             <input type="hidden" name="publico" value={publico ? 'si' : ''} />
+            <input type="hidden" name="link" value={link === null ? '' : 'si'} />
             {listo.envios.length > 0 ? (
               <p className="meta">
                 Ya se envió: {listo.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
@@ -146,11 +153,30 @@ export function EnvioPorWhatsapp({
                   </select>
                 )}
               </Campo>
-              {listo.variables
+              {listo.conLink === null ? null : (
+                <label className="interruptor campo--ancho">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={conLink}
+                    onChange={(e) => {
+                      setConLink(e.target.checked)
+                    }}
+                  />
+                  <span>
+                    Con link de pago
+                    <span className="meta"> · Usa la plantilla que suma el link para pagar la cuota.</span>
+                  </span>
+                </label>
+              )}
+              {variables
                 .filter((v) => v.editable)
                 .map((v) => (
                   <Campo key={v.numero} etiqueta={v.etiqueta}>
                     <input
+                      type={link !== null && v.numero === link.variable.numero ? 'url' : 'text'}
+                      placeholder={link !== null && v.numero === link.variable.numero ? 'https://…' : undefined}
+                      autoFocus={link !== null && v.numero === link.variable.numero}
                       name={`variable-${String(v.numero)}`}
                       value={valores[v.numero] ?? ''}
                       onChange={(e) => {
@@ -165,7 +191,7 @@ export function EnvioPorWhatsapp({
               <div className="campo campo--ancho">
                 <span>Vista previa (el texto aprobado por Meta)</span>
                 <p className="vista-de-whatsapp">
-                  {listo.partes.map((p, i) =>
+                  {partes.map((p, i) =>
                     typeof p === 'number' ? (
                       <strong key={i}>
                         <TextoConEnlaces texto={(valores[p] ?? '').trim() || '…'} />

@@ -119,6 +119,21 @@ describe('Pagos del mes', () => {
     )
   })
 
+  it('«pagada completa»: ella y las que siguen pagadas, sin ser la última', () => {
+    const guardadas = new Map<string, Installment[]>([
+      [
+        'B',
+        [
+          { number: 1, dueDate: '2026-11-10', amount: '100', paid: false },
+          { number: 2, dueDate: '2026-11-15', amount: '100', paid: true },
+          { number: 3, dueDate: '2026-12-10', amount: '100', paid: true },
+        ],
+      ],
+    ])
+    const pagos = cuotasDelMes([poliza('B')], guardadas, '2026-11-01')
+    assert.deepEqual(pagos.map((p) => [p.cuota.number, p.completa]), [[1, false], [2, true], [3, false]])
+  })
+
   it('la del mes no está atrasada hasta que pasa su día', () => {
     const pagos = cuotasDelMes([poliza('A', { termStartDate: '2026-10-01', termEndDate: '2026-11-01' })], new Map(), '2026-11-09')
     assert.deepEqual(pagos.map((p) => [p.cuota.dueDate, p.atrasada]), [['2026-11-10', false]])

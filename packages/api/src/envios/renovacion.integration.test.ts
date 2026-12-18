@@ -800,4 +800,29 @@ describe('El recordatorio de pago por WhatsApp', () => {
       )
     })
   })
+
+  it('con link de pago, cambia a esa plantilla y exige una dirección web', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await cuotas(tx, m.renovada)
+      const enviados: Enviado[] = []
+      const envio = whatsapp(aceptado(), enviados)
+      const w = await prepararWhatsappDePagoCon(tx, principal(MJC), envio, m.renovada, 3, HOY)
+      assert.equal(w.estado, 'LISTO')
+      assert.deepEqual(w.conLink?.variable, { numero: 9, etiqueta: 'Link de pago', valor: '', editable: true })
+      assert.ok(w.conLink.partes.includes(9))
+
+      const pedido = {
+        polizaId: m.renovada, para: '5492614250101', clave: CLAVE_DEL_MODAL, cuota: 3, conLink: true,
+        valores: { 1: 'Bodega', 8: '$ 61.000,00', 9: 'pagar acá' },
+      }
+      assert.deepEqual(await enviarWhatsappDePagoCon(tx, principal(MJC), envio, pedido, HOY), { estado: 'LINK' })
+      assert.equal(enviados.length, 0)
+      const link = 'https://pagos.sintetico.test/cuota/3'
+      assert.deepEqual(await enviarWhatsappDePagoCon(tx, principal(MJC), envio, { ...pedido, valores: { ...pedido.valores, 9: link } }, HOY), {
+        estado: 'ENVIADO',
+      })
+      assert.deepEqual(enviados.map((e) => [e.template.name, e.template.parameters.at(-1)]), [['recordatorio_de_pago_link', link]])
+    })
+  })
 })

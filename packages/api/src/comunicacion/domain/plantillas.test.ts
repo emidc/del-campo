@@ -7,6 +7,7 @@ describe('plantillas de WhatsApp', () => {
   it('parte el texto aprobado en lo fijo y sus variables', () => {
     assert.equal(variablesDe('poliza_renovada'), 8)
     assert.equal(variablesDe('recordatorio_de_pago'), 8)
+    assert.equal(variablesDe('recordatorio_de_pago_link'), 9)
     assert.equal(variablesDe('seguimiento'), 3)
     assert.deepEqual(partesDe('seguimiento').slice(0, 4), ['Hola ', 1, ' 👋 Soy ', 2])
   })
