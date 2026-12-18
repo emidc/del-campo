@@ -1,18 +1,18 @@
 'use client'
 
 // «Accesos al portal» de una compañía: el usuario de cada productor para el portal web de la
-// compañía. La contraseña no viaja con la página: se pide al tocar Ver o Copiar, y cada pedido
-// queda registrado. Ver la muestra 30 segundos. El lápiz abre la edición, con Eliminar.
+// compañía. La contraseña no viaja con la página: se pide al tocar Ver o Copiar (`ValorOculto`),
+// y cada pedido queda registrado. El lápiz abre la edición, con Eliminar.
 
 import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import type { Resultado } from '@/app/_componentes/Edicion'
 import { BotonLapiz } from '@/app/_componentes/Edicion'
-import { IconoCopiar, IconoMas, IconoPapelera } from '@/app/_componentes/Iconos'
+import { IconoMas, IconoPapelera } from '@/app/_componentes/Iconos'
 
-import type { ContrasenaPedida } from './acciones-portales'
 import { borrarAccesoAlPortal, guardarAccesoAlPortal, pedirContrasena } from './acciones-portales'
+import { BotonCopiar, ValorOculto } from './ValorOculto'
 
 export interface AccesoDeFicha {
   readonly id: string
@@ -24,8 +24,6 @@ export interface AccesoDeFicha {
   /** «Contraseña cambiada el 12/11/2026 por Victoria Gonzalez», ya armado; `null` sin contraseña. */
   readonly cambio: string | null
 }
-
-const SEGUNDOS_A_LA_VISTA = 30
 
 const useCerrarAlGuardar = (estado: Resultado, cerrar: () => void): void => {
   const ultimo = useRef<Resultado>(null)
@@ -41,117 +39,6 @@ const MensajeDeError = ({ estado }: { readonly estado: Resultado }) =>
       {estado.error}
     </p>
   ) : null
-
-/** Copia al portapapeles. Con el texto todavía en camino usa `ClipboardItem`, que Safari exige para copiar después de esperar. */
-const alPortapapeles = (texto: Promise<string>): Promise<void> =>
-  typeof ClipboardItem !== 'undefined' && typeof navigator.clipboard.write === 'function'
-    ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': texto.then((t) => new Blob([t], { type: 'text/plain' })) })])
-    : texto.then((t) => navigator.clipboard.writeText(t))
-
-/** El botón que copia un valor y avisa «Copiado» por dos segundos. */
-function BotonCopiar({ etiqueta, copiar }: { readonly etiqueta: string; readonly copiar: () => Promise<void> }) {
-  const [copiado, setCopiado] = useState(false)
-  return (
-    <button
-      type="button"
-      className="boton-icono portal-compania__copiar"
-      aria-label={etiqueta}
-      title={etiqueta}
-      onClick={() => {
-        void copiar().then(
-          () => {
-            setCopiado(true)
-            setTimeout(() => {
-              setCopiado(false)
-            }, 2000)
-          },
-          // El motivo ya quedó a la vista en la fila.
-          () => undefined,
-        )
-      }}
-    >
-      {copiado ? 'Copiado' : <IconoCopiar />}
-    </button>
-  )
-}
-
-/** La contraseña oculta, con Ver (30 segundos) y Copiar. Las dos la piden al servidor. */
-function Contrasena({ parte, acceso }: { readonly parte: string; readonly acceso: AccesoDeFicha }) {
-  const [visible, setVisible] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [pidiendo, setPidiendo] = useState(false)
-  const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(
-    () => () => {
-      if (temporizador.current !== null) clearTimeout(temporizador.current)
-    },
-    [],
-  )
-
-  const ocultar = () => {
-    if (temporizador.current !== null) clearTimeout(temporizador.current)
-    temporizador.current = null
-    setVisible(null)
-  }
-
-  const ver = async () => {
-    setError(null)
-    setPidiendo(true)
-    const pedida = await pedirContrasena(parte, acceso.id)
-    setPidiendo(false)
-    if (!pedida.ok) {
-      setError(pedida.error)
-      return
-    }
-    setVisible(pedida.contrasena)
-    temporizador.current = setTimeout(ocultar, SEGUNDOS_A_LA_VISTA * 1000)
-  }
-
-  const copiar = async (): Promise<void> => {
-    setError(null)
-    const fallo: { motivo: string | null } = { motivo: null }
-    const pedida: Promise<ContrasenaPedida> = visible === null ? pedirContrasena(parte, acceso.id) : Promise.resolve({ ok: true, contrasena: visible })
-    const texto = pedida.then((p) => {
-      if (p.ok) return p.contrasena
-      fallo.motivo = p.error
-      throw new Error(p.error)
-    })
-    try {
-      await alPortapapeles(texto)
-    } catch (e) {
-      setError(fallo.motivo ?? 'No se pudo copiar. Tocá Ver y copiala a mano.')
-      throw e
-    }
-  }
-
-  return (
-    <>
-      <span className="portal-compania__valor">
-        <code className={visible === null ? 'portal-compania__oculta' : undefined} aria-live="polite">
-          {visible ?? '••••••••'}
-        </code>
-        <button
-          type="button"
-          className="boton-icono portal-compania__ver"
-          disabled={pidiendo}
-          onClick={() => {
-            if (visible === null) void ver()
-            else ocultar()
-          }}
-        >
-          {visible === null ? 'Ver' : 'Ocultar'}
-        </button>
-        <BotonCopiar etiqueta={`Copiar la contraseña de ${acceso.productor}`} copiar={copiar} />
-      </span>
-      {error === null ? null : (
-        <span className="error-en-fila" role="alert">
-          {error}
-        </span>
-      )}
-    </>
-  )
-}
 
 /** Los campos de un acceso, para sumarlo o editarlo. */
 function FormularioDeAcceso({
@@ -287,13 +174,22 @@ export function FilaDeAcceso({
       <dl className="portal-compania__datos">
         <dt>Usuario</dt>
         <dd>
-          <span className="portal-compania__valor">
+          <span className="valor-oculto">
             <code>{acceso.usuario}</code>
             <BotonCopiar etiqueta={`Copiar el usuario de ${acceso.productor}`} copiar={() => navigator.clipboard.writeText(acceso.usuario)} />
           </span>
         </dd>
         <dt>Contraseña</dt>
-        <dd>{acceso.conContrasena ? <Contrasena parte={parte} acceso={acceso} /> : <span className="meta">Sin cargar</span>}</dd>
+        <dd>
+          {acceso.conContrasena ? (
+            <ValorOculto
+              etiquetaCopiar={`Copiar la contraseña de ${acceso.productor}`}
+              pedir={() => pedirContrasena(parte, acceso.id).then((p) => (p.ok ? { ok: true, valor: p.contrasena } : p))}
+            />
+          ) : (
+            <span className="meta">Sin cargar</span>
+          )}
+        </dd>
       </dl>
       {acceso.cambio === null ? null : <p className="meta">{acceso.cambio}</p>}
     </li>

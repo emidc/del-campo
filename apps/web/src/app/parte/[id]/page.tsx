@@ -33,6 +33,11 @@ import {
   ubicacionesDeCliente,
   accesosDeCompania,
   portalesConClave,
+  CARD_BRAND_LABELS,
+  CARD_BRANDS,
+  SUGGESTED_BANKS,
+  mediosDePago,
+  mediosDePagoConClave,
 } from '@del-campo/api'
 import type { Principal } from '@del-campo/api'
 import Link from 'next/link'
@@ -67,6 +72,7 @@ import {
 import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { TarjetaDePortal } from './PortalDeCompania'
+import { TarjetaDeMediosDePago } from './MediosDePago'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 import { DireccionEditable, FilaDeUbicacion, NuevaUbicacion } from './Direccion'
 
@@ -549,6 +555,19 @@ export default async function PartePage({
             )}
           </section>
 
+          {proveedor === null ? (
+            <Suspense
+              fallback={
+                <section className="tarjeta">
+                  <h2>Medios de pago</h2>
+                  <p className="meta">Cargando…</p>
+                </section>
+              }
+            >
+              <MediosDePagoDeCliente principal={principal} parte={vista.partyId} />
+            </Suspense>
+          ) : null}
+
           <section className="tarjeta" id="automotores">
             <div className="encabezado-tarjeta">
               <h2>Automotores</h2>
@@ -782,6 +801,32 @@ async function AccesosAlPortal({ principal, parte }: { readonly principal: Princ
           a.passwordChangedAt === null
             ? null
             : `Contraseña cambiada el ${instante(a.passwordChangedAt)}${a.passwordChangedBy === null ? '' : ` por ${a.passwordChangedBy}`}`,
+      }))}
+    />
+  )
+}
+
+/** «Medios de pago» de un cliente: se leen aparte. Del número, sólo los cuatro últimos: el resto se pide al tocar Ver o Copiar. */
+async function MediosDePagoDeCliente({ principal, parte }: { readonly principal: Principal; readonly parte: string }) {
+  const medios = await consultar(mediosDePago(principal, parte))
+  const mes = todayInMendoza().slice(0, 7)
+  return (
+    <TarjetaDeMediosDePago
+      parte={parte}
+      conClave={mediosDePagoConClave()}
+      bancos={SUGGESTED_BANKS}
+      marcas={CARD_BRANDS.map((clave) => ({ clave, nombre: CARD_BRAND_LABELS[clave] }))}
+      medios={medios.map((m) => ({
+        id: m.id,
+        tipo: m.kind,
+        marca: m.cardBrand,
+        nombreDeMarca: m.cardBrand === null ? null : CARD_BRAND_LABELS[m.cardBrand],
+        titular: m.holderName,
+        vencimiento: m.cardExpiry === null ? null : `${m.cardExpiry.slice(5, 7)}/${m.cardExpiry.slice(2, 4)}`,
+        vencida: m.cardExpiry !== null && m.cardExpiry.slice(0, 7) < mes,
+        banco: m.bank,
+        ultimos: m.last4,
+        cambio: `Actualizado el ${instante(m.updatedAt)}${m.updatedBy === null ? '' : ` por ${m.updatedBy}`}`,
       }))}
     />
   )
