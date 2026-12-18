@@ -4,6 +4,7 @@
 // confirmarlo, marca como pagadas esta cuota y todas las que siguen. Se deshace desmarcando
 // cada cuota en la póliza. Una vez pagada completa, la fila muestra `IndicadorPagadaCompleta`.
 
+import Link from 'next/link'
 import { useState } from 'react'
 
 import { IconoPagadaCompleta } from '@/app/_componentes/Iconos'
@@ -37,9 +38,11 @@ export function PagadaCompleta({
             <input type="hidden" name="poliza" value={poliza} />
             <input type="hidden" name="cuota" value={String(cuota)} />
             <p>
-              Se marcan como pagadas {cuotas} de {total}. Las que ya estaban pagadas quedan como estaban.
+              Se marcan como pagadas {cuotas} (de {total}). Las que ya estaban pagadas quedan como estaban.
             </p>
-            <p className="meta">Si te equivocaste, se desmarca cada cuota en la sección Cuotas de la póliza.</p>
+            <p className="meta">
+              Si te equivocás, cada cuota se desmarca en las <Link href={`/poliza/${poliza}#cuotas`}>cuotas de la póliza</Link>.
+            </p>
           </>
         )}
       </ModalDeFormulario>
@@ -49,7 +52,13 @@ export function PagadaCompleta({
 
 /** En la fila de una cuota pagada completa, en lugar de los botones. */
 export const IndicadorPagadaCompleta = () => (
-  <span className="enviada" role="img" aria-label="Pagada completa: no quedan cuotas por pagar" title="Pagada completa: no quedan cuotas por pagar">
+  <span
+    className="accion-icono accion-icono--estado"
+    role="img"
+    tabIndex={0}
+    aria-label="Pagada completa: no quedan cuotas por pagar"
+    data-nombre="Pagada completa"
+  >
     <IconoPagadaCompleta />
   </span>
 )

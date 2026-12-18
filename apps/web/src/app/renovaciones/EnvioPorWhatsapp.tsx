@@ -103,7 +103,6 @@ export function EnvioPorWhatsapp({
   const listo = mensaje?.estado === 'LISTO' && mensaje.telefonos.length > 0 ? mensaje : null
   const link = conLink && listo !== null ? listo.conLink : null
   const partes = link === null ? (listo?.partes ?? []) : link.partes
-  const variables = listo === null ? [] : link === null ? listo.variables : [...listo.variables, link.variable]
 
   return (
     <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={onCerrar} aria-label={titulo}>
@@ -165,18 +164,32 @@ export function EnvioPorWhatsapp({
                   />
                   <span>
                     Con link de pago
-                    <span className="meta"> · Usa la plantilla que suma el link para pagar la cuota.</span>
+                    <span className="meta"> · Agrega al mensaje el link para pagar. Hasta que Meta apruebe la plantilla, el envío no sale.</span>
                   </span>
                 </label>
               )}
-              {variables
+              {link === null ? null : (
+                <Campo etiqueta={link.variable.etiqueta}>
+                  <input
+                    type="url"
+                    name={`variable-${String(link.variable.numero)}`}
+                    value={valores[link.variable.numero] ?? ''}
+                    onChange={(e) => {
+                      const valor = e.target.value
+                      setValores((previos) => ({ ...previos, [link.variable.numero]: valor }))
+                    }}
+                    placeholder="https://…"
+                    maxLength={MAX_VARIABLE}
+                    autoFocus
+                    required
+                  />
+                </Campo>
+              )}
+              {listo.variables
                 .filter((v) => v.editable)
                 .map((v) => (
                   <Campo key={v.numero} etiqueta={v.etiqueta}>
                     <input
-                      type={link !== null && v.numero === link.variable.numero ? 'url' : 'text'}
-                      placeholder={link !== null && v.numero === link.variable.numero ? 'https://…' : undefined}
-                      autoFocus={link !== null && v.numero === link.variable.numero}
                       name={`variable-${String(v.numero)}`}
                       value={valores[v.numero] ?? ''}
                       onChange={(e) => {

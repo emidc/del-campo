@@ -206,9 +206,11 @@ export default async function PagosPage({
                           <IndicadorPagadaCompleta />
                         ) : (
                           <>
-                            <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
-                              <IconoTarea />
-                            </AccionEnlace>
+                            {p.cuota.paid ? null : (
+                              <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
+                                <IconoTarea />
+                              </AccionEnlace>
+                            )}
                             {p.cuota.number < p.total ? (
                               <PagadaCompleta poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} total={p.total} />
                             ) : null}

@@ -28,6 +28,7 @@ export function EstadoCerrado({
         type="button"
         className="boton-enlace"
         disabled={guardando}
+        aria-busy={guardando}
         aria-label={`Deshacer «${nombre}» de la póliza ${numero}`}
         onClick={() => {
           setError(null)

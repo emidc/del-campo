@@ -48,11 +48,11 @@ export const IconoNoSigue = () => (
   </Trazo>
 )
 
-/** Dos tildes: todas las cuotas que quedaban, pagadas. */
+/** Una tilde en un círculo: todas las cuotas que quedaban, pagadas. */
 export const IconoPagadaCompleta = () => (
   <Trazo>
-    <path d="m2 12.5 4.5 4.5L15 8.5" />
-    <path d="m11 15.5 1.5 1.5L22 7.5" />
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12.5 2.5 2.5L16 9.5" />
   </Trazo>
 )
 
