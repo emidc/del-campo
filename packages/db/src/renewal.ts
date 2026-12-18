@@ -14,11 +14,13 @@ type QueryExecutor = postgres.Sql | postgres.TransactionSql
 export type RenewalMode = 'AUTOMATIC' | 'MANUAL'
 
 /**
- * RENOVADA: existe en Broker OS una póliza que la renueva. CON_GESTION: tiene una gestión
- * de renovación abierta. PENDIENTE: ninguna de las dos. Sin sucesora en Broker OS no
- * prueba que no se haya renovado: los datos tienen la fecha de corte del último lote.
+ * RENOVADA: existe en Broker OS una póliza que la renueva. ANULADA y NO_SE_RENUEVA: el
+ * estado de la póliza, que el equipo marca desde Renovaciones. CON_GESTION: tiene una
+ * gestión de renovación abierta. PENDIENTE: ninguna de las anteriores. Sin sucesora en
+ * Broker OS no prueba que no se haya renovado: los datos tienen la fecha de corte del
+ * último lote.
  */
-export type RenewalState = 'RENOVADA' | 'CON_GESTION' | 'PENDIENTE'
+export type RenewalState = 'RENOVADA' | 'ANULADA' | 'NO_SE_RENUEVA' | 'CON_GESTION' | 'PENDIENTE'
 
 export interface RenewalFilter {
   /** Primer y último día de fin de vigencia, YYYY-MM-DD, ambos incluidos. */
@@ -59,6 +61,8 @@ export interface RenewalItem {
   readonly caseAssignedEmail: string | null
   /** El comentario de renovación que escribe el equipo en la tabla (0033). */
   readonly comment: string | null
+  /** El estado de la póliza (Vigente, Vencida, Anulada, No se renueva…), como se guarda. */
+  readonly policyStatus: string | null
 }
 
 /** La póliza que renueva a otra, con su versión abierta, para editarla desde la lista. */
@@ -118,6 +122,7 @@ interface Row {
   readonly case_status: ServiceCaseStatus | null
   readonly case_assigned_email: string | null
   readonly comment: string | null
+  readonly policy_status: string | null
 }
 
 const sucesora = (row: Row): SuccessorPolicy | null =>
@@ -140,7 +145,15 @@ const sucesora = (row: Row): SuccessorPolicy | null =>
       }
 
 const estado = (row: Row): RenewalState =>
-  row.successor_id !== null ? 'RENOVADA' : row.case_id !== null ? 'CON_GESTION' : 'PENDIENTE'
+  row.successor_id !== null
+    ? 'RENOVADA'
+    : row.policy_status === 'CANCELLED'
+      ? 'ANULADA'
+      : row.policy_status === 'NOT_RENEWED'
+        ? 'NO_SE_RENUEVA'
+        : row.case_id !== null
+          ? 'CON_GESTION'
+          : 'PENDIENTE'
 
 export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): Promise<RenewalItem[]> => {
   if (!FECHA.test(filter.from) || !FECHA.test(filter.to))
@@ -190,7 +203,8 @@ export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): P
       gestion.id as case_id,
       gestion.status as case_status,
       authz.correo_integrante(gestion.assigned_user_id) as case_assigned_email,
-      comentario.body as comment
+      comentario.body as comment,
+      pv.status as policy_status
     from policy p
     join insurer i on i.id = p.insurer_id
     join lateral (
@@ -258,6 +272,7 @@ export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): P
       caseStatus: row.case_status,
       caseAssignedEmail: row.case_assigned_email,
       comment: row.comment,
+      policyStatus: row.policy_status,
     }),
   )
   return filter.state === undefined ? items : items.filter((item) => item.state === filter.state)

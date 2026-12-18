@@ -153,6 +153,7 @@ export {
   policyInstallments,
   saveInstallmentPlan,
   setInstallmentPaid,
+  setInstallmentsPaidFrom,
   splitAmount,
 } from './installment.ts'
 export type { AmountMode, EditPlanResult, Installment, InstallmentInput, PaymentTiming, PlanEdit } from './installment.ts'
@@ -300,6 +301,7 @@ export {
   createPolicy,
   setEndorsementPayment,
   setPolicyCancelled,
+  setRenewalOutcome,
   statusFromZoho,
   todayInMendoza,
   updateEndorsement,
@@ -309,6 +311,7 @@ export {
 export type {
   DeleteBlocker,
   EditResult,
+  RenewalOutcome,
   EndorsementEdit,
   PolicyEdit,
   PolicyField,

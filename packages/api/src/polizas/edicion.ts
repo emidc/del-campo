@@ -15,6 +15,7 @@ import type {
   RebillingResult,
   RenewResult,
   RenewalInput,
+  RenewalOutcome,
 } from '@del-campo/db'
 import {
   ENDORSEMENT_KINDS,
@@ -31,6 +32,7 @@ import {
   renewPolicy,
   setEndorsementPayment,
   setPolicyCancelled,
+  setRenewalOutcome,
   todayInMendoza,
   updateEndorsement,
   updatePolicy,
@@ -43,7 +45,7 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { DeleteBlocker, EditResult, EndorsementEdit, NewPolicyInput, PolicyEdit, PolicyField, PolicyTerms, RebillingInput, RebillingResult, RenewResult, RenewalInput }
+export type { DeleteBlocker, EditResult, EndorsementEdit, NewPolicyInput, PolicyEdit, PolicyField, PolicyTerms, RebillingInput, RebillingResult, RenewResult, RenewalInput, RenewalOutcome }
 export { ENDORSEMENT_KINDS, POLICY_FIELDS, cancelOption, effectiveStatus, inForce as enVigencia, isPolicyField, todayInMendoza }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -125,6 +127,18 @@ export const anularPolizaCon = (
     ? conDatos(conexion, principal, (tx) => setPolicyCancelled(tx, policyId, hoy, deshacer))
     : Promise.resolve({ kind: 'not_found' })
 
+/** Desde Renovaciones: la póliza pasa a Anulada o a No se renueva, o vuelve atrás. */
+export const estadoDeRenovacionCon = (
+  conexion: Conexion,
+  principal: Principal,
+  policyId: string,
+  estado: RenewalOutcome,
+  hoy: string = todayInMendoza(),
+): Promise<EditResult> =>
+  esUuid(policyId)
+    ? conDatos(conexion, principal, (tx) => setRenewalOutcome(tx, policyId, estado, hoy))
+    : Promise.resolve({ kind: 'not_found' })
+
 export const eliminarPolizaCon = (conexion: Conexion, principal: Principal, policyId: string): Promise<DeleteBlocker[]> =>
   conDatos(conexion, principal, (tx) => deletePolicy(tx, policyId))
 
@@ -139,6 +153,8 @@ export const pagoDeEndoso = (principal: Principal, policyId: string, endorsement
 export const editarPoliza = (principal: Principal, datos: PolicyEdit): Promise<EditResult> => editarPolizaCon(sql(), principal, datos)
 export const anularPoliza = (principal: Principal, policyId: string, deshacer: boolean): Promise<EditResult> =>
   anularPolizaCon(sql(), principal, policyId, deshacer)
+export const estadoDeRenovacion = (principal: Principal, policyId: string, estado: RenewalOutcome): Promise<EditResult> =>
+  estadoDeRenovacionCon(sql(), principal, policyId, estado)
 export const eliminarPoliza = (principal: Principal, policyId: string): Promise<DeleteBlocker[]> =>
   eliminarPolizaCon(sql(), principal, policyId)
 

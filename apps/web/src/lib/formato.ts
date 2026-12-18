@@ -24,6 +24,7 @@ const ESTADOS_DE_POLIZA: Readonly<Record<string, string>> = {
   RENEWED: 'Renovada',
   CANCELLED: 'Anulada',
   CANCELED: 'Anulada',
+  NOT_RENEWED: 'No se renueva',
 }
 
 /** El estado de una versión de póliza viene del origen como texto libre: se traduce lo conocido y el resto se muestra tal cual. */

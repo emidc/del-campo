@@ -19,7 +19,7 @@ const NOMBRES_DE_MES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ] as const
 
-const ESTADOS: readonly RenewalState[] = ['PENDIENTE', 'CON_GESTION', 'RENOVADA']
+const ESTADOS: readonly RenewalState[] = ['PENDIENTE', 'CON_GESTION', 'RENOVADA', 'ANULADA', 'NO_SE_RENUEVA']
 
 /** Sin mayúsculas ni tildes, para comparar «Motovehículo» con «Motovehiculo». */
 export const normalizar = (texto: string): string =>

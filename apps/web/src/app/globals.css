@@ -6435,3 +6435,32 @@ button.valor-oculto__boton {
 .edicion-en-fila input.ubicacion-nombre {
   flex: 1 1 100%;
 }
+
+/* ── Renovaciones: póliza Anulada o No se renueva, y Pagada completa en Pagos ── */
+
+.estado-cerrado {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.etiqueta-estado-cerrado {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--papel);
+  color: var(--tinta-suave);
+  font-weight: 600;
+}
+
+.opciones-de-estado {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}

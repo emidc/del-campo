@@ -43,6 +43,7 @@ const item = (n: number, cambios: Partial<RenewalItem> = {}): RenewalItem => ({
   caseStatus: null,
   caseAssignedEmail: null,
   comment: null,
+  policyStatus: 'ACTIVE',
   ...cambios,
 })
 

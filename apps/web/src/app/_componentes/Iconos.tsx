@@ -40,6 +40,14 @@ export const IconoCruz = () => (
   </Trazo>
 )
 
+/** Un círculo tachado: la póliza no sigue (Anulada o No se renueva). */
+export const IconoNoSigue = () => (
+  <Trazo>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.7 5.7 12.6 12.6" />
+  </Trazo>
+)
+
 export const IconoCheck = () => (
   <Trazo>
     <path d="M20 6 9 17l-5-5" />
