@@ -54,6 +54,11 @@ export const CAMPOS_CONTACTO = {
   otroTelefono: 'Otro teléfono',
   movil: 'Móvil',
   fechaDeNacimiento: 'Fecha de nacimiento',
+  // Dirección del contacto (0057): Estado es la provincia y Ciudad, el distrito.
+  domicilio: 'Domicilio para correspondencia',
+  ciudad: 'Ciudad para correspondencia',
+  estado: 'Estado para correspondencia',
+  codigoPostal: 'Código postal para correspondencia',
   // T-0022 / D-0064: enlace de Drive informado por Zoho para la carpeta del cliente.
   driveUrl: 'Drive URL',
 } as const
@@ -65,6 +70,11 @@ export const CAMPOS_CUENTA = {
   telefono: 'Teléfono',
   // Mail de quien atiende los seguros en la empresa. Puede faltar en exports viejos.
   emailEncargado: 'Email encargado',
+  // Dirección de la cuenta (0057): la de facturación. Estado es la provincia y Ciudad, el distrito.
+  domicilio: 'Domicilio de facturación',
+  ciudad: 'Ciudad de facturación',
+  estado: 'Estado de facturación',
+  codigoPostal: 'Código Postal',
   // T-0022 / D-0064: enlace de Drive informado por Zoho para la carpeta del cliente.
   driveUrl: 'Drive URL',
 } as const
