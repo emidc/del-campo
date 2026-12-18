@@ -57,6 +57,7 @@ cliente.
 | `GMAIL_OAUTH_CLIENT_SECRET` | Secreto de ese cliente. | Production, Preview | Owner |
 | `GMAIL_TOKEN_KEY` | Cifra el permiso de Gmail de cada casilla. 32 bytes en base64 (`openssl rand -base64 32`). Si se cambia, cada persona tiene que reconectar. | Production, Preview | Owner, generada por él |
 | `PORTALES_KEY` | Cifra las contraseñas de los portales de las compañías (ficha de cada compañía, «Accesos al portal»). 32 bytes en base64 (`openssl rand -base64 32`), distinta de `GMAIL_TOKEN_KEY`. Sin ella se cargan usuarios pero no contraseñas. Si se cambia o se pierde, las contraseñas guardadas no se pueden leer y hay que volver a cargarlas. | Production, Preview | Owner, generada por él |
+| `MEDIOS_DE_PAGO_KEY` | Cifra el número de las tarjetas y el CBU de los medios de pago de los clientes (ficha de cada cliente, «Medios de pago»). 32 bytes en base64 (`openssl rand -base64 32`), distinta de `GMAIL_TOKEN_KEY` y de `PORTALES_KEY`. Sin ella no se pueden cargar ni ver medios de pago. Si se cambia o se pierde, los números guardados no se pueden leer y hay que volver a cargarlos. | Production, Preview | Owner, generada por él |
 
 Notas de uso:
 
