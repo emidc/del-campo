@@ -1,6 +1,6 @@
 // Dirección del cliente y ubicaciones de la empresa como las edita el equipo: por
 // `conDatos`, como `broker_app`, con RLS decidiendo. Contra Postgres real, con datos
-// sintéticos y cada caso en una transacción revertida. Requiere DATABASE_URL con 0058.
+// sintéticos y cada caso en una transacción revertida. Requiere DATABASE_URL con 0059.
 
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'

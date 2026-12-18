@@ -1,4 +1,4 @@
--- Reversa de 0058. Borra las direcciones de los clientes y el código postal de las ubicaciones.
+-- Reversa de 0059. Borra las direcciones de los clientes y el código postal de las ubicaciones.
 drop policy client_location_borrar on client_location;
 drop policy client_location_editar on client_location;
 revoke delete on client_location from broker_app;

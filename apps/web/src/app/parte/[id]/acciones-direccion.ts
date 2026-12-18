@@ -1,6 +1,6 @@
 'use server'
 
-// Acciones de la dirección del cliente y de las ubicaciones de la empresa (0058). Cada una
+// Acciones de la dirección del cliente y de las ubicaciones de la empresa (0059). Cada una
 // vuelve a pasar por el guard de sesión y por `conDatos`; la base decide. Devuelven `{ ok }`
 // o `{ error }` para que la fila quede abierta si falla.
 

@@ -1,4 +1,4 @@
-// Dirección del cliente y ubicaciones de la empresa (0058): lo que leen y hacen las
+// Dirección del cliente y ubicaciones de la empresa (0059): lo que leen y hacen las
 // secciones Datos y Ubicaciones de la ficha. Por `conDatos`: como `broker_app`, a nombre de
 // quien actúa, con RLS decidiendo.
 
