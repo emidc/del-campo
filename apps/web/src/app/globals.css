@@ -6426,3 +6426,12 @@ button.valor-oculto__boton {
   font-size: 11px;
   padding: 0 8px;
 }
+
+/* Dirección y ubicaciones (0059). */
+.edicion-en-fila input.direccion-cp {
+  flex: 0 1 7rem;
+}
+
+.edicion-en-fila input.ubicacion-nombre {
+  flex: 1 1 100%;
+}
