@@ -92,9 +92,17 @@ describe('datos de un medio de pago', () => {
       data: { kind: 'CREDITO', cardBrand: 'NARANJA', holderName: 'ana sintética', cardExpiry: '2029-08-01', bank: 'Banco Galicia', number: null },
     })
     assert.deepEqual(cleanPaymentMethod({ kind: 'CREDITO', number: '', cardBrand: '', holderName: '', cardExpiry: '', bank: '' }, { kind: 'DEBITO', cardBrand: null }), {
-      kind: 'invalid',
-      problem: 'banco',
+      kind: 'ok',
+      data: { kind: 'DEBITO', cardBrand: null, holderName: null, cardExpiry: null, bank: null, number: null },
     })
+  })
+
+  it('al editar, titular y banco pueden quedar vacíos (como los que vienen de Zoho); uno nuevo los pide', () => {
+    assert.deepEqual(cleanPaymentMethod({ ...tarjeta, number: '', holderName: ' ', bank: '' }, { kind: 'CREDITO', cardBrand: 'VISA' }), {
+      kind: 'ok',
+      data: { kind: 'CREDITO', cardBrand: 'VISA', holderName: null, cardExpiry: '2029-08-01', bank: null, number: null },
+    })
+    assert.deepEqual(cleanPaymentMethod({ ...tarjeta, holderName: ' ' }), { kind: 'invalid', problem: 'titular' })
   })
 
   it('dice qué falta', () => {

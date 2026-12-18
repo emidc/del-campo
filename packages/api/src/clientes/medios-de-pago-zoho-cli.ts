@@ -1,0 +1,121 @@
+// Trae a Broker OS los medios de pago que hoy están en Zoho (Contactos y Cuentas): el CBU
+// como débito y la tarjeta como crédito, con el número cifrado (ver
+// packages/db/src/import/medios-de-pago-zoho.ts).
+//
+//   MEDIOS_DE_PAGO_DATABASE_URL=<base de destino> MEDIOS_DE_PAGO_KEY=<la misma que en Vercel> \
+//   node packages/api/src/clientes/medios-de-pago-zoho-cli.ts <Contactos_*.csv> <Cuentas_*.csv> --usuario=<correo> [--aplicar]
+//
+// `--usuario` es el integrante del equipo a cuyo nombre quedan cargados. Sin `--aplicar` no
+// escribe nada: muestra qué haría. Con `--aplicar` carga todo en una sola transacción. Correrlo
+// dos veces no duplica: lo que ya está (mismo cliente, tipo y cuatro últimos) se saltea.
+//
+// La clave tiene que ser la de producción: con otra, la app no puede mostrar los números. Si
+// la base ya tiene medios de pago, se comprueba con uno de ellos antes de cargar.
+//
+// Nunca imprime un número. La salida son conteos; la lista para revisar (ID de Zoho, campo y
+// motivo) va a un CSV en la carpeta temporal del sistema, nunca al repositorio.
+
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { EntidadZoho, FilaDeMedios } from '@del-campo/db'
+import {
+  CAMPOS_MEDIO_DE_PAGO,
+  aplicarMediosDePagoZoho,
+  leerCsv,
+  mediosExistentes,
+  planificarMediosDePagoZoho,
+  unNumeroCifrado,
+  vinculosDeClientes,
+} from '@del-campo/db'
+import postgres from 'postgres'
+
+import { cifrar, descifrar } from '../correo/cifrado.ts'
+import { claveMediosDePago } from './medios-de-pago.ts'
+
+const morir = (mensaje: string): never => {
+  process.stderr.write(`✗ ${mensaje}\n`)
+  process.exit(1)
+}
+
+const [rutaContactos, rutaCuentas] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+const aplicar = process.argv.includes('--aplicar')
+const correo = process.argv.find((a) => a.startsWith('--usuario='))?.slice('--usuario='.length).trim().toLowerCase() ?? ''
+const url = process.env.MEDIOS_DE_PAGO_DATABASE_URL ?? ''
+if (rutaContactos === undefined || rutaCuentas === undefined || url === '' || correo === '') {
+  morir('uso: MEDIOS_DE_PAGO_DATABASE_URL=... MEDIOS_DE_PAGO_KEY=... node packages/api/src/clientes/medios-de-pago-zoho-cli.ts <Contactos.csv> <Cuentas.csv> --usuario=<correo> [--aplicar]')
+}
+const clave = claveMediosDePago() ?? morir('falta MEDIOS_DE_PAGO_KEY: tiene que ser la misma que está en Vercel')
+
+const filas: FilaDeMedios[] = []
+for (const [entidad, ruta] of [['Contactos', rutaContactos], ['Cuentas', rutaCuentas]] as [EntidadZoho, string][]) {
+  let primera = true
+  for await (const fila of leerCsv(ruta)) {
+    if (primera) {
+      // Si falta una columna se dice cuál, y qué encabezados parecidos hay; nunca un valor.
+      const faltan = Object.values(CAMPOS_MEDIO_DE_PAGO).filter((c) => !(c in fila))
+      if (faltan.length > 0) {
+        const parecidos = Object.keys(fila).filter((k) => /banco|cbu|tarjeta/i.test(k))
+        morir(`${ruta} no tiene ${faltan.map((c) => `«${c}»`).join(', ')}. Encabezados parecidos: ${parecidos.join(', ') || 'ninguno'}`)
+      }
+      primera = false
+    }
+    filas.push({
+      entidad,
+      zohoId: fila['ID de registro']?.trim() ?? '',
+      banco: fila[CAMPOS_MEDIO_DE_PAGO.banco] ?? '',
+      cbu: fila[CAMPOS_MEDIO_DE_PAGO.cbu] ?? '',
+      tarjetaNumero: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaNumero] ?? '',
+      tarjetaMarca: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaMarca] ?? '',
+      tarjetaVencimiento: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaVencimiento] ?? '',
+    })
+  }
+}
+
+const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || !url.includes('@')
+const sql = postgres(url, { max: 1, ssl: local ? false : 'require', onnotice: () => undefined })
+
+try {
+  const [usuario] = await sql<{ id: string }[]>`select id::text as id from app_user where lower(email) = ${correo} and status = 'ACTIVE'`
+  if (usuario === undefined) morir(`no hay un integrante activo con el correo ${correo}`)
+
+  const muestra = await unNumeroCifrado(sql)
+  if (muestra !== null) {
+    try {
+      descifrar(muestra, clave)
+    } catch {
+      morir('MEDIOS_DE_PAGO_KEY no es la clave con la que se cifraron los medios de pago de esta base')
+    }
+  }
+
+  await sql.begin(async (tx) => {
+    const plan = planificarMediosDePagoZoho(filas, await vinculosDeClientes(tx), await mediosExistentes(tx))
+    const porMotivo = new Map<string, number>()
+    for (const r of plan.revisar) porMotivo.set(`${r.campo} ${r.motivo}`, (porMotivo.get(`${r.campo} ${r.motivo}`) ?? 0) + 1)
+    const salida = join(tmpdir(), `medios-de-pago-zoho-revisar-${String(Date.now())}.csv`)
+    writeFileSync(salida, ['entidad,zoho_id,campo,motivo', ...plan.revisar.map((r) => [r.entidad, r.zohoId, r.campo, r.motivo].join(','))].join('\n') + '\n')
+
+    const n = String
+    process.stdout.write(
+      [
+        `filas leídas de Zoho: ${n(filas.length)} (con CBU ${n(filas.filter((f) => f.cbu.trim() !== '').length)}, con tarjeta ${n(filas.filter((f) => f.tarjetaNumero.trim() !== '').length)})`,
+        `altas: ${n(plan.altas.length)} (débitos ${n(plan.altas.filter((a) => a.kind === 'DEBITO').length)}, tarjetas ${n(plan.altas.filter((a) => a.kind === 'CREDITO').length)}; sin banco ${n(plan.altas.filter((a) => a.bank === null).length)})`,
+        `ya estaban en Broker OS: ${n(plan.yaCargados)}`,
+        `repetidos en Zoho: ${n(plan.repetidos)}`,
+        `a revisar: ${n(plan.revisar.length)}`,
+        ...[...porMotivo].sort().map(([m, c]) => `  ${m}: ${n(c)}`),
+        `lista para revisar: ${salida}`,
+        '',
+      ].join('\n'),
+    )
+    if (!aplicar) {
+      process.stdout.write('dry run: no se escribió nada. Para cargar, repetir con --aplicar.\n')
+      return
+    }
+    await aplicarMediosDePagoZoho(tx, plan.altas, usuario?.id ?? '', (numero) => cifrar(numero, clave))
+    process.stdout.write(`✓ ${n(plan.altas.length)} medios de pago cargados. Abrí uno en la app y tocá Ver para confirmar que se leen.\n`)
+  })
+} finally {
+  await sql.end()
+}
