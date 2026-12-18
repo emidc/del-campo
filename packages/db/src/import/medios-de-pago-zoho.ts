@@ -19,14 +19,37 @@ type Ejecutor = postgres.Sql | postgres.TransactionSql
 
 export type EntidadZoho = 'Contactos' | 'Cuentas'
 
-/** Los encabezados de Zoho, iguales en Contactos y en Cuentas. */
+/**
+ * Los encabezados de Zoho de cada dato, con los nombres que usa cada módulo: en Contactos el
+ * número es «Tarjeta número» y en Cuentas, «Tarjeta». El código de seguridad («Tarjeta código
+ * seg.») no se lee nunca.
+ */
 export const CAMPOS_MEDIO_DE_PAGO = {
-  banco: 'Banco',
-  cbu: 'CBU',
-  tarjetaNumero: 'Tarjeta número',
-  tarjetaMarca: 'Tarjeta marca',
-  tarjetaVencimiento: 'Tarjeta vencimiento',
+  banco: ['Banco'],
+  cbu: ['CBU'],
+  tarjetaNumero: ['Tarjeta número', 'Tarjeta'],
+  tarjetaMarca: ['Tarjeta marca'],
+  tarjetaVencimiento: ['Tarjeta vencimiento'],
 } as const
+
+export type CampoDeMedio = keyof typeof CAMPOS_MEDIO_DE_PAGO
+
+/** Qué encabezado del export lleva cada dato, o cuáles faltan (con sus nombres posibles). */
+export const columnasDeMediosDePago = (
+  encabezados: readonly string[],
+): { readonly ok: true; readonly columnas: Readonly<Record<CampoDeMedio, string>> } | { readonly ok: false; readonly faltan: string[] } => {
+  const columnas: Partial<Record<CampoDeMedio, string>> = {}
+  const faltan: string[] = []
+  for (const [campo, nombres] of Object.entries(CAMPOS_MEDIO_DE_PAGO) as [CampoDeMedio, readonly string[]][]) {
+    const encontrado = nombres.find((n) => encabezados.includes(n))
+    if (encontrado === undefined) faltan.push(nombres.map((n) => `«${n}»`).join(' o '))
+    else columnas[campo] = encontrado
+  }
+  const { banco, cbu, tarjetaNumero, tarjetaMarca, tarjetaVencimiento } = columnas
+  if (banco === undefined || cbu === undefined || tarjetaNumero === undefined || tarjetaMarca === undefined || tarjetaVencimiento === undefined)
+    return { ok: false, faltan }
+  return { ok: true, columnas: { banco, cbu, tarjetaNumero, tarjetaMarca, tarjetaVencimiento } }
+}
 
 export interface FilaDeMedios {
   readonly entidad: EntidadZoho

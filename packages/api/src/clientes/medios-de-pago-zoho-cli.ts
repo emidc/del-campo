@@ -19,10 +19,10 @@ import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { EntidadZoho, FilaDeMedios } from '@del-campo/db'
+import type { CampoDeMedio, EntidadZoho, FilaDeMedios } from '@del-campo/db'
 import {
-  CAMPOS_MEDIO_DE_PAGO,
   aplicarMediosDePagoZoho,
+  columnasDeMediosDePago,
   leerCsv,
   mediosExistentes,
   planificarMediosDePagoZoho,
@@ -50,25 +50,25 @@ const clave = claveMediosDePago() ?? morir('falta MEDIOS_DE_PAGO_KEY: tiene que 
 
 const filas: FilaDeMedios[] = []
 for (const [entidad, ruta] of [['Contactos', rutaContactos], ['Cuentas', rutaCuentas]] as [EntidadZoho, string][]) {
-  let primera = true
+  let columnas: Readonly<Record<CampoDeMedio, string>> | null = null
   for await (const fila of leerCsv(ruta)) {
-    if (primera) {
+    if (columnas === null) {
       // Si falta una columna se dice cuál, y qué encabezados parecidos hay; nunca un valor.
-      const faltan = Object.values(CAMPOS_MEDIO_DE_PAGO).filter((c) => !(c in fila))
-      if (faltan.length > 0) {
+      const encontradas = columnasDeMediosDePago(Object.keys(fila))
+      if (!encontradas.ok) {
         const parecidos = Object.keys(fila).filter((k) => /banco|cbu|tarjeta/i.test(k))
-        morir(`${ruta} no tiene ${faltan.map((c) => `«${c}»`).join(', ')}. Encabezados parecidos: ${parecidos.join(', ') || 'ninguno'}`)
-      }
-      primera = false
+        morir(`${ruta} no tiene ${encontradas.faltan.join(', ')}. Encabezados parecidos: ${parecidos.join(', ') || 'ninguno'}`)
+      } else columnas = encontradas.columnas
     }
+    const c = columnas ?? morir('sin columnas')
     filas.push({
       entidad,
       zohoId: fila['ID de registro']?.trim() ?? '',
-      banco: fila[CAMPOS_MEDIO_DE_PAGO.banco] ?? '',
-      cbu: fila[CAMPOS_MEDIO_DE_PAGO.cbu] ?? '',
-      tarjetaNumero: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaNumero] ?? '',
-      tarjetaMarca: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaMarca] ?? '',
-      tarjetaVencimiento: fila[CAMPOS_MEDIO_DE_PAGO.tarjetaVencimiento] ?? '',
+      banco: fila[c.banco] ?? '',
+      cbu: fila[c.cbu] ?? '',
+      tarjetaNumero: fila[c.tarjetaNumero] ?? '',
+      tarjetaMarca: fila[c.tarjetaMarca] ?? '',
+      tarjetaVencimiento: fila[c.tarjetaVencimiento] ?? '',
     })
   }
 }

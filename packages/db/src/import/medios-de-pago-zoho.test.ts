@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { FilaDeMedios } from './medios-de-pago-zoho.ts'
-import { marcaDeZoho, planificarMediosDePagoZoho, vencimientoDeZoho } from './medios-de-pago-zoho.ts'
+import { columnasDeMediosDePago, marcaDeZoho, planificarMediosDePagoZoho, vencimientoDeZoho } from './medios-de-pago-zoho.ts'
 
 // Números de prueba de las redes y un CBU inventado del Banco Galicia (007) con sus dígitos bien.
 const VISA = '4111111111111111'
@@ -28,6 +28,17 @@ describe('medios de pago de Zoho', () => {
     assert.equal(vencimientoDeZoho('01/06/2027'), '2027-06-01')
     assert.equal(vencimientoDeZoho('06/27'), '2027-06-01')
     for (const v of ['', 'junio', '1/13/27', '13/27']) assert.equal(vencimientoDeZoho(v), null, v)
+  })
+
+  it('el número de la tarjeta se llama «Tarjeta número» en Contactos y «Tarjeta» en Cuentas; el código de seguridad no se lee', () => {
+    const cuentas = columnasDeMediosDePago(['ID de registro', 'CBU', 'Tipo de cuenta banco', 'Banco', 'Tarjeta marca', 'Tarjeta', 'Tarjeta vencimiento', 'Tarjeta código seg.'])
+    assert.deepEqual(cuentas, {
+      ok: true,
+      columnas: { banco: 'Banco', cbu: 'CBU', tarjetaNumero: 'Tarjeta', tarjetaMarca: 'Tarjeta marca', tarjetaVencimiento: 'Tarjeta vencimiento' },
+    })
+    const contactos = columnasDeMediosDePago(['Banco', 'CBU', 'Tarjeta número', 'Tarjeta marca', 'Tarjeta vencimiento'])
+    assert.equal(contactos.ok && contactos.columnas.tarjetaNumero, 'Tarjeta número')
+    assert.deepEqual(columnasDeMediosDePago(['Banco', 'CBU']), { ok: false, faltan: ['«Tarjeta número» o «Tarjeta»', '«Tarjeta marca»', '«Tarjeta vencimiento»'] })
   })
 
   it('la marca como la escribe Zoho', () => {

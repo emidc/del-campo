@@ -264,13 +264,14 @@ export { normalizarTelefono } from './import/contactos-zoho.ts'
 export {
   aplicarMediosDePagoZoho,
   CAMPOS_MEDIO_DE_PAGO,
+  columnasDeMediosDePago,
   marcaDeZoho,
   mediosExistentes,
   planificarMediosDePagoZoho,
   unNumeroCifrado,
   vencimientoDeZoho,
 } from './import/medios-de-pago-zoho.ts'
-export type { AltaDeMedio, EntidadZoho, FilaDeMedios, MotivoParaRevisar, ParaRevisar, PlanDeMedios } from './import/medios-de-pago-zoho.ts'
+export type { AltaDeMedio, CampoDeMedio, EntidadZoho, FilaDeMedios, MotivoParaRevisar, ParaRevisar, PlanDeMedios } from './import/medios-de-pago-zoho.ts'
 export { leerCsv } from './import/csv.ts'
 export { vinculosDeClientes } from './import/completar-desde-zoho.ts'
 export type { Telefono } from './import/contactos-zoho.ts'
