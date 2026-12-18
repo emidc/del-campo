@@ -164,10 +164,12 @@ export interface PaymentMethod {
   readonly id: string
   readonly kind: PaymentMethodKind
   readonly cardBrand: CardBrand | null
+  /** `null` en un débito, y en una tarjeta traída de Zoho hasta que se cargue. */
   readonly holderName: string | null
   /** `AAAA-MM-01`, el mes en que vence. */
   readonly cardExpiry: string | null
-  readonly bank: string
+  /** `null` si no se supo al traerlo de Zoho. */
+  readonly bank: string | null
   readonly last4: string
   readonly updatedAt: Date
   readonly updatedBy: string | null
@@ -190,7 +192,7 @@ export interface PaymentMethodData {
   readonly cardBrand: CardBrand | null
   readonly holderName: string | null
   readonly cardExpiry: string | null
-  readonly bank: string
+  readonly bank: string | null
   /** Los dígitos, para cifrar; `null` si queda el que estaba. */
   readonly number: string | null
 }
@@ -206,7 +208,8 @@ const unaLinea = (texto: string): string => texto.replace(/\s+/g, ' ').trim()
 /**
  * Los datos como se guardan, o qué falta. `actual` es el medio que se edita: su tipo manda, y
  * sin número nuevo quedan su número y su marca. La marca del número le gana a la elegida; el
- * banco del CBU completa el banco si quedó vacío.
+ * banco del CBU completa el banco si quedó vacío. Uno nuevo pide titular y banco; al editar
+ * pueden quedar vacíos, como los que vienen de Zoho.
  */
 export const cleanPaymentMethod = (
   input: PaymentMethodInput,
@@ -215,14 +218,17 @@ export const cleanPaymentMethod = (
   const kind = actual?.kind ?? input.kind
   if (kind !== 'CREDITO' && kind !== 'DEBITO') return { kind: 'invalid', problem: 'tipo' }
   const numero = digitos(input.number)
-  if (numero === '' && actual === undefined) return { kind: 'invalid', problem: kind === 'CREDITO' ? 'numero' : 'cbu' }
+  const nuevo = actual === undefined
+  if (numero === '' && nuevo) return { kind: 'invalid', problem: kind === 'CREDITO' ? 'numero' : 'cbu' }
   let bank = unaLinea(input.bank)
+  const bancoMal = (): boolean => (bank === '' && nuevo) || bank.length > 80
 
   if (kind === 'DEBITO') {
     if (numero !== '' && !isValidCbu(numero)) return { kind: 'invalid', problem: 'cbu' }
     if (bank === '' && numero !== '') bank = bankFromCbu(numero) ?? ''
-    if (bank === '' || bank.length > 80) return { kind: 'invalid', problem: 'banco' }
-    return { kind: 'ok', data: { kind, cardBrand: null, holderName: null, cardExpiry: null, bank, number: numero === '' ? null : numero } }
+    if (bancoMal()) return { kind: 'invalid', problem: 'banco' }
+    const data: PaymentMethodData = { kind, cardBrand: null, holderName: null, cardExpiry: null, bank: bank === '' ? null : bank, number: numero === '' ? null : numero }
+    return { kind: 'ok', data }
   }
 
   if (numero !== '' && (!/^\d{13,19}$/.test(numero) || !passesLuhn(numero))) return { kind: 'invalid', problem: 'numero' }
@@ -230,11 +236,12 @@ export const cleanPaymentMethod = (
   const cardBrand = (numero === '' ? null : cardBrandFromNumber(numero)) ?? elegida ?? actual?.cardBrand ?? null
   if (cardBrand === null) return { kind: 'invalid', problem: 'marca' }
   const holderName = unaLinea(input.holderName)
-  if (holderName === '' || holderName.length > 120) return { kind: 'invalid', problem: 'titular' }
+  if ((holderName === '' && nuevo) || holderName.length > 120) return { kind: 'invalid', problem: 'titular' }
   const cardExpiry = parseCardExpiry(input.cardExpiry)
   if (cardExpiry === null) return { kind: 'invalid', problem: 'vencimiento' }
-  if (bank === '' || bank.length > 80) return { kind: 'invalid', problem: 'banco' }
-  return { kind: 'ok', data: { kind, cardBrand, holderName, cardExpiry, bank, number: numero === '' ? null : numero } }
+  if (bancoMal()) return { kind: 'invalid', problem: 'banco' }
+  const data: PaymentMethodData = { kind, cardBrand, holderName: holderName === '' ? null : holderName, cardExpiry, bank: bank === '' ? null : bank, number: numero === '' ? null : numero }
+  return { kind: 'ok', data }
 }
 
 /** Los medios de pago de un cliente, del más viejo al más nuevo. Del número, sólo los cuatro últimos. */

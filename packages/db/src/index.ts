@@ -260,6 +260,19 @@ export {
 } from './contact-point.ts'
 export type { AddContactResult, CleanContact, ContactChannel, ContactPoint } from './contact-point.ts'
 export { normalizarTelefono } from './import/contactos-zoho.ts'
+// Medios de pago de Zoho (Contactos y Cuentas) → party_payment_method, para su CLI en packages/api.
+export {
+  aplicarMediosDePagoZoho,
+  CAMPOS_MEDIO_DE_PAGO,
+  marcaDeZoho,
+  mediosExistentes,
+  planificarMediosDePagoZoho,
+  unNumeroCifrado,
+  vencimientoDeZoho,
+} from './import/medios-de-pago-zoho.ts'
+export type { AltaDeMedio, EntidadZoho, FilaDeMedios, MotivoParaRevisar, ParaRevisar, PlanDeMedios } from './import/medios-de-pago-zoho.ts'
+export { leerCsv } from './import/csv.ts'
+export { vinculosDeClientes } from './import/completar-desde-zoho.ts'
 export type { Telefono } from './import/contactos-zoho.ts'
 
 // Notas de una parte (0032).
