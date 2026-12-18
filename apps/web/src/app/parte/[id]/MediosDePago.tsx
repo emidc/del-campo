@@ -25,7 +25,8 @@ export interface MedioDeFicha {
   /** «08/29»; `null` en un débito. */
   readonly vencimiento: string | null
   readonly vencida: boolean
-  readonly banco: string
+  /** `null` si no se supo al traerlo de Zoho. */
+  readonly banco: string | null
   readonly ultimos: string
   /** «Actualizado el 12/11/2026 por Victoria Gonzalez», ya armado. */
   readonly cambio: string
@@ -134,7 +135,7 @@ function FormularioDeMedio({
             </div>
             <div className="campo">
               <label htmlFor={`titular-${clave}`}>Nombre del titular</label>
-              <input id={`titular-${clave}`} name="titular" required maxLength={120} defaultValue={medio?.titular ?? ''} autoComplete="off" />
+              <input id={`titular-${clave}`} name="titular" required={!editando} maxLength={120} defaultValue={medio?.titular ?? ''} autoComplete="off" />
             </div>
             <div className="campo">
               <label htmlFor={`vencimiento-${clave}`}>Vencimiento</label>
@@ -174,7 +175,7 @@ function FormularioDeMedio({
             name="banco"
             list={lista}
             maxLength={80}
-            required={tipo === 'CREDITO' || editando}
+            required={tipo === 'CREDITO' && !editando}
             defaultValue={medio?.banco ?? ''}
             placeholder={tipo === 'DEBITO' ? 'Sale del CBU' : 'Banco emisor'}
             autoComplete="off"
@@ -264,7 +265,7 @@ function FilaDeMedio({
       <div className="editable__valor">
         <span>
           <span className="nombre">{credito ? `Crédito ${medio.nombreDeMarca ?? ''}`.trim() : 'Débito'}</span>
-          <span className="meta"> · {medio.banco}</span>
+          <span className="meta"> · {medio.banco ?? 'Banco sin cargar'}</span>
         </span>
         <span className="fila-acciones">
           <BotonLapiz
@@ -288,7 +289,7 @@ function FilaDeMedio({
         {credito ? (
           <>
             <dt>Titular</dt>
-            <dd>{medio.titular}</dd>
+            <dd>{medio.titular ?? <span className="meta">Sin cargar</span>}</dd>
             <dt>Vencimiento</dt>
             <dd>
               {medio.vencimiento}
