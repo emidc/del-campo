@@ -17,7 +17,7 @@ import { AccionEnlace } from '../renovaciones/Seguimiento'
 import { AvisoDePago } from './AvisoDePago'
 import type { EstadoDePago, FiltrosDePagos } from './filtros'
 import { enlace as enlaceCon, filtrar, hayFiltros, leerFiltros, opcionesDe, proximoMes } from './filtros'
-import { PagadaCompleta } from './PagadaCompleta'
+import { IndicadorPagadaCompleta, PagadaCompleta } from './PagadaCompleta'
 
 export const dynamic = 'force-dynamic'
 
@@ -202,9 +202,20 @@ export default async function PagosPage({
                             porWhatsapp={porWhatsapp !== undefined}
                           />
                         )}
-                        <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
-                          <IconoTarea />
-                        </AccionEnlace>
+                        {p.completa ? (
+                          <IndicadorPagadaCompleta />
+                        ) : (
+                          <>
+                            {p.cuota.paid ? null : (
+                              <AccionEnlace href={tarea(p)} nombre="Tarea de seguimiento">
+                                <IconoTarea />
+                              </AccionEnlace>
+                            )}
+                            {p.cuota.number < p.total ? (
+                              <PagadaCompleta poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} total={p.total} />
+                            ) : null}
+                          </>
+                        )}
                         <label className="casilla-con-texto">
                           <CasillaDePago
                             key={String(p.cuota.paid)}
@@ -215,9 +226,6 @@ export default async function PagosPage({
                           />
                           Pagada
                         </label>
-                        {p.cuota.number < p.total ? (
-                          <PagadaCompleta poliza={p.poliza.policyId} numeroDePoliza={p.poliza.policyNumber} cuota={p.cuota.number} />
-                        ) : null}
                       </div>
                     </td>
                   </tr>

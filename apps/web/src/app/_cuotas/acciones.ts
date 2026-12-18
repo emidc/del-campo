@@ -8,6 +8,7 @@ import type { ResultadoDeCuotas } from '@del-campo/api'
 import { MENSAJE_DE_CUOTAS, completarCuotas, editarCuotas, marcarCuota, marcarPagadaCompleta } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
+import type { Resultado } from '@/app/_componentes/Edicion'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 export type ResultadoDeCuota = { readonly ok: true } | { readonly ok: false; readonly error: string }
@@ -52,10 +53,12 @@ export async function marcarPago(poliza: string, numero: number, pagada: boolean
   return responder(poliza, marcarCuota(principal, poliza, numero, pagada))
 }
 
-/** Desde Pagos, «Pagada completa»: esta cuota y todas las que siguen quedan pagadas. */
-export async function marcarPagadaCompletaDesde(poliza: string, numero: number): Promise<ResultadoDeCuota> {
+/** Desde Pagos, «Pagada completa», ya confirmada: esta cuota y todas las que siguen quedan pagadas. */
+export async function marcarPagadaCompletaDesde(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
-  return responder(poliza, marcarPagadaCompleta(principal, poliza, numero))
+  const poliza = texto(form, 'poliza')
+  const r = await responder(poliza, marcarPagadaCompleta(principal, poliza, Number(texto(form, 'cuota'))))
+  return r.ok ? { ok: true } : { ok: false, error: r.error }
 }
 
 /** Desde el aviso «Faltan cuotas»: agrega las que faltan para cubrir la vigencia. */

@@ -52,6 +52,11 @@ export type WhatsappAlCliente =
        * que tenga el enlace.
        */
       readonly compartir: { readonly mail: string | null; readonly ofrecido: CompartirOfrecido } | null
+      /**
+       * Sólo en el recordatorio de pago: la plantilla con el link de pago, para cambiar a ella
+       * desde el modal. Lleva una variable más, el link, que escribe quien envía.
+       */
+      readonly conLink: { readonly partes: readonly Parte[]; readonly variable: VariableDePlantilla } | null
     }
 
 export interface PedidoDeWhatsapp {
@@ -66,6 +71,8 @@ export interface PedidoDeWhatsapp {
   readonly compartir?: boolean
   /** Compartir la póliza en Drive con cualquiera que tenga el enlace (sólo en la renovación). */
   readonly publico?: boolean
+  /** Sólo en el recordatorio de pago: con la plantilla que lleva el link de pago. */
+  readonly conLink?: boolean
 }
 
 export type ResultadoDeWhatsapp =
@@ -77,6 +84,8 @@ export type ResultadoDeWhatsapp =
    * `EN_CURSO`: el mismo pedido se está enviando. `REPETIDO`: el mismo pedido con otro texto.
    */
   | { readonly estado: Impedimento | 'DESTINATARIO' | 'TEXTO' | 'INCIERTO' | 'EN_CURSO' | 'REPETIDO' }
+  /** Con la plantilla del link de pago, el link no es una dirección web completa: no salió. */
+  | { readonly estado: 'LINK' }
   /** Se pidió compartir la póliza en Drive y no se pudo: el mensaje no salió. */
   | { readonly estado: 'COMPARTIR' }
 
@@ -108,15 +117,20 @@ const redactarRenovacion = (leido: Leido): Redaccion => {
   }
 }
 
+/** Un link de pago como lo escribe quien envía: una dirección web completa, sin espacios. */
+export const esLinkDePago = (valor: string): boolean => /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(valor)
+
+const LINK_DE_PAGO = 9
+
 const redactarPago =
-  (numero: number, hoy: string) =>
+  (numero: number, hoy: string, conLink = false) =>
   (leido: Leido): Redaccion => {
     const { poliza } = leido
     const aviso = cuotaDelAviso(leido, numero, hoy)
     if ('estado' in aviso) return aviso
     const { cuota, avisada } = aviso
     return {
-      plantilla: 'recordatorio_de_pago',
+      plantilla: conLink ? 'recordatorio_de_pago_link' : 'recordatorio_de_pago',
       cuota: avisada,
       variables: [
         variable(1, 'Saludo', saludoDe(poliza.nombreDePila, poliza.cliente), true),
@@ -127,6 +141,7 @@ const redactarPago =
         variable(6, 'Cuotas', String(avisada.total)),
         variable(7, 'Vencimiento', diaYMes(cuota.dueDate)),
         variable(8, 'Importe', importeEnTexto(cuota.amount, poliza.moneda) ?? '', true),
+        ...(conLink ? [variable(LINK_DE_PAGO, 'Link de pago', '', true)] : []),
       ],
     }
   }
@@ -165,6 +180,7 @@ const prepararCon = async (
     variables: redaccion.variables,
     envios: leido.envios,
     compartir,
+    conLink: motivo.tipo === 'PAGO' ? { partes: partesDe('recordatorio_de_pago_link'), variable: variable(LINK_DE_PAGO, 'Link de pago', '', true) } : null,
   }
 }
 
@@ -209,6 +225,7 @@ const enviarCon = async (
   // Del navegador sólo se toma lo editable; lo demás sale de la póliza, leída de nuevo.
   const valores = redaccion.variables.map((v) => (v.editable ? limpiarVariable(pedido.valores[v.numero] ?? '') : v.valor))
   if (problemaDePlantilla(redaccion.plantilla, valores) !== null) return { estado: 'TEXTO' }
+  if (redaccion.plantilla === 'recordatorio_de_pago_link' && !esLinkDePago(valores[LINK_DE_PAGO - 1] ?? '')) return { estado: 'LINK' }
 
   // Drive antes que el mensaje: si no se pudo compartir, no sale, porque el enlace no abriría.
   const conMail = pedido.compartir === true
@@ -292,7 +309,7 @@ export const enviarWhatsappDePagoCon = (
   hoy: string = todayInMendoza(),
 ): Promise<ResultadoDeWhatsapp> => {
   if (!esCuota(pedido.cuota)) return Promise.resolve({ estado: 'INEXISTENTE' })
-  return enviarCon(conexion, principal, envio, pedido, { tipo: 'PAGO', cuota: pedido.cuota }, redactarPago(pedido.cuota, hoy))
+  return enviarCon(conexion, principal, envio, pedido, { tipo: 'PAGO', cuota: pedido.cuota }, redactarPago(pedido.cuota, hoy, pedido.conLink === true))
 }
 
 export const prepararWhatsappDeRenovacion = (principal: Principal, polizaId: string): Promise<WhatsappAlCliente> =>

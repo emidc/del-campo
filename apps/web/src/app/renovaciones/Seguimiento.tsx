@@ -183,28 +183,27 @@ export function Seguimiento({
         </AccionEnlace>
       ) : null}
       {item.successorPolicyId === null ? (
+        <AccionEnlace href={tareaHref} nombre="Tarea de seguimiento">
+          <IconoTarea />
+        </AccionEnlace>
+      ) : null}
+      {/* Una póliza Anulada o que No se renueva no ofrece renovarla: primero se deshace. */}
+      {item.successorPolicyId === null && !cerrada ? (
         <>
-          <AccionEnlace href={tareaHref} nombre="Tarea de seguimiento">
-            <IconoTarea />
-          </AccionEnlace>
           <AccionBoton nombre="Renovar póliza" onClick={() => { setModal('renovar'); }}>
             <IconoRenovar />
           </AccionBoton>
+          <AccionBoton nombre="Registrar refacturación" onClick={() => { setModal('refacturar'); }}>
+            <IconoRefacturar />
+          </AccionBoton>
+          <AccionBoton nombre="Marcar como Anulada o No se renueva" onClick={() => { setModal('estado'); }}>
+            <IconoNoSigue />
+          </AccionBoton>
         </>
-      ) : null}
-      {item.successorPolicyId === null ? (
-        <AccionBoton nombre="Registrar refacturación" onClick={() => { setModal('refacturar'); }}>
-          <IconoRefacturar />
-        </AccionBoton>
-      ) : null}
-      {item.successorPolicyId === null && !cerrada ? (
-        <AccionBoton nombre="Anulada o No se renueva" onClick={() => { setModal('estado'); }}>
-          <IconoNoSigue />
-        </AccionBoton>
       ) : null}
       {item.successorPolicyId === null && cerrada ? <EstadoCerrado poliza={item.policyId} numero={item.policyNumber} estado={item.state} /> : null}
 
-      <Modal titulo={`Cambiar el estado de la póliza ${item.policyNumber}`} abierto={modal === 'estado'} onCerrar={cerrar} accion={cambiarEstadoDesdeRenovaciones}>
+      <Modal titulo={`Cambiar el estado de la póliza ${item.policyNumber}`} abierto={modal === 'estado'} onCerrar={cerrar} accion={cambiarEstadoDesdeRenovaciones} enviar="Cambiar estado">
         {() => (
           <>
             <p className="meta">
@@ -214,7 +213,7 @@ export function Seguimiento({
             <fieldset className="formulario-modal opciones-de-estado">
               <legend className="solo-lectores">Nuevo estado</legend>
               <label className="casilla-con-texto">
-                <input type="radio" name="estado" value="NO_SE_RENUEVA" defaultChecked required />
+                <input type="radio" name="estado" value="NO_SE_RENUEVA" required />
                 No se renueva
               </label>
               <label className="casilla-con-texto">

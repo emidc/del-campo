@@ -92,8 +92,11 @@ export function ModalDeFormulario({
   onCerrar,
   accion,
   children,
+  enviar: textoDeEnviar = 'Guardar',
 }: {
   readonly titulo: string
+  /** El texto del botón que confirma; «Guardar» si no se dice. */
+  readonly enviar?: string
   readonly abierto: boolean
   readonly onCerrar: () => void
   readonly accion: (previo: Resultado, form: FormData) => Promise<Resultado>
@@ -129,7 +132,7 @@ export function ModalDeFormulario({
             <button type="button" className="boton boton--secundario" onClick={onCerrar}>
               Cancelar
             </button>
-            <BotonEnviar className="boton">Guardar</BotonEnviar>
+            <BotonEnviar className="boton">{textoDeEnviar}</BotonEnviar>
           </div>
         </form>
       ) : null}

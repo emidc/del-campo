@@ -137,6 +137,8 @@ export interface Pago {
   readonly total: number
   /** No se pagó y su fecha ya pasó. */
   readonly atrasada: boolean
+  /** «Pagada completa»: no es la última y ella y todas las que siguen están pagadas. */
+  readonly completa: boolean
 }
 
 /**
@@ -158,7 +160,13 @@ export const cuotasDelMes = (
       const atrasada = !c.paid && c.dueDate < hoy
       const delPeriodo = c.dueDate.slice(0, 7) === mes || c.dueDate.slice(0, 7) === proximo
       if (delPeriodo || (atrasada && c.dueDate < `${mes}-01`))
-        pagos.push({ poliza: p, cuota: c, total: cuotas.length, atrasada })
+        pagos.push({
+          poliza: p,
+          cuota: c,
+          total: cuotas.length,
+          atrasada,
+          completa: c.number < cuotas.length && cuotas.every((otra) => otra.number < c.number || otra.paid),
+        })
     }
   }
   return pagos.sort(

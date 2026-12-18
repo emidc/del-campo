@@ -6464,3 +6464,12 @@ button.valor-oculto__boton {
   padding: 0;
   border: 0;
 }
+
+/* Un estado con la forma de los botones de la fila, sin acción: «Pagada completa». */
+.accion-icono--estado,
+.accion-icono--estado:hover {
+  border-color: transparent;
+  background: transparent;
+  color: #1f7a4d;
+  cursor: default;
+}

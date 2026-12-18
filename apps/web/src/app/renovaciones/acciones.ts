@@ -126,6 +126,7 @@ const AVISOS_DE_WHATSAPP: Readonly<Record<Exclude<ResultadoDeWhatsapp['estado'],
     'WhatsApp no confirmó el envío y puede haber salido: quedó en la conversación como intento sin confirmar. Revisala antes de volver a enviarlo.',
   EN_CURSO: 'Este envío ya está en curso.',
   COMPARTIR: 'Drive no compartió la póliza y el mensaje no salió. Probá sin compartirla o revisá el permiso de Drive en Comunicación.',
+  LINK: 'El link de pago tiene que ser una dirección web completa, que empiece con https://.',
   REPETIDO:
     'Ya hubo un envío desde esta ventana que no se confirmó y puede haber salido. Revisá la conversación: para mandar otro, cerrá y volvé a abrir.',
 }
@@ -152,6 +153,7 @@ export async function enviarPorWhatsapp(_previo: ResultadoDeEnvioPorWhatsapp, fo
     valores,
     compartir: texto('compartir') === 'si',
     publico: texto('publico') === 'si',
+    conLink: texto('link') === 'si',
   }
   const cuota = texto('cuota')
   try {
