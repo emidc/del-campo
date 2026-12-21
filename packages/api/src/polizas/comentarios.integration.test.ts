@@ -9,7 +9,7 @@ import postgres from 'postgres'
 
 import { AccesoDenegado } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
-import { borrarComentarioDePolizaCon, comentarPolizaCon, comentariosDePolizaCon } from './comentarios.ts'
+import { borrarComentarioDePolizaCon, comentarPolizaCon, comentariosDePolizaCon, editarComentarioDePolizaCon } from './comentarios.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -70,6 +70,31 @@ describe('comentarios de una póliza', () => {
       )
       assert.equal(await borrarComentarioDePolizaCon(tx, quien, m.poliza, comentarios[0]?.id ?? ''), 'guardado')
       assert.deepEqual((await comentariosDePolizaCon(tx, quien, m.poliza)).map((c) => c.body), ['Pidieron cotizar con otra compañía.'])
+    })
+  })
+
+  it('cualquiera del equipo edita un comentario y queda quién lo editó', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      assert.equal(await comentarPolizaCon(tx, quien, m.poliza, 'Falta la inspección.'), 'guardado')
+      const [usuario] = await tx<{ id: string }[]>`
+        insert into app_user (email, status, auth_provider, role, display_name)
+        values ('sub-otro@sintetico.test', 'ACTIVE', 'google', 'OPERADOR', 'Beto Sintético') returning id`
+      if (usuario === undefined) throw new Error('sin semilla')
+      await tx`insert into user_credential (user_id, provider, subject) values (${usuario.id}, 'google', 'sub-otro')`
+      const otro: Principal = { sub: 'sub-otro', email: 'sub-otro@sintetico.test', displayName: null }
+      const [antes] = await comentariosDePolizaCon(tx, quien, m.poliza)
+      if (antes === undefined) throw new Error('sin comentario')
+      assert.equal(antes.editedAt, null)
+      assert.equal(await editarComentarioDePolizaCon(tx, otro, m.poliza, antes.id, '**Inspección hecha** el 22/12.'), 'guardado')
+      const [despues] = await comentariosDePolizaCon(tx, quien, m.poliza)
+      if (despues === undefined) throw new Error('sin comentario')
+      assert.equal(despues.body, '**Inspección hecha** el 22/12.')
+      assert.equal(despues.author, 'Ana Sintética')
+      assert.equal(despues.editedBy, 'Beto Sintético')
+      assert.ok(despues.editedAt instanceof Date)
+      assert.equal(await editarComentarioDePolizaCon(tx, otro, m.poliza, antes.id, '   '), 'vacio')
+      assert.equal(await editarComentarioDePolizaCon(tx, otro, m.otra, antes.id, 'Hola'), 'inexistente')
     })
   })
 

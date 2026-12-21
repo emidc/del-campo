@@ -1,10 +1,10 @@
 'use server'
 
-// Acciones de la sección Comentarios de la ficha de póliza: escribir y borrar un comentario.
+// Acciones de la sección Comentarios de la ficha de póliza: escribir, editar y borrar un comentario.
 // Pasan por el guard de sesión y por `conDatos`; la base decide.
 
 import type { ResultadoDeComentarioDePoliza } from '@del-campo/api'
-import { MENSAJE_DE_COMENTARIO_DE_POLIZA, borrarComentarioDePoliza, comentarPoliza } from '@del-campo/api'
+import { MENSAJE_DE_COMENTARIO_DE_POLIZA, borrarComentarioDePoliza, comentarPoliza, editarComentarioDePoliza } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
 import type { Resultado } from '@/app/_componentes/Edicion'
@@ -39,4 +39,10 @@ export async function borrarComentario(_previo: Resultado, form: FormData): Prom
   const principal = await requireAdmitted()
   const poliza = texto(form, 'poliza')
   return responder(poliza, borrarComentarioDePoliza(principal, poliza, texto(form, 'comentario')))
+}
+
+export async function editarComentario(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const poliza = texto(form, 'poliza')
+  return responder(poliza, editarComentarioDePoliza(principal, poliza, texto(form, 'comentario'), texto(form, 'texto')))
 }

@@ -1,7 +1,8 @@
 'use client'
 
 // Comentarios del equipo en la ficha de póliza: se listan del más nuevo al más viejo, con
-// quién y cuándo, y se escriben desde el «+» del encabezado. El texto admite un Markdown chico
+// quién y cuándo, y se escriben desde el «+» del encabezado. Cualquiera puede editarlos: queda
+// «Editado por…» con la última edición. El texto admite un Markdown chico
 // (formato-comentario.ts). Cada uno se puede borrar, con confirmación. Si el guardado falla,
 // el texto queda en el campo para volver a intentar.
 
@@ -13,7 +14,7 @@ import { IconoMas } from '@/app/_componentes/Iconos'
 import type { Resultado } from '@/app/_componentes/Edicion'
 import { conVinculos } from '@/app/_componentes/vinculos'
 
-import { borrarComentario, comentar } from './acciones-comentarios'
+import { borrarComentario, comentar, editarComentario } from './acciones-comentarios'
 import type { Tramo } from './formato-comentario'
 import { bloques, tramos } from './formato-comentario'
 
@@ -22,6 +23,8 @@ export interface ComentarioDePoliza {
   readonly texto: string
   /** «Ana Pérez · 21/12/2026 15:20», ya armado. */
   readonly meta: string
+  /** «Editado por Ana Pérez · 21/12/2026 16:02», o `null` si nunca se editó. */
+  readonly editado: string | null
 }
 
 const MensajeDeError = ({ estado }: { readonly estado: Resultado }) =>
@@ -63,8 +66,21 @@ function TextoDeComentario({ texto }: { readonly texto: string }) {
   )
 }
 
-function NuevoComentario({ poliza, onCerrar }: { readonly poliza: string; readonly onCerrar: () => void }) {
-  const [texto, setTexto] = useState('')
+function CampoDeComentario({
+  poliza,
+  comentario,
+  inicial = '',
+  boton,
+  onCerrar,
+}: {
+  readonly poliza: string
+  /** El comentario que se edita; sin él, se escribe uno nuevo. */
+  readonly comentario?: string
+  readonly inicial?: string
+  readonly boton: string
+  readonly onCerrar: () => void
+}) {
+  const [texto, setTexto] = useState(inicial)
   const [estado, setEstado] = useState<Resultado>(null)
   const [guardando, iniciar] = useTransition()
 
@@ -73,8 +89,9 @@ function NuevoComentario({ poliza, onCerrar }: { readonly poliza: string; readon
     const form = new FormData()
     form.set('poliza', poliza)
     form.set('texto', texto)
+    if (comentario !== undefined) form.set('comentario', comentario)
     iniciar(async () => {
-      const resultado = await comentar(null, form)
+      const resultado = await (comentario === undefined ? comentar(null, form) : editarComentario(null, form))
       setEstado(resultado)
       if (resultado?.ok === true) {
         setTexto('')
@@ -99,6 +116,10 @@ function NuevoComentario({ poliza, onCerrar }: { readonly poliza: string; readon
         autoFocus
         value={texto}
         placeholder="Escribí un comentario para el equipo…"
+        onFocus={(e) => {
+          const fin = e.currentTarget.value.length
+          e.currentTarget.setSelectionRange(fin, fin)
+        }}
         onChange={(e) => {
           setTexto(e.target.value)
           setEstado(null)
@@ -118,7 +139,7 @@ function NuevoComentario({ poliza, onCerrar }: { readonly poliza: string; readon
           Cancelar
         </button>
         <button type="submit" className={['boton--chico', guardando ? 'esperando' : null].filter(Boolean).join(' ')} disabled={guardando || texto.trim() === ''} aria-busy={guardando}>
-          Comentar
+          {boton}
         </button>
       </div>
     </form>
@@ -127,6 +148,7 @@ function NuevoComentario({ poliza, onCerrar }: { readonly poliza: string; readon
 
 function Comentario({ poliza, comentario }: { readonly poliza: string; readonly comentario: ComentarioDePoliza }) {
   const [confirmando, setConfirmando] = useState(false)
+  const [editando, setEditando] = useState(false)
   const [estado, borrar] = useActionState(borrarComentario, null)
   const botonBorrar = useRef<HTMLButtonElement>(null)
   const volverABorrar = useRef(false)
@@ -138,11 +160,27 @@ function Comentario({ poliza, comentario }: { readonly poliza: string; readonly 
     }
   }, [confirmando])
 
+  if (editando)
+    return (
+      <li className="nota">
+        <CampoDeComentario
+          poliza={poliza}
+          comentario={comentario.id}
+          inicial={comentario.texto}
+          boton="Guardar"
+          onCerrar={() => { setEditando(false) }}
+        />
+      </li>
+    )
+
   return (
     <li className="nota">
       <TextoDeComentario texto={comentario.texto} />
       <div className="fila nota__acciones">
-        <span className="meta">{comentario.meta}</span>
+        <span className="meta">
+          {comentario.meta}
+          {comentario.editado === null ? null : <> · {comentario.editado}</>}
+        </span>
         {confirmando ? (
           <form action={borrar} className="fila">
             <input type="hidden" name="poliza" value={poliza} />
@@ -162,9 +200,14 @@ function Comentario({ poliza, comentario }: { readonly poliza: string; readonly 
             <BotonEnviar className="nota__accion nota__accion--peligro">Sí, borrar</BotonEnviar>
           </form>
         ) : (
-          <button ref={botonBorrar} type="button" className="nota__accion nota__accion--peligro" onClick={() => { setConfirmando(true) }}>
+          <>
+            <button type="button" className="nota__accion" onClick={() => { setEditando(true) }}>
+              Editar
+            </button>
+            <button ref={botonBorrar} type="button" className="nota__accion nota__accion--peligro" onClick={() => { setConfirmando(true) }}>
             Borrar
           </button>
+          </>
         )}
       </div>
       <MensajeDeError estado={estado} />
@@ -190,7 +233,7 @@ export function Comentarios({ poliza, comentarios }: { readonly poliza: string; 
           </button>
         )}
       </div>
-      {escribiendo ? <NuevoComentario poliza={poliza} onCerrar={() => { setEscribiendo(false) }} /> : null}
+      {escribiendo ? <CampoDeComentario poliza={poliza} boton="Comentar" onCerrar={() => { setEscribiendo(false) }} /> : null}
       {comentarios.length === 0 ? (
         <p className="meta">Todavía no hay comentarios.</p>
       ) : (

@@ -332,7 +332,12 @@ export default async function PolizaPage({
 
       <Comentarios
         poliza={detail.policyId}
-        comentarios={comentarios.map((c) => ({ id: c.id, texto: c.body, meta: `${c.author ?? 'Sin autor'} · ${instante(c.createdAt)}` }))}
+        comentarios={comentarios.map((c) => ({
+          id: c.id,
+          texto: c.body,
+          meta: `${c.author ?? 'Sin autor'} · ${instante(c.createdAt)}`,
+          editado: c.editedAt === null ? null : `Editado por ${c.editedBy ?? 'alguien del equipo'} · ${instante(c.editedAt)}`,
+        }))}
       />
 
       <div className="encabezado-tarjeta">
