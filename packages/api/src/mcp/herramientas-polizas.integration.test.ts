@@ -290,6 +290,24 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('comentar_poliza deja el comentario firmado por quien conectó el agente', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update app_user set role = 'ADMINISTRADOR' where email = 'sub-agente@sintetico.test'`
+      const { comentario_id } = await llamar<{ comentario_id: string }>(tx, 'comentar_poliza', {
+        poliza_id: m.poliza,
+        texto: '  Pendiente: inspección dentro de los 10 días.  ',
+      })
+      const fila = uno(
+        await tx<{ body: string; email: string }[]>`
+          select c.body, u.email from policy_comment c join app_user u on u.id = c.created_by_user_id where c.id = ${comentario_id}`,
+      )
+      assert.deepEqual(fila, { body: 'Pendiente: inspección dentro de los 10 días.', email: 'sub-agente@sintetico.test' })
+      await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: m.poliza, texto: '   ' }), /hasta 5.000/)
+      await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: '00000000-0000-4000-8000-000000000000', texto: 'x' }), /No existe/)
+    })
+  })
+
   it('rechaza un alta sin Drive válido o con ids inválidos', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)

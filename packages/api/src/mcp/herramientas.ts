@@ -3,6 +3,7 @@
 
 import { automotoresDePoliza } from '../clientes/automotores.ts'
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
+import { comentariosDePoliza } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import { party, policy, search } from '../vs01/queries.ts'
@@ -124,7 +125,7 @@ const leerCliente: Herramienta<ContextoMcp> = {
 const leerPoliza: Herramienta<ContextoMcp> = {
   name: 'leer_poliza',
   description:
-    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos, automotores vinculados y referencias a documentos. ' +
+    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos, automotores vinculados y comentarios del equipo. ' +
     'currentVersion.status es el estado guardado; currentVersion.effectiveStatus es el que muestra la app hoy: una ' +
     'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario.',
   soloLectura: true,
@@ -145,12 +146,14 @@ const leerPoliza: Herramienta<ContextoMcp> = {
       modelo: v.model,
       anio: v.year,
     }))
+    const comentarios = (await comentariosDePoliza(principal, polizaId)).map((c) => ({ autor: c.author, fecha: c.createdAt, texto: c.body }))
     const actual = vista.detail.currentVersion
-    if (actual === null) return { ...vista.detail, automotores }
+    if (actual === null) return { ...vista.detail, automotores, comentarios }
     return {
       ...vista.detail,
       currentVersion: { ...actual, effectiveStatus: effectiveStatus(actual.status, actual.termEndDate, todayInMendoza()) },
       automotores,
+      comentarios,
     }
   },
 }
@@ -167,7 +170,7 @@ export const INSTRUCCIONES_MCP =
   'Broker OS es el sistema de Del Campo Broker. Estas herramientas leen clientes y pólizas reales con el usuario ' +
   'de la persona del equipo que conectó el agente. Los datos provienen del último lote importado de Zoho y pueden ' +
   'no estar al día. No inventar datos que las herramientas no devuelvan. crear_cliente, actualizar_cliente, crear_poliza, renovar_poliza, registrar_refacturacion y ' +
-  'sumar_automotores cargan pólizas como lo haría la persona en la app: llamarlas sólo después de que la persona ' +
+  'sumar_automotores y comentar_poliza cargan pólizas como lo haría la persona en la app: llamarlas sólo después de que la persona ' +
   'aprobó los datos en la conversación. Las herramientas de riesgos guardan el ' +
   'trabajo del agente firmado con su nombre y versión; lo que propone queda para que una persona del equipo lo revise ' +
   'en la ficha de la empresa. Guardar sólo lo que la persona aprobó en la conversación.'
