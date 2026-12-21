@@ -95,6 +95,10 @@ interface Est {
   readonly grupos: readonly { renovacion: string; origen: string; cantidad: number; porcentaje: number }[]
 }
 
+interface Resultados {
+  readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
+}
+
 const alta = {
   prima: '243.731,03',
   premio: '323201.97',
@@ -190,14 +194,42 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
-  it('suma automotores: carga los nuevos y no repite los que ya están', async () => {
+  it('suma automotores: crea, vincula los del tomador, no repite y no toca los de otro cliente', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const autos = [{ patente: 'AB 121 WW', marca: 'Chevrolet', modelo: 'Onix', anio: '2017' }]
-      const primera = await llamar<{ resultados: { patente: string; resultado: string }[] }>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
-      assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', resultado: 'vinculado' }])
-      const segunda = await llamar<{ resultados: { patente: string; resultado: string }[] }>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
-      assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', resultado: 'ya estaba en la póliza' }])
+      const primera = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', estado: 'creado' }])
+      const segunda = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', estado: 'ya_vinculado' }])
+
+      await tx`insert into vehicle (party_id, plate, brand, source) values (${m.empresa}, 'AC555XX', 'Ford', 'Zoho')`
+      const otro = uno(await tx<{ id: string }[]>`insert into party (kind, display_name_cache) values ('ORGANIZATION', 'Otra Sintética SA') returning id`).id
+      await tx`insert into organization_profile (party_id, legal_name) values (${otro}, 'Otra Sintética SA')`
+      await tx`insert into vehicle (party_id, plate, brand, source) values (${otro}, 'AG534BW', 'Fiat', 'Zoho')`
+      const tercera = await llamar<Resultados>(tx, 'sumar_automotores', {
+        poliza_id: m.poliza,
+        automotores: [
+          { patente: 'AC555XX', marca: 'Ford', modelo: 'Ka', anio: '2019' },
+          { patente: 'AG534BW', marca: 'Fiat', modelo: 'Cronos', anio: '2023' },
+        ],
+      })
+      assert.deepEqual(
+        tercera.resultados.map((r) => r.estado),
+        ['vinculado', 'conflicto_titularidad'],
+      )
+      assert.deepEqual(tercera.resultados.find((r) => r.patente === 'AG534BW')?.titular, { cliente_id: otro, nombre: 'Otra Sintética SA' })
+
+      const buscado = await llamar<{ encontrado: boolean; titular: { cliente_id: string }; polizas: { numero: string }[] }>(tx, 'buscar_automotor', {
+        patente: 'ab-121-ww',
+      })
+      assert.equal(buscado.encontrado, true)
+      assert.equal(buscado.titular.cliente_id, m.empresa)
+      assert.deepEqual(
+        buscado.polizas.map((p) => p.numero),
+        ['SINT-FLOTA-1'],
+      )
+      assert.deepEqual(await llamar(tx, 'buscar_automotor', { patente: 'ZZ999ZZ' }), { patente: 'ZZ999ZZ', encontrado: false })
     })
   })
 

@@ -3,7 +3,8 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import { convertProspect, createProspect, listActiveInsurers, listPolicyVehicles, listVehicles, normalizePlate, policyHolder } from '@del-campo/db'
+import type { VehicleOwner } from '@del-campo/db'
+import { convertProspect, createProspect, findVehicleByPlate, listActiveInsurers, listPolicyVehicles, normalizePlate, policyHolder } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -239,11 +240,43 @@ const automotor = (valor: unknown): DatosDeAutomotor => {
   return { patente: texto(a, 'patente'), marca: texto(a, 'marca'), modelo: texto(a, 'modelo'), anio: texto(a, 'anio') }
 }
 
+const titularidad = (encontrado: VehicleOwner) => ({
+  automotor_id: encontrado.vehicle.id,
+  marca: encontrado.vehicle.brand,
+  modelo: encontrado.vehicle.model,
+  anio: encontrado.vehicle.year,
+  titular: { cliente_id: encontrado.vehicle.partyId, nombre: encontrado.ownerName },
+  polizas: encontrado.policies.map((p) => ({ poliza_id: p.policyId, numero: p.policyNumber, compania: p.insurer })),
+})
+
+const buscarAutomotor: Herramienta<ContextoPolizas> = {
+  name: 'buscar_automotor',
+  description:
+    'Busca una patente en todo Broker OS (la patente es única). Devuelve el automotor, su titular (el cliente al que ' +
+    'pertenece) y las pólizas en las que está. Usarla antes de cargar una póliza de automotor para ver si la patente ya ' +
+    'existe y de quién es.',
+  soloLectura: true,
+  inputSchema: {
+    type: 'object',
+    properties: { patente: { type: 'string', description: 'Con o sin espacios ni guiones' } },
+    required: ['patente'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const patente = normalizePlate(texto(a, 'patente'))
+    if (patente === null) throw new ErrorDeHerramienta('La patente va con letras y números, por ejemplo AB123CD.')
+    const encontrado = await conDatos(conexion(c), c.principal, (tx) => findVehicleByPlate(tx, patente))
+    return encontrado === null ? { patente, encontrado: false } : { patente, encontrado: true, ...titularidad(encontrado) }
+  },
+}
+
 const sumarAutomotores: Herramienta<ContextoPolizas> = {
   name: 'sumar_automotores',
   description:
-    'Suma automotores a una póliza. Si el tomador ya tiene esa patente cargada, la vincula; si no, la carga en el ' +
-    'tomador y la vincula. Devuelve el resultado de cada patente.',
+    'Suma automotores a una póliza. Por cada patente devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
+    'se vinculó), "vinculado" (ya era del tomador y se vinculó), "ya_vinculado" (ya estaba en la póliza), ' +
+    '"conflicto_titularidad" (la patente es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
+    '"error" (no se guardó; trae el motivo). Se puede volver a llamar sin duplicar nada.',
   soloLectura: false,
   inputSchema: {
     type: 'object',
@@ -271,23 +304,36 @@ const sumarAutomotores: Herramienta<ContextoPolizas> = {
     const poliza = id(a, 'poliza_id')
     if (!Array.isArray(a.automotores) || a.automotores.length === 0) throw new ErrorDeHerramienta('Falta "automotores".')
     const pedidos = a.automotores.map(automotor)
-    const { enLaPoliza, delTomador } = await conDatos(conexion(c), c.principal, async (tx) => {
-      const tomador = await policyHolder(tx, poliza)
-      return { enLaPoliza: await listPolicyVehicles(tx, poliza), delTomador: tomador === null ? [] : await listVehicles(tx, tomador) }
-    })
+    const { tomador, enLaPoliza } = await conDatos(conexion(c), c.principal, async (tx) => ({
+      tomador: await policyHolder(tx, poliza),
+      enLaPoliza: await listPolicyVehicles(tx, poliza),
+    }))
+    if (tomador === null) throw new ErrorDeHerramienta(MENSAJE_DE_AUTOMOTOR.sin_tomador)
     const resultados = []
     for (const pedido of pedidos) {
       const patente = normalizePlate(pedido.patente)
-      if (patente !== null && enLaPoliza.some((v) => v.plate === patente)) {
-        resultados.push({ patente, resultado: 'ya estaba en la póliza' })
+      if (patente === null) {
+        resultados.push({ patente: pedido.patente, estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR.invalido })
         continue
       }
-      const existente = patente === null ? undefined : delTomador.find((v) => v.plate === patente)
+      if (enLaPoliza.some((v) => v.plate === patente)) {
+        resultados.push({ patente, estado: 'ya_vinculado' })
+        continue
+      }
+      const encontrado = await conDatos(conexion(c), c.principal, (tx) => findVehicleByPlate(tx, patente))
+      if (encontrado !== null && encontrado.vehicle.partyId !== tomador) {
+        resultados.push({ patente, estado: 'conflicto_titularidad', ...titularidad(encontrado) })
+        continue
+      }
       const r =
-        existente === undefined
+        encontrado === null
           ? await nuevoAutomotorEnPolizaCon(conexion(c), c.principal, poliza, pedido)
-          : await sumarAutomotorAPolizaCon(conexion(c), c.principal, poliza, existente.id)
-      resultados.push({ patente: patente ?? pedido.patente, resultado: r === 'guardado' ? 'vinculado' : MENSAJE_DE_AUTOMOTOR[r] })
+          : await sumarAutomotorAPolizaCon(conexion(c), c.principal, poliza, encontrado.vehicle.id)
+      resultados.push(
+        r === 'guardado'
+          ? { patente, estado: encontrado === null ? 'creado' : 'vinculado' }
+          : { patente, estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR[r] },
+      )
     }
     return { resultados }
   },
@@ -333,4 +379,13 @@ const estadisticasPolizas: Herramienta<ContextoPolizas> = {
   },
 }
 
-export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearCliente, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores, estadisticasPolizas]
+export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
+  listarCompanias,
+  crearCliente,
+  crearPoliza,
+  renovarPoliza,
+  registrarRefacturacion,
+  buscarAutomotor,
+  sumarAutomotores,
+  estadisticasPolizas,
+]
