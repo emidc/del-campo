@@ -228,6 +228,28 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('actualizar_cliente completa datos vacíos, no pisa los cargados y no repite documentos', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const persona = async (nombre: string, dni: string | null): Promise<string> => {
+        const id = uno(await tx<{ id: string }[]>`insert into party (kind, display_name_cache) values ('PERSON', ${nombre}) returning id`).id
+        await tx`insert into person_profile (party_id, first_name, last_name, dni) values (${id}, ${nombre}, 'Sintético', ${dni})`
+        return id
+      }
+      const sinDni = await persona('Ana', null)
+      await persona('Beto', '30111222')
+      const r = await llamar<{ completados: string[] }>(tx, 'actualizar_cliente', { cliente_id: sinDni, dni: '28.999.111', fecha_nacimiento: '1980-05-02' })
+      assert.deepEqual(r.completados, ['DNI', 'fecha de nacimiento'])
+      assert.equal(uno(await tx<{ dni: string }[]>`select dni from person_profile where party_id = ${sinDni}`).dni, '28999111')
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: sinDni, dni: '28999112' }), /ya tiene DNI 28999111/)
+      const otra = await persona('Ceci', null)
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: otra, dni: '30111222' }), /ya es de Beto/)
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: m.empresa, dni: '30111222' }), /es una empresa/)
+      const cuit = await llamar<{ completados: string[] }>(tx, 'actualizar_cliente', { cliente_id: m.empresa, cuit: '30-70604692-1' })
+      assert.deepEqual(cuit.completados, ['CUIT'])
+    })
+  })
+
   it('rechaza un alta sin Drive válido o con ids inválidos', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
