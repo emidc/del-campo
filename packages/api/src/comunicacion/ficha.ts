@@ -66,7 +66,13 @@ export interface TemaElegido {
 }
 
 const motivoDeEnvio = (motivo: string, cuota: number | null): string =>
-  motivo === 'PAGO' ? `Recordatorio de pago${cuota === null ? '' : `, cuota ${String(cuota)}`}` : 'Póliza renovada enviada'
+  motivo === 'PAGO'
+    ? `Recordatorio de pago${cuota === null ? '' : `, cuota ${String(cuota)}`}`
+    : motivo === 'CUMPLEANOS'
+      ? 'Saludo de cumpleaños'
+      : motivo === 'BIENVENIDA'
+        ? 'Bienvenida'
+        : 'Póliza renovada enviada'
 
 /**
  * La comunicación de un cliente desde `desde`: WhatsApp de sus teléfonos y correos de su ficha.

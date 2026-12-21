@@ -517,6 +517,7 @@ export {
   conectarCorreo,
   copiarCorreoAlUsar,
   desconectarCorreo,
+  enviarMailDeMomento,
   enviarMailDePago,
   enviarMailDeRenovacion,
   enviosDePolizas,
@@ -524,6 +525,7 @@ export {
   guardarCorreoReciente,
   miCasilla,
   misCorreosRecientes,
+  prepararMailDeMomento,
   prepararMailDePago,
   prepararMailDeRenovacion,
   quitarDeCalendar,
@@ -557,10 +559,13 @@ export {
 } from './agenda/agendar.ts'
 export type { AvisoDeAgenda, EstadoEnCalendar, FalloDeAgenda, PedidoDeAgenda, QueSeAgenda, ResultadoDeAgenda, ResultadoDeQuitar } from './agenda/agendar.ts'
 export { ASUNTO_MAXIMO as ASUNTO_DE_ENVIO_MAXIMO, CUERPO_MAXIMO as CUERPO_DE_ENVIO_MAXIMO } from './envios/mail.ts'
-export type { AdjuntoOfrecido, CompartirOfrecido, CuotaAvisada, Envio, MailAlCliente, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
+export type { AdjuntoOfrecido, CompartirOfrecido, CuotaAvisada, Envio, MailAlCliente, Momento, PedidoDeEnvio, ResultadoDeEnvio, TelefonoDelCliente } from './envios/mail.ts'
+export { esMomento } from './envios/momentos.ts'
 export {
+  enviarWhatsappDeMomento,
   enviarWhatsappDePago,
   enviarWhatsappDeRenovacion,
+  prepararWhatsappDeMomento,
   prepararWhatsappDePago,
   prepararWhatsappDeRenovacion,
 } from './envios/whatsapp.ts'
@@ -579,3 +584,24 @@ export {
 export type { MesDelCalendario } from './calendario/calendario.ts'
 export { TEAM_EVENT_KINDS, TIPOS_DE_EVENTO, esTipoDeEvento } from '@del-campo/db'
 export type { TeamEvent, TeamEventGuest, TeamEventInput, TeamEventKind } from '@del-campo/db'
+
+// Vista Marketing (0060).
+export {
+  guardarPermiso,
+  guardarUmbral,
+  marcarMomento,
+  marketing,
+  noContactar,
+  seguirOportunidad,
+} from './marketing/marketing.ts'
+export type { Marketing, PedidoDeOportunidad, ResultadoDeMarketing } from './marketing/marketing.ts'
+export {
+  DIAS_DE_BIENVENIDA,
+  DIAS_DE_CONVERSION,
+  DIAS_DE_SINIESTRO,
+  DIAS_ENTRE_OFERTAS,
+  NOMBRES_DE_OPORTUNIDAD,
+  ventanaDeCumpleanos,
+} from './marketing/reglas.ts'
+export type { Bienvenida, Cumpleanos, EnRiesgo, EstadoDeOportunidad, Oportunidad, Resultados, Senal, Tasa } from './marketing/reglas.ts'
+export type { ConsentChannel, OpportunityKind, OpportunityStatus } from '@del-campo/db'

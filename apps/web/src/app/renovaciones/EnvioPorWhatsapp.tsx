@@ -7,6 +7,7 @@
 // pide el link. El resto del texto no se puede cambiar: es el que aprobó Meta. El mensaje queda
 // en la conversación de WhatsApp del cliente.
 
+import type { Momento } from '@del-campo/api'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
@@ -45,12 +46,15 @@ const IMPEDIMENTOS: Readonly<Record<Exclude<WhatsappPreparado['estado'], 'LISTO'
 export function EnvioPorWhatsapp({
   poliza,
   cuota = null,
+  momento = null,
   titulo,
   onCerrar,
 }: {
   readonly poliza: string
   /** La cuota del recordatorio de pago; sin ella, la póliza renovada. */
   readonly cuota?: number | null
+  /** Desde Marketing: el cumpleaños o la bienvenida, con una póliza del cliente. */
+  readonly momento?: Momento | null
   readonly titulo: string
   readonly onCerrar: () => void
 }) {
@@ -73,7 +77,7 @@ export function EnvioPorWhatsapp({
   useEffect(() => {
     dialogo.current?.showModal()
     let vigente = true
-    prepararEnvioPorWhatsapp(poliza, cuota).then(
+    prepararEnvioPorWhatsapp(poliza, cuota, momento).then(
       (preparado) => {
         if (!vigente) return
         setMensaje(preparado)
@@ -88,7 +92,7 @@ export function EnvioPorWhatsapp({
     return () => {
       vigente = false
     }
-  }, [poliza, cuota])
+  }, [poliza, cuota, momento])
 
   useEffect(() => {
     if (estado !== ultimo.current) {
@@ -125,6 +129,7 @@ export function EnvioPorWhatsapp({
         ) : (
           <>
             <input type="hidden" name="poliza" value={listo.poliza.id} />
+            <input type="hidden" name="momento" value={momento ?? ''} />
             <input type="hidden" name="cuota" value={listo.cuota === null ? '' : String(listo.cuota.numero)} />
             <input type="hidden" name="clave" value={clave} />
             <input type="hidden" name="compartir" value={compartir ? 'si' : ''} />
@@ -132,7 +137,7 @@ export function EnvioPorWhatsapp({
             <input type="hidden" name="link" value={link === null ? '' : 'si'} />
             {listo.envios.length > 0 ? (
               <p className="meta">
-                Ya se envió: {listo.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
+                Ya se envió: {listo.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : e.canal === 'WHATSAPP' ? 'por WhatsApp a' : 'marcado a mano:'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
               </p>
             ) : null}
             <div className="formulario-modal">

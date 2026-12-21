@@ -475,3 +475,34 @@ export {
   updatePartyAddress,
 } from './address.ts'
 export type { Address, AddressInput, AddressResult, ClientLocation, LocationResult } from './address.ts'
+
+// Vista Marketing (0060).
+export {
+  CONSENT_CHANNELS,
+  LOST_DAYS,
+  OPPORTUNITY_KINDS,
+  OPPORTUNITY_STATUSES,
+  lastOtherOffer,
+  markMoment,
+  marketingSnapshot,
+  saveConsent,
+  saveDoNotContact,
+  saveOpportunity,
+  saveStrongIncrease,
+} from './marketing.ts'
+export type {
+  ConsentChannel,
+  ConsentInput,
+  LostPolicy,
+  MarketingClient,
+  MarketingOpportunity,
+  MarketingPolicy,
+  MarketingSnapshot,
+  OpenClaim,
+  OpportunityInput,
+  OpportunityKind,
+  OpportunityStatus,
+  RenewalPremium,
+  RenewalTally,
+  UntransferredItem,
+} from './marketing.ts'

@@ -7,6 +7,8 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { enviosDePolizasCon, type DependenciasDeEnvio, type Envio, type MailAlCliente, type PedidoDeEnvio, type ResultadoDeEnvio } from '../envios/mail.ts'
 import { enviarMailDePagoCon, prepararMailDePagoCon } from '../envios/pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from '../envios/renovacion.ts'
+import type { Momento } from '../envios/mail.ts'
+import { enviarMailDeMomentoCon, prepararMailDeMomentoCon } from '../envios/momentos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { admissionConfig, sessionConfig } from '../session/config.ts'
@@ -210,6 +212,19 @@ export const prepararMailDeRenovacion = (principal: Principal, polizaId: string,
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return prepararMailDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, polizaId)
+}
+
+/** El saludo de cumpleaños o la bienvenida por mail, desde Marketing. */
+export const prepararMailDeMomento = (principal: Principal, polizaId: string, momento: Momento, env: Env = process.env): Promise<MailAlCliente> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDeMomentoCon(dependencias(config, baseDeLaApp()), principal, polizaId, momento)
+}
+
+export const enviarMailDeMomento = (principal: Principal, pedido: PedidoDeEnvio, momento: Momento, env: Env = process.env): Promise<ResultadoDeEnvio> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDeMomentoCon(dependencias(config, baseDeLaApp()), principal, pedido, momento)
 }
 
 /** Lo que el envío por WhatsApp usa para compartir la póliza en Drive; `null` si el correo no está configurado. */
