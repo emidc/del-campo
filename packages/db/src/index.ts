@@ -442,6 +442,7 @@ export {
   addVehicle,
   cleanVehicle,
   deleteVehicle,
+  findVehicleByPlate,
   linkVehicle,
   listPolicyVehicles,
   listVehicles,
@@ -451,7 +452,7 @@ export {
   unlinkVehicle,
   updateVehicle,
 } from './vehicle.ts'
-export type { Vehicle, VehicleData, VehicleResult } from './vehicle.ts'
+export type { Vehicle, VehicleData, VehicleOwner, VehicleResult } from './vehicle.ts'
 export {
   TEAM_EVENT_KINDS,
   TIPOS_DE_EVENTO,
