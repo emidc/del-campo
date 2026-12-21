@@ -10,6 +10,8 @@ import { conDatos } from '../acceso/datos.ts'
 import type { DatosDeAutomotor } from '../clientes/automotores.ts'
 import { MENSAJE_DE_AUTOMOTOR, nuevoAutomotorEnPolizaCon, sumarAutomotorAPolizaCon } from '../clientes/automotores.ts'
 import { sql } from '../db.ts'
+import type { Dimension } from './estadisticas-polizas.ts'
+import { DIMENSIONES, estadisticasDePolizasCon } from './estadisticas-polizas.ts'
 import type { PolicyTerms } from '../polizas/edicion.ts'
 import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
@@ -291,4 +293,44 @@ const sumarAutomotores: Herramienta<ContextoPolizas> = {
   },
 }
 
-export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearCliente, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores]
+const esDimension = (v: unknown): v is Dimension => typeof v === 'string' && (DIMENSIONES as readonly string[]).includes(v)
+
+const estadisticasPolizas: Herramienta<ContextoPolizas> = {
+  name: 'estadisticas_polizas',
+  description:
+    'Cuenta las pólizas de la cartera agrupadas por una o más dimensiones, con cantidad y porcentaje: tipo_riesgo, ' +
+    'compania, renovacion (MANUAL o AUTOMATIC), forma_pago, productor, duracion (de la vigencia), estado (el que muestra ' +
+    'la app hoy) y origen (Zoho = importadas; Broker OS = cargadas en la app o por un agente). Cada póliza cuenta una vez, ' +
+    'por su versión actual. Sirve para fundar una inferencia en lo que hace la cartera: por ejemplo, agrupar por ' +
+    'renovacion con filtros tipo_riesgo y compania, y origen Zoho para no contar cargas propias.',
+  soloLectura: true,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      agrupar_por: { type: 'array', items: { type: 'string', enum: [...DIMENSIONES] }, minItems: 1, maxItems: 3 },
+      filtros: {
+        type: 'object',
+        description: 'Valor exacto por dimensión (sin distinguir mayúsculas ni acentos), por ejemplo {"tipo_riesgo": "Automotor", "origen": "Zoho"}',
+        properties: Object.fromEntries(DIMENSIONES.map((d) => [d, { type: 'string' }])),
+        additionalProperties: false,
+      },
+    },
+    required: ['agrupar_por'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const agrupar = a.agrupar_por
+    if (!Array.isArray(agrupar) || agrupar.length === 0 || agrupar.length > 3 || !agrupar.every(esDimension))
+      throw new ErrorDeHerramienta(`"agrupar_por" lleva de 1 a 3 de: ${DIMENSIONES.join(', ')}.`)
+    const crudos = a.filtros ?? {}
+    if (typeof crudos !== 'object' || Array.isArray(crudos)) throw new ErrorDeHerramienta('"filtros" tiene que ser un objeto.')
+    const filtros: Partial<Record<Dimension, string>> = {}
+    for (const [d, v] of Object.entries(crudos)) {
+      if (!esDimension(d) || typeof v !== 'string') throw new ErrorDeHerramienta(`Filtro inválido: ${d}.`)
+      filtros[d] = v.trim()
+    }
+    return estadisticasDePolizasCon(conexion(c), c.principal, agrupar, filtros)
+  },
+}
+
+export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [listarCompanias, crearCliente, crearPoliza, renovarPoliza, registrarRefacturacion, sumarAutomotores, estadisticasPolizas]

@@ -90,6 +90,11 @@ const rechaza = async (promesa: Promise<unknown>, patron: RegExp): Promise<void>
   })
 }
 
+interface Est {
+  readonly total: number
+  readonly grupos: readonly { renovacion: string; origen: string; cantidad: number; porcentaje: number }[]
+}
+
 const alta = {
   prima: '243.731,03',
   premio: '323201.97',
@@ -193,6 +198,41 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', resultado: 'vinculado' }])
       const segunda = await llamar<{ resultados: { patente: string; resultado: string }[] }>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
       assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', resultado: 'ya estaba en la póliza' }])
+    })
+  })
+
+  it('estadisticas_polizas cuenta cada póliza una vez y separa por origen', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const anterior = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', {
+        ...alta,
+        cliente_id: m.empresa,
+        compania_id: m.aseguradora,
+        numero: 'SINT-EST-1',
+        inicio_vigencia: '2026-01-01',
+        fin_vigencia: '2027-01-01',
+        renovacion: 'AUTOMATIC',
+      })
+      await llamar(tx, 'registrar_refacturacion', {
+        ...alta,
+        poliza_id: anterior.poliza_id,
+        desde: '2026-02-01',
+        inicio_vigencia: '2026-01-01',
+        fin_vigencia: '2027-01-01',
+        renovacion: 'AUTOMATIC',
+      })
+      const todas = await llamar<Est>(tx, 'estadisticas_polizas', { agrupar_por: ['renovacion', 'origen'], filtros: { compania: 'aseguradora sintética' } })
+      assert.equal(todas.total, 2)
+      assert.deepEqual(
+        todas.grupos.map((g) => [g.renovacion, g.origen, g.cantidad]).sort(),
+        [
+          ['AUTOMATIC', 'Broker OS', 1],
+          ['MANUAL', 'Zoho', 1],
+        ],
+      )
+      const zoho = await llamar<Est>(tx, 'estadisticas_polizas', { agrupar_por: ['duracion'], filtros: { compania: 'Aseguradora Sintética', origen: 'Zoho' } })
+      assert.deepEqual(zoho.grupos, [{ duracion: 'hasta 6 meses', cantidad: 1, porcentaje: 100 }])
+      await rechaza(llamar(tx, 'estadisticas_polizas', { agrupar_por: ['color'] }), /agrupar_por/)
     })
   })
 
