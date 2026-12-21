@@ -14,7 +14,7 @@ export const PLANTILLAS = {
     '📄 Cuota: {{5}} de {{6}}\n\n🗓️ Vencimiento: {{7}}\n\n💰 Importe: {{8}}\n\n' +
     '📌 Una vez realizado el pago, por favor envíame el comprobante por este mismo medio para que podamos aplicarlo a tu póliza.\n\n' +
     'Quedo a disposición por cualquier consulta. ¡Saludos! 😊',
-  // Enviada a Meta el 18/12/2026: hasta que la aprueben, Meta rechaza el envío y no sale.
+  // Aprobada por Meta el 21/12/2026.
   recordatorio_de_pago_link:
     'Hola {{1}}, 👋\n\nTe escribo para dejarte el detalle de la próxima cuota de tu seguro de {{2}} (Póliza {{3}} - {{4}}):\n\n' +
     '📄 Cuota: {{5}} de {{6}}\n\n🗓️ Vencimiento: {{7}}\n\n💰 Importe: {{8}}\n\n💳 Link de pago: {{9}}\n\n' +
