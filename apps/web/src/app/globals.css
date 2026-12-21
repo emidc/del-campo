@@ -2067,6 +2067,42 @@ button.accion-icono:hover {
   overflow-wrap: anywhere;
 }
 
+/* Comentarios de la póliza con formato: párrafos, viñetas, negrita y resaltado. */
+.nota__texto--formato {
+  white-space: normal;
+  line-height: 1.55;
+}
+
+.nota__texto--formato > :first-child {
+  margin-top: 0;
+}
+
+.nota__texto--formato p,
+.nota__texto--formato ul,
+.nota__texto--formato ol {
+  margin: 0 0 8px;
+}
+
+.nota__texto--formato ul,
+.nota__texto--formato ol {
+  padding-left: 20px;
+}
+
+.nota__texto--formato li + li {
+  margin-top: 2px;
+}
+
+.nota__subtitulo {
+  font-weight: 700;
+}
+
+.nota__texto--formato mark {
+  background: #fff3b0;
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
 .nota--archivada .nota__titulo,
 .nota--archivada .nota__texto {
   color: var(--tinta-suave);

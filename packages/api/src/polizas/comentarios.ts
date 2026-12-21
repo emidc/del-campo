@@ -2,7 +2,7 @@
 // `conDatos`: como `broker_app`, a nombre de quien mira, con RLS decidiendo.
 
 import type { PolicyComment } from '@del-campo/db'
-import { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments } from '@del-campo/db'
+import { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -31,6 +31,19 @@ export const comentarPolizaCon = async (conexion: Conexion, principal: Principal
   return 'guardado'
 }
 
+export const editarComentarioDePolizaCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  policyId: string,
+  id: string,
+  texto: string,
+): Promise<ResultadoDeComentarioDePoliza> => {
+  if (!esUuid(policyId) || !esUuid(id)) return 'inexistente'
+  const limpio = cleanPolicyComment(texto)
+  if (limpio === null) return 'vacio'
+  return (await conDatos(conexion, principal, (tx) => updatePolicyComment(tx, policyId, id, limpio))) ? 'guardado' : 'inexistente'
+}
+
 export const borrarComentarioDePolizaCon = async (conexion: Conexion, principal: Principal, policyId: string, id: string): Promise<ResultadoDeComentarioDePoliza> => {
   if (!esUuid(policyId) || !esUuid(id)) return 'inexistente'
   return (await conDatos(conexion, principal, (tx) => deletePolicyComment(tx, policyId, id))) ? 'guardado' : 'inexistente'
@@ -39,5 +52,7 @@ export const borrarComentarioDePolizaCon = async (conexion: Conexion, principal:
 export const comentariosDePoliza = (principal: Principal, policyId: string): Promise<PolicyComment[]> => comentariosDePolizaCon(sql(), principal, policyId)
 export const comentarPoliza = (principal: Principal, policyId: string, texto: string): Promise<ResultadoDeComentarioDePoliza> =>
   comentarPolizaCon(sql(), principal, policyId, texto)
+export const editarComentarioDePoliza = (principal: Principal, policyId: string, id: string, texto: string): Promise<ResultadoDeComentarioDePoliza> =>
+  editarComentarioDePolizaCon(sql(), principal, policyId, id, texto)
 export const borrarComentarioDePoliza = (principal: Principal, policyId: string, id: string): Promise<ResultadoDeComentarioDePoliza> =>
   borrarComentarioDePolizaCon(sql(), principal, policyId, id)

@@ -283,7 +283,7 @@ export { addPartyNote, cleanNote, deletePartyNote, listPartyNotes, setPartyNoteA
 export type { NoteText, PartyNote } from './party-note.ts'
 
 // Comentarios del equipo en una póliza (0062).
-export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments } from './policy-comment.ts'
+export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from './policy-comment.ts'
 export type { PolicyComment } from './policy-comment.ts'
 
 // Pólizas y contactos editables desde la app (0023).
