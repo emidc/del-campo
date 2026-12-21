@@ -133,6 +133,31 @@ const TIPOS_CON_AUTOMOTORES = new Set(['automotor', 'motovehiculo', 'flota autom
 /** Si una póliza con ese tipo de riesgo lleva la sección Automotores. */
 export const riskTypeHasVehicles = (riskType: string | null): boolean => riskType !== null && TIPOS_CON_AUTOMOTORES.has(sinAcentos(riskType))
 
+export interface VehicleOwner {
+  readonly vehicle: Vehicle
+  readonly ownerName: string | null
+  readonly policies: readonly { readonly policyId: string; readonly policyNumber: string; readonly insurer: string }[]
+}
+
+/** El automotor con esa patente (ya normalizada), su cliente y sus pólizas. `null` si no está en Broker OS. */
+export const findVehicleByPlate = async (sql: QueryExecutor, plate: string): Promise<VehicleOwner | null> => {
+  const [vehicle] = await sql<(Vehicle & { ownerName: string | null })[]>`
+    select v.id, v.party_id as "partyId", v.plate, v.brand, v.model, v.year, coalesce(p.display_name_cache, o.legal_name, pp.first_name || ' ' || pp.last_name) as "ownerName"
+    from vehicle v
+    join party p on p.id = v.party_id
+    left join organization_profile o on o.party_id = p.id
+    left join person_profile pp on pp.party_id = p.id
+    where v.plate = ${plate}`
+  if (vehicle === undefined) return null
+  const policies = await sql<{ policyId: string; policyNumber: string; insurer: string }[]>`
+    select po.id as "policyId", po.policy_number as "policyNumber", i.canonical_name as insurer
+    from policy_vehicle pv join policy po on po.id = pv.policy_id join insurer i on i.id = po.insurer_id
+    where pv.vehicle_id = ${vehicle.id}
+    order by po.created_at`
+  const { ownerName, ...datos } = vehicle
+  return { vehicle: datos, ownerName, policies }
+}
+
 /** El tomador de la póliza: el de la versión abierta o, si no hay, el de la más reciente. */
 export const policyHolder = async (sql: QueryExecutor, policyId: string): Promise<string | null> => {
   const [fila] = await sql<{ holder: string }[]>`
