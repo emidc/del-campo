@@ -1,6 +1,7 @@
 // T-0062 — Las herramientas que Broker OS le ofrece a un agente. Pocas y con nombre de
 // tarea; cada una corre con el usuario dueño del token, por el mismo camino que la app.
 
+import { automotoresDePoliza } from '../clientes/automotores.ts'
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
@@ -123,7 +124,7 @@ const leerCliente: Herramienta<ContextoMcp> = {
 const leerPoliza: Herramienta<ContextoMcp> = {
   name: 'leer_poliza',
   description:
-    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos y referencias a documentos. ' +
+    'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos, automotores vinculados y referencias a documentos. ' +
     'currentVersion.status es el estado guardado; currentVersion.effectiveStatus es el que muestra la app hoy: una ' +
     'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario.',
   soloLectura: true,
@@ -134,13 +135,22 @@ const leerPoliza: Herramienta<ContextoMcp> = {
     additionalProperties: false,
   },
   ejecutar: async ({ principal }, argumentos) => {
-    const vista = await policy(principal, id(argumentos, 'poliza_id'), hoy())
+    const polizaId = id(argumentos, 'poliza_id')
+    const vista = await policy(principal, polizaId, hoy())
     if (vista === null) throw new ErrorDeHerramienta('No existe una póliza con ese id.')
+    const automotores = (await automotoresDePoliza(principal, polizaId)).enLaPoliza.map((v) => ({
+      automotor_id: v.id,
+      patente: v.plate,
+      marca: v.brand,
+      modelo: v.model,
+      anio: v.year,
+    }))
     const actual = vista.detail.currentVersion
-    if (actual === null) return vista.detail
+    if (actual === null) return { ...vista.detail, automotores }
     return {
       ...vista.detail,
       currentVersion: { ...actual, effectiveStatus: effectiveStatus(actual.status, actual.termEndDate, todayInMendoza()) },
+      automotores,
     }
   },
 }
