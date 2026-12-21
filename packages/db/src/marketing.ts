@@ -48,6 +48,9 @@ export interface MarketingClient {
   /** El último saludo de cumpleaños y la bienvenida, por cualquier canal y con cualquier póliza suya. */
   readonly lastBirthday: Date | null
   readonly welcomedAt: Date | null
+  /** El inicio de vigencia más viejo de sus pólizas: desde cuándo es cliente. */
+  readonly clientSince: string | null
+  readonly lastAnniversary: Date | null
   readonly emails: readonly string[]
   readonly phones: readonly string[]
 }
@@ -153,17 +156,19 @@ export const marketingSnapshot = async (sql: QueryExecutor, today: string): Prom
 
   const clients = await sql<(Omit<MarketingClient, 'emails' | 'phones'> & { emails: string[] | null; phones: string[] | null })[]>`
     with tomador as (
-      select v.holder_party_id as party_id, min(p.created_at) as primera, bool_or(p.renewed_from_policy_id is not null) as renueva
+      select v.holder_party_id as party_id, min(p.created_at) as primera, bool_or(p.renewed_from_policy_id is not null) as renueva,
+             min(v.term_start_date) as cliente_desde
       from policy p join policy_version v on v.policy_id = p.id
       group by v.holder_party_id
     ),
     momento as (
       select v.holder_party_id as party_id,
              max(d.sent_at) filter (where d.reason = 'CUMPLEANOS') as cumple,
-             max(d.sent_at) filter (where d.reason = 'BIENVENIDA') as bienvenida
+             max(d.sent_at) filter (where d.reason = 'BIENVENIDA') as bienvenida,
+             max(d.sent_at) filter (where d.reason = 'ANIVERSARIO') as aniversario
       from communication.policy_delivery d
       join policy_version v on v.policy_id = d.policy_id
-      where d.reason in ('CUMPLEANOS', 'BIENVENIDA')
+      where d.reason in ('CUMPLEANOS', 'BIENVENIDA', 'ANIVERSARIO')
       group by v.holder_party_id
     )
     select pa.id as "partyId", pa.kind,
@@ -174,6 +179,7 @@ export const marketingSnapshot = async (sql: QueryExecutor, today: string): Prom
            coalesce(m.do_not_contact, false) as "doNotContact",
            t.primera as "firstPolicyAt", t.renueva as "hasRenewal",
            mo.cumple as "lastBirthday", mo.bienvenida as "welcomedAt",
+           to_char(t.cliente_desde, 'YYYY-MM-DD') as "clientSince", mo.aniversario as "lastAnniversary",
            (select array_agg(c.value order by c.is_primary desc, c.created_at) from contact_point c
             where c.party_id = pa.id and c.channel = 'EMAIL' and c.status = 'ACTIVE' and (c.valid_to is null or c.valid_to > now())) as emails,
            (select array_agg(c.value order by c.is_primary desc, c.created_at) from contact_point c
@@ -362,7 +368,7 @@ export const saveStrongIncrease = async (sql: QueryExecutor, pct: number): Promi
  * Registra un momento saludado por otro medio (teléfono, en persona), con una póliza del
  * cliente. `false` si la póliza no está.
  */
-export const markMoment = async (sql: QueryExecutor, policyId: string, reason: 'CUMPLEANOS' | 'BIENVENIDA'): Promise<boolean> => {
+export const markMoment = async (sql: QueryExecutor, policyId: string, reason: 'CUMPLEANOS' | 'BIENVENIDA' | 'ANIVERSARIO'): Promise<boolean> => {
   const [poliza] = await sql<{ id: string }[]>`select id from policy where id = ${policyId}`
   if (poliza === undefined) return false
   await sql`

@@ -4,6 +4,8 @@ import { describe, it } from 'node:test'
 import type { MarketingClient, MarketingSnapshot } from '@del-campo/db'
 
 import {
+  aniosComoCliente,
+  aniversarios,
   aumento,
   bienvenidas,
   cumpleEnVentana,
@@ -33,6 +35,8 @@ const cliente = (partyId: string, resto: Partial<MarketingClient> = {}): Marketi
   hasRenewal: true,
   lastBirthday: null,
   welcomedAt: null,
+  clientSince: null,
+  lastAnniversary: null,
   emails: [],
   phones: [],
   ...resto,
@@ -131,6 +135,28 @@ describe('momentos', () => {
       ],
     }
     assert.deepEqual(bienvenidas(datos, HOY).map((b) => [b.partyId, b.polizaId, b.desde]), [['nuevo', 'p1', '2026-12-10']], 'con la primera póliza cargada')
+  })
+})
+
+describe('aniversario como cliente', () => {
+  it('saluda a quien cumple un año o más con una póliza vigente y no fue saludado este año', () => {
+    const datos: MarketingSnapshot = {
+      ...vacio,
+      policies: [poliza('ana', 'p1', 'Hogar'), poliza('beto', 'p2', 'Hogar'), poliza('caro', 'p3', 'Hogar'), poliza('nuevo', 'p4', 'Hogar')],
+      clients: [
+        cliente('ana', { kind: 'ORGANIZATION', clientSince: '2021-12-23' }),
+        cliente('beto', { clientSince: '2020-12-22', lastAnniversary: new Date('2026-12-21T12:00:00Z') }),
+        cliente('caro', { clientSince: '2019-12-20' }),
+        cliente('nuevo', { clientSince: '2026-12-22' }),
+        cliente('sinvigente', { clientSince: '2015-12-22' }),
+      ],
+    }
+    assert.deepEqual(
+      aniversarios(datos, HOY).map((a) => [a.partyId, a.dia, a.anios, a.polizaId]),
+      [['ana', '2026-12-23', 5, 'p1']],
+      'beto ya fue saludado, caro cumplió fuera de la ventana, nuevo no llega al año, sinvigente no tiene póliza vigente',
+    )
+    assert.equal(aniosComoCliente('2021-12-23', HOY), 5, 'el de mañana ya cuenta el año que cumple')
   })
 })
 

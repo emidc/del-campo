@@ -194,12 +194,24 @@ describe('vista Marketing', () => {
       await tx`update person_profile set birth_date = ${`1990-${manana.slice(5)}`}::date where party_id = ${m.ana}`
       assert.equal(await marcarMomentoCon(tx, quien, m.polizaDeAna, 'CUMPLEANOS'), 'guardado')
 
-      const vista = await marketingCon(tx, quien, new Date().toISOString().slice(0, 10))
+      const hoy = new Date().toISOString().slice(0, 10)
+      const vista = await marketingCon(tx, quien, hoy)
       assert.deepEqual(vista.bienvenidas, [])
       assert.deepEqual(vista.cumpleanos, [])
+
+      // Cliente desde hace 3 años, mañana.
+      await tx`update policy_version set term_start_date = ${`${String(Number(manana.slice(0, 4)) - 3)}-${manana.slice(5)}`}::date where policy_id = ${m.polizaDeAna}`
+      const conAniversario = await marketingCon(tx, quien, hoy)
+      assert.deepEqual(conAniversario.aniversarios.map((a) => [a.partyId, a.anios, a.polizaId]), [[m.ana, 3, m.polizaDeAna]])
+      const aniversario = await prepararMailDeMomentoCon(deps, quien, m.polizaDeAna, 'ANIVERSARIO')
+      assert.equal(aniversario.estado, 'LISTO')
+      assert.equal(aniversario.asunto, '¡3 años con Del Campo Broker!')
+      assert.equal(await marcarMomentoCon(tx, quien, m.polizaDeAna, 'ANIVERSARIO'), 'guardado')
+      assert.deepEqual((await marketingCon(tx, quien, hoy)).aniversarios, [])
+
       const filas = await tx<{ reason: string; channel: string }[]>`
         select reason, channel from communication.policy_delivery where policy_id = ${m.polizaDeAna} order by sent_at`
-      assert.deepEqual(filas.map((f) => [f.reason, f.channel]), [['BIENVENIDA', 'EMAIL'], ['CUMPLEANOS', 'OTRO']])
+      assert.deepEqual(filas.map((f) => [f.reason, f.channel]), [['BIENVENIDA', 'EMAIL'], ['CUMPLEANOS', 'OTRO'], ['ANIVERSARIO', 'OTRO']])
     })
   })
 })

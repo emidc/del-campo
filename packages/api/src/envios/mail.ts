@@ -39,8 +39,9 @@ export type Motivo =
   | { readonly tipo: 'PAGO'; readonly cuota: number }
   | { readonly tipo: 'CUMPLEANOS' }
   | { readonly tipo: 'BIENVENIDA' }
+  | { readonly tipo: 'ANIVERSARIO' }
 
-export type Momento = 'CUMPLEANOS' | 'BIENVENIDA'
+export type Momento = 'CUMPLEANOS' | 'BIENVENIDA' | 'ANIVERSARIO'
 
 export interface Envio {
   /** `OTRO`: un momento que el equipo marcó a mano, sin enviarlo desde Broker OS. */
@@ -184,6 +185,8 @@ export interface PolizaDelEnvio {
   readonly fin: string
   readonly formaDePago: string | null
   readonly moneda: string | null
+  /** El inicio de vigencia más viejo de las pólizas del tomador: desde cuándo es cliente. */
+  readonly clienteDesde: string
 }
 
 /** Lo que se lee de la póliza para escribirle al cliente. */
@@ -248,14 +251,14 @@ const telefonosDeWhatsapp = (valores: readonly string[]): { telefonos: TelefonoD
   return { telefonos, descartados }
 }
 
-/** Un saludo de cumpleaños cuenta para el de este año: el del año pasado no se muestra. */
-const DIAS_DE_UN_CUMPLEANOS = 30
+/** Un saludo de cumpleaños o aniversario cuenta para el de este año: el del año pasado no se muestra. */
+const DIAS_DE_UN_SALUDO = 30
 
 const delMotivo = (motivo: Motivo) => (e: Envio) =>
   motivo.tipo === 'PAGO'
     ? e.motivo === 'PAGO' && e.cuota === motivo.cuota
-    : motivo.tipo === 'CUMPLEANOS'
-      ? e.motivo === 'CUMPLEANOS' && Date.now() - e.en.getTime() < DIAS_DE_UN_CUMPLEANOS * 86_400_000
+    : motivo.tipo === 'CUMPLEANOS' || motivo.tipo === 'ANIVERSARIO'
+      ? e.motivo === motivo.tipo && Date.now() - e.en.getTime() < DIAS_DE_UN_SALUDO * 86_400_000
       : e.motivo === motivo.tipo
 
 /**
@@ -274,7 +277,9 @@ export const leerPoliza = (conexion: Conexion, principal: Principal, polizaId: s
                as cliente,
              pp.first_name as "nombreDePila", v.product_reference as riesgo,
              to_char(v.term_start_date, 'YYYY-MM-DD') as inicio, to_char(v.term_end_date, 'YYYY-MM-DD') as fin,
-             v.payment_method as "formaDePago", v.currency as moneda
+             v.payment_method as "formaDePago", v.currency as moneda,
+             (select to_char(min(x.term_start_date), 'YYYY-MM-DD') from public.policy_version x
+              where x.holder_party_id = v.holder_party_id) as "clienteDesde"
       from public.policy p
       join public.insurer i on i.id = p.insurer_id
       join lateral (

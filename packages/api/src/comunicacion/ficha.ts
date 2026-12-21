@@ -72,7 +72,9 @@ const motivoDeEnvio = (motivo: string, cuota: number | null): string =>
       ? 'Saludo de cumpleaños'
       : motivo === 'BIENVENIDA'
         ? 'Bienvenida'
-        : 'Póliza renovada enviada'
+        : motivo === 'ANIVERSARIO'
+          ? 'Aniversario como cliente'
+          : 'Póliza renovada enviada'
 
 /**
  * La comunicación de un cliente desde `desde`: WhatsApp de sus teléfonos y correos de su ficha.

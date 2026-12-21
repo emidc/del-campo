@@ -155,6 +155,24 @@ export const mailDeCumpleanos = (d: { readonly saludo: string; readonly firma: s
   ].join('\n'),
 })
 
+/** «1 año», «5 años». */
+export const textoDeAnios = (anios: number): string => (anios === 1 ? '1 año' : `${String(anios)} años`)
+
+/** El aniversario como cliente de Del Campo: un agradecimiento, sin venta. */
+export const mailDeAniversario = (d: { readonly saludo: string; readonly anios: number; readonly firma: string | null }): { readonly asunto: string; readonly cuerpo: string } => ({
+  asunto: `¡${textoDeAnios(d.anios)} con Del Campo Broker!`,
+  cuerpo: [
+    d.saludo === '' ? 'Hola:' : `Hola, ${d.saludo}:`,
+    '',
+    `Por estos días se cumplen ${textoDeAnios(d.anios)} desde que nos confiaste tu primer seguro. ¡Gracias por elegirnos todo este tiempo!`,
+    '',
+    'Seguimos a disposición para lo que necesites: respondé este correo o escribinos por WhatsApp al ' + WHATSAPP_DE_DEL_CAMPO + '.',
+    '',
+    'Un abrazo,',
+    ...cierre(d.firma),
+  ].join('\n'),
+})
+
 export interface DatosDeBienvenida {
   readonly saludo: string
   readonly riesgo: string | null

@@ -33,6 +33,9 @@ export const PLANTILLAS = {
     'Te dejamos lo esencial:\n🚨 Si tenés un siniestro, avisanos por este WhatsApp dentro de los 3 días, como pide la Ley de Seguros. ' +
     'Te acompañamos con la denuncia.\n💬 Para consultas o cambios, escribinos por acá cuando quieras.\n\n' +
     'Guardá este número para tenerlo a mano.\n{{5}}, de Del Campo · Gestión de riesgos',
+  aniversario_cliente:
+    'Hola {{1}} 🎉 Hoy se cumplen {{2}} con Del Campo Broker. ¡Gracias por confiar en nosotros todo este tiempo! 🙌\n\n' +
+    'Seguimos a disposición para lo que necesites.\n{{3}}, de Del Campo · Gestión de riesgos',
 } as const
 
 export type NombreDePlantilla = keyof typeof PLANTILLAS

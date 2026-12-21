@@ -23,14 +23,15 @@ import { sql } from '../db.ts'
 import type { Momento } from '../envios/mail.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
-import type { Bienvenida, Cumpleanos, EnRiesgo, Oportunidad, Resultados } from './reglas.ts'
-import { DIAS_ENTRE_OFERTAS, bienvenidas, cumpleanos, enRiesgo, oportunidades, resultados } from './reglas.ts'
+import type { Aniversario, Bienvenida, Cumpleanos, EnRiesgo, Oportunidad, Resultados } from './reglas.ts'
+import { DIAS_ENTRE_OFERTAS, aniversarios, bienvenidas, cumpleanos, enRiesgo, oportunidades, resultados } from './reglas.ts'
 
 export interface Marketing {
   readonly hoy: string
   readonly umbral: number
   readonly cumpleanos: readonly Cumpleanos[]
   readonly bienvenidas: readonly Bienvenida[]
+  readonly aniversarios: readonly Aniversario[]
   readonly oportunidades: readonly Oportunidad[]
   readonly enRiesgo: readonly EnRiesgo[]
   readonly resultados: Resultados
@@ -44,6 +45,7 @@ export const marketingCon = async (conexion: Conexion, principal: Principal, hoy
     umbral: datos.strongIncreasePct,
     cumpleanos: cumpleanos(datos, hoy),
     bienvenidas: bienvenidas(datos, hoy),
+    aniversarios: aniversarios(datos, hoy),
     oportunidades: oportunidades(datos, hoy, riesgo),
     enRiesgo: riesgo,
     resultados: resultados(datos, hoy),
