@@ -164,7 +164,7 @@ export function EnvioPorWhatsapp({
                   />
                   <span>
                     Con link de pago
-                    <span className="meta"> · Agrega al mensaje el link para pagar. Hasta que Meta apruebe la plantilla, el envío no sale.</span>
+                    <span className="meta"> · Agrega al mensaje el link para pagar.</span>
                   </span>
                 </label>
               )}
