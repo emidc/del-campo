@@ -90,6 +90,11 @@ const rechaza = async (promesa: Promise<unknown>, patron: RegExp): Promise<void>
   })
 }
 
+interface Est {
+  readonly total: number
+  readonly grupos: readonly { renovacion: string; origen: string; cantidad: number; porcentaje: number }[]
+}
+
 interface Resultados {
   readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
 }
@@ -225,6 +230,63 @@ describe('herramientas MCP de alta de pólizas', () => {
         ['SINT-FLOTA-1'],
       )
       assert.deepEqual(await llamar(tx, 'buscar_automotor', { patente: 'ZZ999ZZ' }), { patente: 'ZZ999ZZ', encontrado: false })
+    })
+  })
+
+  it('estadisticas_polizas cuenta cada póliza una vez y separa por origen', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const anterior = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', {
+        ...alta,
+        cliente_id: m.empresa,
+        compania_id: m.aseguradora,
+        numero: 'SINT-EST-1',
+        inicio_vigencia: '2026-01-01',
+        fin_vigencia: '2027-01-01',
+        renovacion: 'AUTOMATIC',
+      })
+      await llamar(tx, 'registrar_refacturacion', {
+        ...alta,
+        poliza_id: anterior.poliza_id,
+        desde: '2026-02-01',
+        inicio_vigencia: '2026-01-01',
+        fin_vigencia: '2027-01-01',
+        renovacion: 'AUTOMATIC',
+      })
+      const todas = await llamar<Est>(tx, 'estadisticas_polizas', { agrupar_por: ['renovacion', 'origen'], filtros: { compania: 'aseguradora sintética' } })
+      assert.equal(todas.total, 2)
+      assert.deepEqual(
+        todas.grupos.map((g) => [g.renovacion, g.origen, g.cantidad]).sort(),
+        [
+          ['AUTOMATIC', 'Broker OS', 1],
+          ['MANUAL', 'Zoho', 1],
+        ],
+      )
+      const zoho = await llamar<Est>(tx, 'estadisticas_polizas', { agrupar_por: ['duracion'], filtros: { compania: 'Aseguradora Sintética', origen: 'Zoho' } })
+      assert.deepEqual(zoho.grupos, [{ duracion: 'hasta 6 meses', cantidad: 1, porcentaje: 100 }])
+      await rechaza(llamar(tx, 'estadisticas_polizas', { agrupar_por: ['color'] }), /agrupar_por/)
+    })
+  })
+
+  it('actualizar_cliente completa datos vacíos, no pisa los cargados y no repite documentos', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const persona = async (nombre: string, dni: string | null): Promise<string> => {
+        const id = uno(await tx<{ id: string }[]>`insert into party (kind, display_name_cache) values ('PERSON', ${nombre}) returning id`).id
+        await tx`insert into person_profile (party_id, first_name, last_name, dni) values (${id}, ${nombre}, 'Sintético', ${dni})`
+        return id
+      }
+      const sinDni = await persona('Ana', null)
+      await persona('Beto', '30111222')
+      const r = await llamar<{ completados: string[] }>(tx, 'actualizar_cliente', { cliente_id: sinDni, dni: '28.999.111', fecha_nacimiento: '1980-05-02' })
+      assert.deepEqual(r.completados, ['DNI', 'fecha de nacimiento'])
+      assert.equal(uno(await tx<{ dni: string }[]>`select dni from person_profile where party_id = ${sinDni}`).dni, '28999111')
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: sinDni, dni: '28999112' }), /ya tiene DNI 28999111/)
+      const otra = await persona('Ceci', null)
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: otra, dni: '30111222' }), /ya es de Beto/)
+      await rechaza(llamar(tx, 'actualizar_cliente', { cliente_id: m.empresa, dni: '30111222' }), /es una empresa/)
+      const cuit = await llamar<{ completados: string[] }>(tx, 'actualizar_cliente', { cliente_id: m.empresa, cuit: '30-70604692-1' })
+      assert.deepEqual(cuit.completados, ['CUIT'])
     })
   })
 
