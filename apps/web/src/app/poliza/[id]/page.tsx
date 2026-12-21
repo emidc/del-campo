@@ -2,6 +2,7 @@ import {
   ENDORSEMENT_KINDS,
   automotoresDePoliza,
   cancelOption,
+  comentariosDePoliza,
   cuotasDePoliza,
   effectiveStatus,
   latestBatch,
@@ -21,12 +22,13 @@ import { FilaDeAutomotorEnPoliza, SumarAutomotor } from '@/app/_automotores/Auto
 import { Cuotas } from '@/app/_cuotas/Cuotas'
 import { CampoEditable, EliminarConDialogo } from '@/app/_componentes/Edicion'
 import { fechaDeHoy } from '@/lib/criterios'
-import { estadoDePoliza, estadoDocumental, fecha, importe, importeEditable, tipoDeEndoso } from '@/lib/formato'
+import { estadoDePoliza, fecha, importe, importeEditable, instante, tipoDeEndoso } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { anular, editarCampo, eliminar } from '../acciones'
 
 import { AgregarEndoso } from './AgregarEndoso'
+import { Comentarios } from './Comentarios'
 import { EditarEndoso } from './EditarEndoso'
 import { EstadoAnulable } from './EstadoAnulable'
 import { HistorialPorPartes } from './HistorialPorPartes'
@@ -49,7 +51,7 @@ export default async function PolizaPage({
   const asOf = fechaDeHoy()
   const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
   desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
-  const [lote, vista, automotores, cuotas, siguiente, registro] = await consultar(
+  const [lote, vista, automotores, cuotas, siguiente, registro, comentarios] = await consultar(
     Promise.all([
       latestBatch(principal),
       policy(principal, id, asOf),
@@ -57,6 +59,7 @@ export default async function PolizaPage({
       cuotasDePoliza(principal, id),
       siguienteEndoso(principal, id),
       siniestralidad(principal, { policyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
+      comentariosDePoliza(principal, id),
     ]),
   )
   if (vista === null) notFound()
@@ -327,6 +330,11 @@ export default async function PolizaPage({
         </section>
       ) : null}
 
+      <Comentarios
+        poliza={detail.policyId}
+        comentarios={comentarios.map((c) => ({ id: c.id, texto: c.body, meta: `${c.author ?? 'Sin autor'} · ${instante(c.createdAt)}` }))}
+      />
+
       <div className="encabezado-tarjeta">
         <h2>Historial de versiones</h2>
         {actual === undefined || !editable ? null : (
@@ -429,65 +437,6 @@ export default async function PolizaPage({
           </tr>
         ))}
       />
-
-      <h2>Vínculos documentales registrados</h2>
-      {detail.documents.length === 0 ? (
-        <p className="estado">
-          No hay vínculos registrados para esta póliza. La póliza se muestra igual: la
-          falta de vínculo no la oculta (INV-019).
-        </p>
-      ) : (
-        <div className="desborde">
-          <table>
-            <thead>
-              <tr>
-                <th>Tipo</th>
-                <th>Clase de documento</th>
-                <th>Conciliación</th>
-                <th>Visto por última vez</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.documents.map((documento) => (
-                <tr key={documento.id}>
-                  <td>{documento.driveItemType === 'FILE' ? 'Archivo' : 'Carpeta'}</td>
-                  <td>{guion(documento.documentKind)}</td>
-                  <td>{estadoDocumental(documento.reconciliationStatus)}</td>
-                  <td>{fecha(documento.lastSeenAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <h2>Referencias del origen sin resolver</h2>
-      {detail.documentReferences.length === 0 ? (
-        <p className="meta">Ninguna.</p>
-      ) : (
-        <div className="desborde">
-          <table>
-            <thead>
-              <tr>
-                <th>Origen</th>
-                <th>Entidad</th>
-                <th>Estado</th>
-                <th>Motivo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.documentReferences.map((referencia) => (
-                <tr key={referencia.id}>
-                  <td>{referencia.sourceSystem}</td>
-                  <td>{referencia.sourceEntityType}</td>
-                  <td>{estadoDocumental(referencia.resolutionStatus)}</td>
-                  <td>{guion(referencia.unresolvedReason)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </main>
   )
 }

@@ -4,12 +4,12 @@
 // «Ver notas archivadas»), desarchivarla y eliminarla. Los botones de una nota aparecen al
 // tocarla; los mails y las direcciones web del texto se pueden abrir.
 
-import type { ReactNode } from 'react'
 import { useActionState, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import type { Resultado } from '@/app/_componentes/Edicion'
 import { IconoMas } from '@/app/_componentes/Iconos'
+import { conVinculos } from '@/app/_componentes/vinculos'
 
 import { borrarNota, cambiarArchivoDeNota, guardarNota } from './acciones-notas'
 
@@ -36,20 +36,6 @@ const MensajeDeError = ({ estado }: { readonly estado: Resultado }) =>
       {estado.error}
     </p>
   ) : null
-
-const ENLACE = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?]|www\.[^\s<>()]+[^\s<>().,;:!?]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g
-
-/** El texto con sus mails y direcciones web como vínculos. */
-const conVinculos = (texto: string): ReactNode[] =>
-  texto.split(ENLACE).map((parte, i) => {
-    if (i % 2 === 0) return parte
-    const href = parte.includes('@') && !parte.includes('/') ? `mailto:${parte}` : parte.startsWith('www.') ? `https://${parte}` : parte
-    return (
-      <a key={i} href={href} target={href.startsWith('mailto:') ? undefined : '_blank'} rel="noreferrer">
-        {parte}
-      </a>
-    )
-  })
 
 /** Título y texto de una nota, para escribirla o editarla. */
 function FormularioDeNota({ parte, nota, onCancelar }: { readonly parte: string; readonly nota?: NotaDeFicha; readonly onCancelar: () => void }) {

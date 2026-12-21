@@ -360,6 +360,15 @@ export type { Address, AddressInput, AddressResult, ClientLocation, ResultadoDeU
 export { MENSAJE_DE_NOTA, agregarNota, archivarNota, editarNota, eliminarNota, notasDeCliente } from './clientes/notas.ts'
 export type { PartyNote, ResultadoDeNota } from './clientes/notas.ts'
 
+// Comentarios del equipo en una póliza (0062).
+export {
+  MENSAJE_DE_COMENTARIO_DE_POLIZA,
+  borrarComentarioDePoliza,
+  comentarPoliza,
+  comentariosDePoliza,
+} from './polizas/comentarios.ts'
+export type { PolicyComment, ResultadoDeComentarioDePoliza } from './polizas/comentarios.ts'
+
 // Accesos de los productores a los portales de las compañías (0056).
 export {
   MENSAJE_DE_ACCESO,
