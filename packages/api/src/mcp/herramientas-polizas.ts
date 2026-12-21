@@ -3,8 +3,21 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import type { VehicleOwner } from '@del-campo/db'
-import { convertProspect, createProspect, findVehicleByPlate, listActiveInsurers, listPolicyVehicles, normalizePlate, policyHolder } from '@del-campo/db'
+import type { PartyEditResult, VehicleOwner } from '@del-campo/db'
+import {
+  convertProspect,
+  createProspect,
+  findVehicleByPlate,
+  listActiveInsurers,
+  listPolicyVehicles,
+  normalizePlate,
+  policyHolder,
+  todayInMendoza,
+  updateOrganizationCuit,
+  updatePersonBirthDate,
+  updatePersonCuil,
+  updatePersonDni,
+} from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
 import { conDatos } from '../acceso/datos.ts'
@@ -163,6 +176,118 @@ const crearCliente: Herramienta<ContextoPolizas> = {
           throw new Rechazo(`Ya existe ${r.displayName} con ${r.field} ${r.value} (cliente_id ${r.partyId}). Usar ese cliente.`)
         if (r.kind !== 'ok') throw new Rechazo('No se pudo dar de alta al cliente.')
         return { cliente_id: alta.partyId }
+      })
+    } catch (error) {
+      if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
+      throw error
+    }
+  },
+}
+
+const soloDigitos = (valor: string): string => valor.replace(/[\s.-]/g, '')
+
+interface Perfil {
+  readonly kind: 'PERSON' | 'ORGANIZATION'
+  readonly dni: string | null
+  readonly cuil: string | null
+  readonly nacimiento: string | null
+  readonly cuit: string | null
+}
+
+const actualizarCliente: Herramienta<ContextoPolizas> = {
+  name: 'actualizar_cliente',
+  description:
+    'Completa datos que le faltan a un cliente que ya existe, para no crear un duplicado: DNI, CUIL y fecha de ' +
+    'nacimiento de una persona; CUIT de una empresa. Sólo llena campos vacíos: si el cliente ya tiene otro valor, no lo ' +
+    'cambia (eso se corrige en la app). Rechaza un DNI, CUIL o CUIT que ya tiene otro cliente. Llamarla sólo después de ' +
+    'que la persona aprobó el dato.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cliente_id: { type: 'string' },
+      dni: { type: 'string', description: 'Persona' },
+      cuil: { type: 'string', description: 'Persona, 11 dígitos' },
+      fecha_nacimiento: { type: 'string', description: 'Persona, AAAA-MM-DD' },
+      cuit: { type: 'string', description: 'Empresa, 11 dígitos' },
+    },
+    required: ['cliente_id'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const cliente = id(a, 'cliente_id')
+    const pedido = {
+      dni: soloDigitos(texto(a, 'dni')),
+      cuil: soloDigitos(texto(a, 'cuil')),
+      nacimiento: texto(a, 'fecha_nacimiento'),
+      cuit: soloDigitos(texto(a, 'cuit')),
+    }
+    if (Object.values(pedido).every((v) => v === '')) throw new ErrorDeHerramienta('No hay ningún dato para completar.')
+    try {
+      return await conDatos(conexion(c), c.principal, async (tx) => {
+        const [perfil] = await tx<Perfil[]>`
+          select p.kind, pp.dni, pp.cuil, pp.birth_date::text as nacimiento, o.cuit
+          from party p
+          left join person_profile pp on pp.party_id = p.id
+          left join organization_profile o on o.party_id = p.id
+          where p.id = ${cliente} and p.status = 'ACTIVE'`
+        if (perfil === undefined) throw new Rechazo('No existe un cliente con ese id.')
+        const esPersona = perfil.kind === 'PERSON'
+        if (esPersona && pedido.cuit !== '') throw new Rechazo('El cliente es una persona: va DNI o CUIL, no CUIT.')
+        if (!esPersona && (pedido.dni !== '' || pedido.cuil !== '' || pedido.nacimiento !== ''))
+          throw new Rechazo('El cliente es una empresa: sólo se completa el CUIT.')
+
+        const completados: string[] = []
+        const sinCambios: string[] = []
+        const completar = async (
+          campo: string,
+          nuevo: string,
+          actual: string | null,
+          enOtro: () => Promise<readonly { id: string; nombre: string | null }[]>,
+          guardar: () => Promise<PartyEditResult>,
+        ): Promise<void> => {
+          if (nuevo === '') return
+          if (actual !== null && actual !== '') {
+            if (soloDigitos(actual) === soloDigitos(nuevo)) sinCambios.push(campo)
+            else throw new Rechazo(`El cliente ya tiene ${campo} ${actual}. No se cambia desde acá: se corrige en la app.`)
+            return
+          }
+          const [otro] = await enOtro()
+          if (otro !== undefined) throw new Rechazo(`El ${campo} ${nuevo} ya es de ${otro.nombre ?? 'otro cliente'} (cliente_id ${otro.id}).`)
+          const r = await guardar()
+          if (r.kind === 'invalid') throw new Rechazo(r.message)
+          if (r.kind === 'not_found') throw new Rechazo('No existe un cliente con ese id.')
+          completados.push(campo)
+        }
+        await completar(
+          'DNI',
+          pedido.dni,
+          perfil.dni,
+          () => tx<{ id: string; nombre: string | null }[]>`select party_id as id, (select display_name_cache from party where id = party_id) as nombre from person_profile where dni = ${pedido.dni} and party_id <> ${cliente}`,
+          () => updatePersonDni(tx, cliente, pedido.dni),
+        )
+        await completar(
+          'CUIL',
+          pedido.cuil,
+          perfil.cuil,
+          () => tx<{ id: string; nombre: string | null }[]>`select party_id as id, (select display_name_cache from party where id = party_id) as nombre from person_profile where cuil = ${pedido.cuil} and party_id <> ${cliente}`,
+          () => updatePersonCuil(tx, cliente, pedido.cuil),
+        )
+        await completar(
+          'fecha de nacimiento',
+          pedido.nacimiento,
+          perfil.nacimiento,
+          () => Promise.resolve([]),
+          () => updatePersonBirthDate(tx, cliente, pedido.nacimiento, todayInMendoza()),
+        )
+        await completar(
+          'CUIT',
+          pedido.cuit,
+          perfil.cuit,
+          () => tx<{ id: string; nombre: string | null }[]>`select party_id as id, (select display_name_cache from party where id = party_id) as nombre from organization_profile where cuit = ${pedido.cuit} and party_id <> ${cliente}`,
+          () => updateOrganizationCuit(tx, cliente, pedido.cuit),
+        )
+        return { cliente_id: cliente, completados, sin_cambios: sinCambios }
       })
     } catch (error) {
       if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
@@ -382,6 +507,7 @@ const estadisticasPolizas: Herramienta<ContextoPolizas> = {
 export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
   listarCompanias,
   crearCliente,
+  actualizarCliente,
   crearPoliza,
   renovarPoliza,
   registrarRefacturacion,
