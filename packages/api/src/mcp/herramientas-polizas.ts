@@ -5,6 +5,8 @@
 
 import type { PartyEditResult, VehicleOwner } from '@del-campo/db'
 import {
+  addPolicyComment,
+  cleanPolicyComment,
   convertProspect,
   createProspect,
   findVehicleByPlate,
@@ -504,6 +506,37 @@ const estadisticasPolizas: Herramienta<ContextoPolizas> = {
   },
 }
 
+const comentarPoliza: Herramienta<ContextoPolizas> = {
+  name: 'comentar_poliza',
+  description:
+    'Agrega un comentario del equipo a la ficha de una póliza, firmado con el usuario que conectó el agente y la fecha ' +
+    'de hoy. Para dejar los pendientes administrativos que se detectaron al cargarla (inspecciones, datos a verificar, ' +
+    'superposiciones). Hasta 5.000 caracteres. Llamarla sólo con el texto que la persona aprobó.',
+  soloLectura: false,
+  inputSchema: {
+    type: 'object',
+    properties: { poliza_id: { type: 'string' }, texto: { type: 'string' } },
+    required: ['poliza_id', 'texto'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const poliza = id(a, 'poliza_id')
+    const limpio = cleanPolicyComment(texto(a, 'texto'))
+    if (limpio === null) throw new ErrorDeHerramienta('El comentario va con texto, hasta 5.000 caracteres.')
+    try {
+      return await conDatos(conexion(c), c.principal, async (tx) => {
+        const [existe] = await tx`select 1 from policy where id = ${poliza}`
+        if (existe === undefined) throw new Rechazo('No existe una póliza con ese id.')
+        return { comentario_id: await addPolicyComment(tx, poliza, limpio) }
+      })
+    } catch (error) {
+      if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
+      if ((error as { code?: unknown }).code === '42501') throw new ErrorDeHerramienta('Tu usuario no puede comentar pólizas.')
+      throw error
+    }
+  },
+}
+
 export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
   listarCompanias,
   crearCliente,
@@ -513,5 +546,6 @@ export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
   registrarRefacturacion,
   buscarAutomotor,
   sumarAutomotores,
+  comentarPoliza,
   estadisticasPolizas,
 ]
