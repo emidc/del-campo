@@ -16,7 +16,7 @@ import { EnvioPorMail } from '../renovaciones/EnvioPorMail'
 import { EnvioPorWhatsapp } from '../renovaciones/EnvioPorWhatsapp'
 import { guardarOportunidad, guardarPermisoDeOfertas, guardarUmbralDeAumento, marcarComoSaludado } from './acciones'
 
-const NOMBRE_DEL_MOMENTO: Readonly<Record<Momento, string>> = { CUMPLEANOS: 'el saludo de cumpleaños', BIENVENIDA: 'la bienvenida' }
+const NOMBRE_DEL_MOMENTO: Readonly<Record<Momento, string>> = { CUMPLEANOS: 'el saludo de cumpleaños', BIENVENIDA: 'la bienvenida', ANIVERSARIO: 'el saludo de aniversario' }
 
 export function AccionesDeMomento({
   poliza,

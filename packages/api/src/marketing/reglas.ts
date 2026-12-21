@@ -93,6 +93,21 @@ export interface Cumpleanos {
   readonly conCelular: boolean
 }
 
+export interface Aniversario {
+  readonly partyId: string
+  readonly nombre: string
+  /** El día de la ventana en que cumple años como cliente. */
+  readonly dia: string
+  readonly anios: number
+  /** Desde cuándo es cliente: el inicio de su primera póliza. */
+  readonly desde: string
+  /** Una póliza vigente suya, para el modal de envío. */
+  readonly polizaId: string
+  readonly responsable: string | null
+  readonly conMail: boolean
+  readonly conCelular: boolean
+}
+
 export interface Bienvenida {
   readonly partyId: string
   readonly nombre: string
@@ -111,7 +126,7 @@ export interface Bienvenida {
 
 /** Días después de la primera póliza en que todavía se da la bienvenida. */
 export const DIAS_DE_BIENVENIDA = 14
-/** Un saludo de cumpleaños de este año: el de hace un año ya no cuenta. */
+/** Un saludo de cumpleaños o aniversario de este año: el de hace un año ya no cuenta. */
 const DIAS_DE_UN_SALUDO = 30
 
 const tieneMail = (c: MarketingClient): boolean => c.emails.some((m) => esDireccion(m.trim().toLowerCase()))
@@ -145,6 +160,43 @@ export const cumpleanos = (datos: MarketingSnapshot, hoy: string): Cumpleanos[] 
     })
   }
   return lista.sort((a, b) => a.dia.localeCompare(b.dia) || a.nombre.localeCompare(b.nombre, 'es'))
+}
+
+/**
+ * Los años como cliente que se cumplen cerca de `hoy` (la ventana de cumpleaños): cuenta
+ * redondeando, así el saludo de mañana ya dice el año que cumple.
+ */
+export const aniosComoCliente = (desde: string, hoy: string): number => Math.round(diasEntre(desde, hoy) / 365.2425)
+
+/**
+ * Quien cumple años como cliente en la ventana de cumpleaños, contado desde el inicio de su
+ * primera póliza. Con una póliza vigente y al menos un año.
+ */
+export const aniversarios = (datos: MarketingSnapshot, hoy: string): Aniversario[] => {
+  const { desde, hasta } = ventanaDeCumpleanos(hoy)
+  const vigentes = porCliente(datos.policies)
+  const lista: Aniversario[] = []
+  for (const c of datos.clients) {
+    const poliza = vigentes.get(c.partyId)?.[0]
+    if (c.clientSince === null || c.doNotContact || poliza === undefined) continue
+    if (c.lastAnniversary !== null && diasEntre(diaDe(c.lastAnniversary), hoy) < DIAS_DE_UN_SALUDO) continue
+    const dia = cumpleEnVentana(c.clientSince, desde, hasta)
+    if (dia === null) continue
+    const anios = Number(dia.slice(0, 4)) - Number(c.clientSince.slice(0, 4))
+    if (anios < 1) continue
+    lista.push({
+      partyId: c.partyId,
+      nombre: c.name,
+      dia,
+      anios,
+      desde: c.clientSince,
+      polizaId: poliza.policyId,
+      responsable: c.responsible,
+      conMail: tieneMail(c),
+      conCelular: tieneCelular(c),
+    })
+  }
+  return lista.sort((a, b) => a.dia.localeCompare(b.dia) || b.anios - a.anios || a.nombre.localeCompare(b.nombre, 'es'))
 }
 
 /**

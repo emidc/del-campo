@@ -1,4 +1,4 @@
-import type { Bienvenida, Cumpleanos, EnRiesgo, OpportunityKind, Senal, Tasa } from '@del-campo/api'
+import type { Aniversario, Bienvenida, Cumpleanos, EnRiesgo, OpportunityKind, Senal, Tasa } from '@del-campo/api'
 import {
   DIAS_DE_BIENVENIDA,
   DIAS_DE_CONVERSION,
@@ -96,6 +96,51 @@ function Cumpleanos({ lista, hoy }: { readonly lista: readonly Cumpleanos[]; rea
                   <td>{c.responsable ?? '—'}</td>
                   <td>
                     <AccionesDeMomento poliza={c.polizaId} momento="CUMPLEANOS" cliente={c.nombre} conMail={c.conMail} conCelular={c.conCelular} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function Aniversarios({ lista, hoy }: { readonly lista: readonly Aniversario[]; readonly hoy: string }) {
+  return (
+    <section className="tarjeta">
+      <h2>Aniversario como cliente ({lista.length})</h2>
+      <p className="meta">Cumplen años con Del Campo, desde el inicio de su primera póliza. Con una póliza vigente. Sin venta.</p>
+      {lista.length === 0 ? (
+        <p className="estado">No hay aniversarios para saludar.</p>
+      ) : (
+        <div className="desborde">
+          <table>
+            <thead>
+              <tr>
+                <th>Cuándo</th>
+                <th>Cliente</th>
+                <th>Responsable</th>
+                <th>Saludar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.map((a) => (
+                <tr key={a.partyId}>
+                  <td>
+                    {cuandoCumple(a.dia, hoy)} · {fecha(a.dia).slice(0, 5)}
+                  </td>
+                  <td>
+                    <Link href={`/parte/${a.partyId}`}>{a.nombre}</Link>{' '}
+                    <span className="meta">
+                      · {a.anios === 1 ? '1 año' : `${String(a.anios)} años`} (desde {fecha(a.desde)})
+                    </span>
+                    <Contacto mail={a.conMail} celular={a.conCelular} />
+                  </td>
+                  <td>{a.responsable ?? '—'}</td>
+                  <td>
+                    <AccionesDeMomento poliza={a.polizaId} momento="ANIVERSARIO" cliente={a.nombre} conMail={a.conMail} conCelular={a.conCelular} />
                   </td>
                 </tr>
               ))}
@@ -265,7 +310,7 @@ export default async function MarketingPage({
   const [lote, datos] = await consultar(Promise.all([latestBatch(principal), marketing(principal)]))
   const r = datos.resultados
   const cuentas: Readonly<Record<Pestana, number | null>> = {
-    momentos: datos.cumpleanos.length + datos.bienvenidas.length,
+    momentos: datos.cumpleanos.length + datos.aniversarios.length + datos.bienvenidas.length,
     oportunidades: datos.oportunidades.filter((o) => o.estado === 'NUEVA').length,
     riesgo: datos.enRiesgo.length,
     resultados: null,
@@ -301,6 +346,7 @@ export default async function MarketingPage({
       {pestana === 'momentos' ? (
         <>
           <Cumpleanos lista={datos.cumpleanos} hoy={datos.hoy} />
+          <Aniversarios lista={datos.aniversarios} hoy={datos.hoy} />
           <Bienvenidas lista={datos.bienvenidas} hoy={datos.hoy} />
         </>
       ) : null}

@@ -603,5 +603,5 @@ export {
   NOMBRES_DE_OPORTUNIDAD,
   ventanaDeCumpleanos,
 } from './marketing/reglas.ts'
-export type { Bienvenida, Cumpleanos, EnRiesgo, EstadoDeOportunidad, Oportunidad, Resultados, Senal, Tasa } from './marketing/reglas.ts'
+export type { Aniversario, Bienvenida, Cumpleanos, EnRiesgo, EstadoDeOportunidad, Oportunidad, Resultados, Senal, Tasa } from './marketing/reglas.ts'
 export type { ConsentChannel, OpportunityKind, OpportunityStatus } from '@del-campo/db'

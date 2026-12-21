@@ -19,7 +19,8 @@ import { dependenciasDeDrive } from '../correo/entrada.ts'
 import type { CompartirOfrecido, CuotaAvisada, DependenciasDeEnvio, Envio, Impedimento, Leido, Momento, Motivo, TelefonoDelCliente } from './mail.ts'
 import { compartirOfrecido, compartirPoliza, firmaDe, leerPoliza } from './mail.ts'
 import { cuotaDelAviso, esCuota } from './pago.ts'
-import { diaYMes, fechaCorta, importeEnTexto, saludoDe } from './plantillas.ts'
+import { aniosComoCliente } from '../marketing/reglas.ts'
+import { diaYMes, fechaCorta, importeEnTexto, saludoDe, textoDeAnios } from './plantillas.ts'
 
 /** Una variable de la plantilla, con su valor precargado. Las editables las puede cambiar quien envía. */
 export interface VariableDePlantilla {
@@ -125,6 +126,16 @@ const redactarMomento =
     const saludo = variable(1, 'Saludo', saludoDe(poliza.nombreDePila, poliza.cliente), true)
     const quien = firmaDe(leido.perfil)
     if (momento === 'CUMPLEANOS') return { plantilla: 'cumpleanos_cliente', cuota: null, variables: [saludo, variable(2, 'Quién envía', quien)] }
+    if (momento === 'ANIVERSARIO')
+      return {
+        plantilla: 'aniversario_cliente',
+        cuota: null,
+        variables: [
+          saludo,
+          variable(2, 'Años', textoDeAnios(aniosComoCliente(poliza.clienteDesde, todayInMendoza())), true),
+          variable(3, 'Quién envía', quien),
+        ],
+      }
     return {
       plantilla: 'bienvenida_cliente',
       cuota: null,
