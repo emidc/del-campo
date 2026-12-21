@@ -33,17 +33,6 @@ export const estadoDePoliza = (valor: string | null | undefined): string => {
   return ESTADOS_DE_POLIZA[valor.trim().toUpperCase()] ?? valor
 }
 
-const CONCILIACION: Readonly<Record<string, string>> = {
-  VERIFIED: 'Verificado',
-  ZOHO_UNVERIFIED: 'Sin verificar (viene de Zoho)',
-  PENDING: 'Pendiente',
-  UNRESOLVED: 'Sin resolver',
-  RESOLVED: 'Resuelta',
-}
-
-/** Estados de conciliación y de resolución documental, en español; lo desconocido se muestra tal cual. */
-export const estadoDocumental = (valor: string): string => CONCILIACION[valor] ?? valor
-
 /** Una marca de tiempo ISO como `DD/MM/AAAA HH:MM`, con la hora tal como viene guardada. */
 export const fechaHora = (marca: string): string => `${fecha(marca)} ${marca.slice(11, 16)}`.trim()
 

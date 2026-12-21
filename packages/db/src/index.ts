@@ -282,6 +282,10 @@ export type { Telefono } from './import/contactos-zoho.ts'
 export { addPartyNote, cleanNote, deletePartyNote, listPartyNotes, setPartyNoteArchived, updatePartyNote } from './party-note.ts'
 export type { NoteText, PartyNote } from './party-note.ts'
 
+// Comentarios del equipo en una póliza (0062).
+export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments } from './policy-comment.ts'
+export type { PolicyComment } from './policy-comment.ts'
+
 // Pólizas y contactos editables desde la app (0023).
 export {
   POLICY_FIELDS,
