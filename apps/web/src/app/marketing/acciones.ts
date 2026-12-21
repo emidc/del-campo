@@ -16,7 +16,17 @@ const texto = (form: FormData, campo: string): string => {
 }
 
 const resultado = (r: ResultadoDeMarketing, invalido: string): Resultado =>
-  r === 'guardado' ? { ok: true } : { ok: false, error: r === 'invalido' ? invalido : 'No se encontró el cliente.' }
+  r === 'guardado'
+    ? { ok: true }
+    : {
+        ok: false,
+        error:
+          r === 'invalido'
+            ? invalido
+            : r === 'esperar'
+              ? 'Al cliente ya se le ofreció otra cosa hace menos de 60 días: esperá para ofrecerle de nuevo.'
+              : 'No se encontró el cliente.',
+      }
 
 const intentar = async (accion: () => Promise<ResultadoDeMarketing>, invalido: string): Promise<Resultado> => {
   try {

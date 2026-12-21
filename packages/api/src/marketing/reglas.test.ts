@@ -51,13 +51,14 @@ const vacio: MarketingSnapshot = {
   retention: { before: 0, kept: 0 },
 }
 
-const poliza = (partyId: string, policyId: string, productReference: string, termEndDate = '2027-06-01') => ({
+const poliza = (partyId: string, policyId: string, productReference: string, termEndDate = '2027-06-01', createdAt = new Date('2026-01-01T12:00:00Z')) => ({
   partyId,
   policyId,
   policyNumber: `N-${policyId}`,
   insurerName: 'Sintética',
   productReference,
   termEndDate,
+  createdAt,
 })
 
 describe('ventana de cumpleaños', () => {
@@ -118,7 +119,10 @@ describe('momentos', () => {
   it('da la bienvenida a clientes nuevos de los últimos 14 días que no la recibieron', () => {
     const datos: MarketingSnapshot = {
       ...vacio,
-      policies: [poliza('nuevo', 'p1', 'Automotor'), poliza('viejo', 'p2', 'Hogar'), poliza('saludado', 'p3', 'Hogar'), poliza('renueva', 'p4', 'Hogar')],
+      policies: [
+        poliza('nuevo', 'p0', 'Hogar', '2027-01-10', new Date('2026-12-12T12:00:00Z')),
+        poliza('nuevo', 'p1', 'Automotor', '2027-06-01', new Date('2026-12-10T12:00:00Z')),
+        poliza('viejo', 'p2', 'Hogar'), poliza('saludado', 'p3', 'Hogar'), poliza('renueva', 'p4', 'Hogar')],
       clients: [
         cliente('nuevo', { firstPolicyAt: new Date('2026-12-10T15:00:00Z'), hasRenewal: false }),
         cliente('viejo', { firstPolicyAt: new Date('2026-12-01T15:00:00Z'), hasRenewal: false }),
@@ -126,7 +130,7 @@ describe('momentos', () => {
         cliente('renueva', { firstPolicyAt: new Date('2026-12-20T15:00:00Z'), hasRenewal: true }),
       ],
     }
-    assert.deepEqual(bienvenidas(datos, HOY).map((b) => [b.partyId, b.polizaId, b.desde]), [['nuevo', 'p1', '2026-12-10']])
+    assert.deepEqual(bienvenidas(datos, HOY).map((b) => [b.partyId, b.polizaId, b.desde]), [['nuevo', 'p1', '2026-12-10']], 'con la primera póliza cargada')
   })
 })
 
@@ -240,7 +244,7 @@ describe('resultados', () => {
     assert.equal(r.clientesActivos, 2)
     assert.equal(r.polizasActivas, 3)
     assert.equal(r.conUnaSola, 1)
-    assert.deepEqual(r.alcance, { conCelular: 1, conMail: 1, conPermiso: 1 })
+    assert.deepEqual(r.alcance, { conCelular: 1, conMail: 1, aceptan: 0, respondieron: 1 })
     assert.deepEqual(r.conversion.find((t) => t.nombre === 'Auto sin hogar'), { nombre: 'Auto sin hogar', de: 1, sobre: 2 })
   })
 })

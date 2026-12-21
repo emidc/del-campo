@@ -54,17 +54,22 @@ const cuandoCumple = (dia: string, hoy: string): string => {
 
 const Contacto = ({ mail, celular }: { readonly mail: boolean; readonly celular: boolean }) =>
   mail && celular ? null : (
-    <span className="meta">
+    <span className="texto-aviso">
       {' '}
       · sin {!mail && !celular ? 'mail ni celular' : mail ? 'celular' : 'mail'}
     </span>
   )
 
+const diasDesde = (dia: string, hoy: string): number => Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${dia}T12:00:00Z`)) / 86_400_000)
+
+/** El valor grande de un indicador sin datos: un texto gris en lugar de una raya o un cero. */
+const SinDatos = () => <span className="indicador__valor meta">Sin datos todavía</span>
+
 function Cumpleanos({ lista, hoy }: { readonly lista: readonly Cumpleanos[]; readonly hoy: string }) {
   return (
     <section className="tarjeta">
       <h2>Cumpleaños ({lista.length})</h2>
-      <p className="meta">Personas con póliza vigente que cumplen desde el último día hábil hasta mañana. Al saludarlas, salen de la lista. Sin venta.</p>
+      <p className="meta">De ayer a mañana (el lunes, también el fin de semana). Al saludarlos, salen de la lista. Sin venta.</p>
       {lista.length === 0 ? (
         <p className="estado">No hay cumpleaños para saludar.</p>
       ) : (
@@ -90,7 +95,7 @@ function Cumpleanos({ lista, hoy }: { readonly lista: readonly Cumpleanos[]; rea
                   </td>
                   <td>{c.responsable ?? '—'}</td>
                   <td>
-                    <AccionesDeMomento poliza={c.polizaId} momento="CUMPLEANOS" cliente={c.nombre} />
+                    <AccionesDeMomento poliza={c.polizaId} momento="CUMPLEANOS" cliente={c.nombre} conMail={c.conMail} conCelular={c.conCelular} />
                   </td>
                 </tr>
               ))}
@@ -102,13 +107,12 @@ function Cumpleanos({ lista, hoy }: { readonly lista: readonly Cumpleanos[]; rea
   )
 }
 
-function Bienvenidas({ lista }: { readonly lista: readonly Bienvenida[] }) {
+function Bienvenidas({ lista, hoy }: { readonly lista: readonly Bienvenida[]; readonly hoy: string }) {
   return (
     <section className="tarjeta">
       <h2>Bienvenida ({lista.length})</h2>
       <p className="meta">
-        Clientes cuya primera póliza se cargó hace {DIAS_DE_BIENVENIDA} días o menos y todavía no la recibieron. Lleva un instructivo breve: cómo avisar un
-        siniestro, a quién escribir y el WhatsApp. El mail pide el permiso para ofertas.
+        Clientes nuevos de los últimos {DIAS_DE_BIENVENIDA} días. Lleva cómo avisar un siniestro y el WhatsApp; el mail pide el permiso para ofertas.
       </p>
       {lista.length === 0 ? (
         <p className="estado">No hay clientes nuevos para dar la bienvenida.</p>
@@ -117,7 +121,7 @@ function Bienvenidas({ lista }: { readonly lista: readonly Bienvenida[] }) {
           <table>
             <thead>
               <tr>
-                <th>Desde</th>
+                <th>Cliente desde</th>
                 <th>Cliente</th>
                 <th>Póliza</th>
                 <th>Responsable</th>
@@ -128,7 +132,14 @@ function Bienvenidas({ lista }: { readonly lista: readonly Bienvenida[] }) {
             <tbody>
               {lista.map((b) => (
                 <tr key={b.partyId}>
-                  <td>{fecha(b.desde)}</td>
+                  <td>
+                    {fecha(b.desde).slice(0, 5)}
+                    <br />
+                    <span className="meta">
+                      {diasDesde(b.desde, hoy) === 0 ? 'Hoy' : `Hace ${String(diasDesde(b.desde, hoy))} días`} · quedan{' '}
+                      {DIAS_DE_BIENVENIDA - diasDesde(b.desde, hoy)}
+                    </span>
+                  </td>
                   <td>
                     <Link href={`/parte/${b.partyId}`}>{b.nombre}</Link>
                     <Contacto mail={b.conMail} celular={b.conCelular} />
@@ -141,7 +152,7 @@ function Bienvenidas({ lista }: { readonly lista: readonly Bienvenida[] }) {
                     <Permiso cliente={b.partyId} nombre={b.nombre} permiso={b.permiso} />
                   </td>
                   <td>
-                    <AccionesDeMomento poliza={b.polizaId} momento="BIENVENIDA" cliente={b.nombre} />
+                    <AccionesDeMomento poliza={b.polizaId} momento="BIENVENIDA" cliente={b.nombre} conMail={b.conMail} conCelular={b.conCelular} />
                   </td>
                 </tr>
               ))}
@@ -160,11 +171,12 @@ function ListaEnRiesgo({ lista, umbral }: { readonly lista: readonly EnRiesgo[];
         <h2>En riesgo ({lista.length})</h2>
         <Umbral valor={umbral} />
       </div>
-      <p className="meta">
-        Pólizas anuladas o vencidas sin renovar en los últimos 60 días sin otra del mismo ramo, renovaciones con un aumento de prima anual de {umbral} % o
-        más, y siniestros abiertos hace más de {DIAS_DE_SINIESTRO} días. Conviene llamar. A un cliente en riesgo no se le ofrece nada; la cuota impaga sigue en
-        Pagos.
-      </p>
+      <p className="meta">Clientes para llamar. Mientras estén acá, no se les ofrece nada.</p>
+      <details className="reglas">
+        <summary>Qué entra</summary>
+        Pólizas anuladas o vencidas sin renovar en los últimos 60 días, sin otra del mismo ramo; renovaciones con un aumento de prima anual de {umbral} % o más;
+        siniestros abiertos hace más de {DIAS_DE_SINIESTRO} días. La cuota impaga sigue en Pagos.
+      </details>
       {lista.length === 0 ? (
         <p className="estado">No hay clientes en riesgo.</p>
       ) : (
@@ -188,6 +200,14 @@ function ListaEnRiesgo({ lista, umbral }: { readonly lista: readonly EnRiesgo[];
                   </td>
                   <td>
                     <Link href={`/parte/${r.partyId}`}>{r.nombre}</Link>
+                    {r.telefono === null ? null : (
+                      <>
+                        <br />
+                        <a className="meta" href={`tel:${r.telefono.replace(/[^\d+]/g, '')}`}>
+                          {r.telefono}
+                        </a>
+                      </>
+                    )}
                   </td>
                   <td>
                     <Link href={r.href}>{r.detalle}</Link>
@@ -246,7 +266,7 @@ export default async function MarketingPage({
   const r = datos.resultados
   const cuentas: Readonly<Record<Pestana, number | null>> = {
     momentos: datos.cumpleanos.length + datos.bienvenidas.length,
-    oportunidades: datos.oportunidades.length,
+    oportunidades: datos.oportunidades.filter((o) => o.estado === 'NUEVA').length,
     riesgo: datos.enRiesgo.length,
     resultados: null,
   }
@@ -281,7 +301,7 @@ export default async function MarketingPage({
       {pestana === 'momentos' ? (
         <>
           <Cumpleanos lista={datos.cumpleanos} hoy={datos.hoy} />
-          <Bienvenidas lista={datos.bienvenidas} />
+          <Bienvenidas lista={datos.bienvenidas} hoy={datos.hoy} />
         </>
       ) : null}
 
@@ -291,6 +311,7 @@ export default async function MarketingPage({
             {TIPOS.map((t) => {
               const activa = t === tipo
               const lista = datos.oportunidades.filter((o) => o.tipo === t)
+              const nuevas = lista.filter((o) => o.estado === 'NUEVA').length
               return (
                 <Link
                   key={t}
@@ -300,20 +321,28 @@ export default async function MarketingPage({
                 >
                   <span>{NOMBRES_DE_OPORTUNIDAD[t]}</span>
                   <span className="segmento__cuenta">{lista.length}</span>
-                  <span className="segmento__detalle">{lista.filter((o) => o.estado === 'NUEVA').length} nuevas</span>
+                  {nuevas === lista.length ? null : (
+                    <span className="segmento__detalle">
+                      {nuevas} {nuevas === 1 ? 'nueva' : 'nuevas'}
+                    </span>
+                  )}
                 </Link>
               )
             })}
           </nav>
           <p className="meta">
             {tipo === 'RIESGO_SIN_TRANSFERIR'
-              ? 'Ítems de Transferencia en «No cubierto» o «Sin póliza», propuestos hace más de 30 días.'
+              ? 'Riesgos de la ficha propuestos para transferir hace más de 30 días y todavía sin póliza.'
               : tipo === 'EMPRESA_SIN_RC'
-                ? 'Empresas con alguna póliza vigente y ninguna de RC general. La RC automotor de una flota no cuenta.'
-                : 'Personas con Automotor vigente y sin Hogar, Combinado familiar ni Incendio vivienda.'}{' '}
-            Se ofrece en la próxima conversación, mejor cerca del vencimiento. Como máximo una oferta por cliente cada {DIAS_ENTRE_OFERTAS} días, por mail; por
-            WhatsApp sólo con permiso. Quedan afuera los clientes en riesgo o con un siniestro abierto. Lo descartado no vuelve por 12 meses.
+                ? 'Empresas sin RC general (la RC automotor de una flota no cuenta).'
+                : 'Personas con Automotor y sin Hogar, Combinado familiar ni Incendio vivienda.'}{' '}
+            Ofrecelo en la próxima conversación, mejor cerca del vencimiento.
           </p>
+          <details className="reglas">
+            <summary>Reglas de contacto</summary>
+            Una oferta por cliente cada {DIAS_ENTRE_OFERTAS} días, por mail; por WhatsApp, sólo con permiso. Los clientes en riesgo o con un siniestro abierto no
+            aparecen. Lo descartado no vuelve por 12 meses.
+          </details>
           {delTipo.length === 0 ? (
             <p className="estado">No hay oportunidades de este tipo.</p>
           ) : (
@@ -392,27 +421,29 @@ export default async function MarketingPage({
         <>
           <div className="indicadores">
             <div className="indicador">
-              <span className="indicador__valor">{porCiento(r.retencion.de, r.retencion.sobre)}</span>
+              {r.retencion.sobre === 0 ? <SinDatos /> : <span className="indicador__valor">{porCiento(r.retencion.de, r.retencion.sobre)}</span>}
               <span className="indicador__titulo">Retención de clientes</span>
               <span className="indicador__definicion">
                 De los {r.retencion.sobre} clientes con póliza vigente hace 12 meses, {r.retencion.de} siguen teniendo una.
               </span>
             </div>
             <div className="indicador">
-              <span className="indicador__valor">
-                {r.clientesActivos === 0 ? '—' : (r.polizasActivas / r.clientesActivos).toLocaleString('es-AR', { maximumFractionDigits: 2 })}
-              </span>
+              {r.clientesActivos === 0 ? (
+                <SinDatos />
+              ) : (
+                <span className="indicador__valor">{(r.polizasActivas / r.clientesActivos).toLocaleString('es-AR', { maximumFractionDigits: 2 })}</span>
+              )}
               <span className="indicador__titulo">Pólizas por cliente</span>
               <span className="indicador__definicion">
                 {r.polizasActivas} pólizas vigentes sobre {r.clientesActivos} clientes activos. {porCiento(r.conUnaSola, r.clientesActivos)} tiene una sola.
               </span>
             </div>
             <div className="indicador">
-              <span className="indicador__valor">{porCiento(r.alcance.conPermiso, r.clientesActivos)}</span>
-              <span className="indicador__titulo">Alcance</span>
+              {r.clientesActivos === 0 ? <SinDatos /> : <span className="indicador__valor">{porCiento(r.alcance.aceptan, r.clientesActivos)}</span>}
+              <span className="indicador__titulo">Aceptan ofertas</span>
               <span className="indicador__definicion">
-                De los clientes activos: {porCiento(r.alcance.conCelular, r.clientesActivos)} con celular, {porCiento(r.alcance.conMail, r.clientesActivos)} con
-                mail y {porCiento(r.alcance.conPermiso, r.clientesActivos)} con el permiso para ofertas cargado.
+                De los clientes activos: {porCiento(r.alcance.respondieron, r.clientesActivos)} respondió si acepta ofertas,{' '}
+                {porCiento(r.alcance.conCelular, r.clientesActivos)} tiene celular y {porCiento(r.alcance.conMail, r.clientesActivos)} mail.
               </span>
             </div>
           </div>
@@ -440,7 +471,7 @@ export default async function MarketingPage({
                   ? `Hay datos desde el ${instante(r.datosDesde).slice(0, 10)}: el número dice algo con ${String(DIAS_DE_CONVERSION)} días de datos.`
                   : null}
             </p>
-            <TablaDeTasas titulo="Tipo" filas={r.conversion} sobre="Cerradas" de="Ganadas" />
+            {r.conversion.some((c) => c.sobre > 0) ? <TablaDeTasas titulo="Tipo" filas={r.conversion} sobre="Cerradas" de="Ganadas" /> : null}
           </section>
           <p className="meta">Todavía no se miden aperturas de mail, NPS ni rentabilidad por cliente.</p>
         </>

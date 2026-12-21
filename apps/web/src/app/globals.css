@@ -6871,3 +6871,24 @@ button.valor-oculto__boton {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 18px;
 }
+
+.accion-icono:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.texto-aviso {
+  color: var(--alerta);
+  font-size: 0.85rem;
+}
+
+.reglas {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  color: var(--tinta-suave);
+}
+
+.reglas summary {
+  cursor: pointer;
+  font-weight: 600;
+}

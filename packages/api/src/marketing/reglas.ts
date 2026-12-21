@@ -158,7 +158,8 @@ export const bienvenidas = (datos: MarketingSnapshot, hoy: string): Bienvenida[]
     if (c.firstPolicyAt === null || c.hasRenewal || c.welcomedAt !== null || c.doNotContact) continue
     const desde = diaDe(c.firstPolicyAt)
     if (diasEntre(desde, hoy) > DIAS_DE_BIENVENIDA) continue
-    const poliza = vigentes.get(c.partyId)?.[0]
+    // La primera que se cargó, la que motiva la bienvenida.
+    const poliza = [...(vigentes.get(c.partyId) ?? [])].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
     if (poliza === undefined) continue
     lista.push({
       partyId: c.partyId,
@@ -191,6 +192,8 @@ export interface EnRiesgo {
   /** Adónde ir: la póliza o el siniestro. */
   readonly href: string
   readonly responsable: string | null
+  /** El primer teléfono del cliente, para llamarlo. */
+  readonly telefono: string | null
 }
 
 /** Días que un siniestro puede seguir abierto antes de pasar a «Siniestro demorado». */
@@ -215,10 +218,11 @@ const POR_CIENTO = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
 export const enRiesgo = (datos: MarketingSnapshot, hoy: string): EnRiesgo[] => {
   const clientes = new Map(datos.clients.map((c) => [c.partyId, c]))
   const vigentes = porCliente(datos.policies)
-  const fila = (partyId: string, resto: Omit<EnRiesgo, 'partyId' | 'nombre' | 'responsable'>): EnRiesgo => ({
+  const fila = (partyId: string, resto: Omit<EnRiesgo, 'partyId' | 'nombre' | 'responsable' | 'telefono'>): EnRiesgo => ({
     partyId,
     nombre: clientes.get(partyId)?.name ?? 'sin nombre',
     responsable: clientes.get(partyId)?.responsible ?? null,
+    telefono: clientes.get(partyId)?.phones[0] ?? null,
     ...resto,
   })
   const lista: EnRiesgo[] = []
@@ -375,7 +379,8 @@ export interface Resultados {
   readonly clientesActivos: number
   readonly polizasActivas: number
   readonly conUnaSola: number
-  readonly alcance: { readonly conCelular: number; readonly conMail: number; readonly conPermiso: number }
+  /** `aceptan`: dijeron que sí a las ofertas; `respondieron`: sí o no. */
+  readonly alcance: { readonly conCelular: number; readonly conMail: number; readonly aceptan: number; readonly respondieron: number }
   readonly conversion: readonly Tasa[]
   /** El primer cambio de una oportunidad: la conversión dice algo con 90 días de datos. */
   readonly datosDesde: Date | null
@@ -410,7 +415,8 @@ export const resultados = (datos: MarketingSnapshot, hoy: string): Resultados =>
     alcance: {
       conCelular: activos.filter(tieneCelular).length,
       conMail: activos.filter(tieneMail).length,
-      conPermiso: activos.filter((c) => c.consent !== null).length,
+      aceptan: activos.filter((c) => c.consent === true).length,
+      respondieron: activos.filter((c) => c.consent !== null).length,
     },
     conversion: (Object.keys(NOMBRES_DE_OPORTUNIDAD) as OpportunityKind[]).map((tipo) => {
       const delTipo = recientes.filter((o) => o.kind === tipo)

@@ -482,6 +482,7 @@ export {
   LOST_DAYS,
   OPPORTUNITY_KINDS,
   OPPORTUNITY_STATUSES,
+  lastOtherOffer,
   markMoment,
   marketingSnapshot,
   saveConsent,

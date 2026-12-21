@@ -6,6 +6,7 @@
 
 import type { ConsentChannel, EstadoDeOportunidad, Momento, OpportunityKind } from '@del-campo/api'
 import { useRouter } from 'next/navigation'
+import type { ReactNode } from 'react'
 import { useState, useTransition } from 'react'
 
 import { IconoCorreo, IconoWhatsapp } from '@/app/_componentes/Iconos'
@@ -13,13 +14,25 @@ import { IconoCorreo, IconoWhatsapp } from '@/app/_componentes/Iconos'
 import { Campo, ModalDeFormulario as Modal } from '../poliza/FormularioDePoliza'
 import { EnvioPorMail } from '../renovaciones/EnvioPorMail'
 import { EnvioPorWhatsapp } from '../renovaciones/EnvioPorWhatsapp'
-import { AccionBoton } from '../renovaciones/Seguimiento'
 import { guardarOportunidad, guardarPermisoDeOfertas, guardarUmbralDeAumento, marcarComoSaludado } from './acciones'
 
 const NOMBRE_DEL_MOMENTO: Readonly<Record<Momento, string>> = { CUMPLEANOS: 'el saludo de cumpleaños', BIENVENIDA: 'la bienvenida' }
 
-export function AccionesDeMomento({ poliza, momento, cliente }: { readonly poliza: string; readonly momento: Momento; readonly cliente: string }) {
+export function AccionesDeMomento({
+  poliza,
+  momento,
+  cliente,
+  conMail,
+  conCelular,
+}: {
+  readonly poliza: string
+  readonly momento: Momento
+  readonly cliente: string
+  readonly conMail: boolean
+  readonly conCelular: boolean
+}) {
   const [modal, setModal] = useState<'mail' | 'whatsapp' | null>(null)
+  const [confirmando, setConfirmando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [marcando, empezar] = useTransition()
   const router = useRouter()
@@ -31,20 +44,43 @@ export function AccionesDeMomento({ poliza, momento, cliente }: { readonly poliz
     empezar(async () => {
       const r = await marcarComoSaludado(poliza, momento)
       if (r?.ok === true) router.refresh()
-      else setError(r?.error ?? 'No se pudo marcar.')
+      else {
+        setConfirmando(false)
+        setError(r?.error ?? 'No se pudo marcar.')
+      }
     })
   }
+  const canal = (nombre: string, falta: string | null, abrir: () => void, icono: ReactNode) => (
+    <button
+      type="button"
+      className="accion-icono"
+      aria-label={falta ?? nombre}
+      data-nombre={falta ?? nombre}
+      onClick={abrir}
+      disabled={falta !== null}
+    >
+      {icono}
+    </button>
+  )
   return (
     <div className="acciones-seguimiento">
-      <AccionBoton nombre={`Enviar ${que} por mail`} onClick={() => { setModal('mail') }}>
-        <IconoCorreo />
-      </AccionBoton>
-      <AccionBoton nombre={`Enviar ${que} por WhatsApp`} onClick={() => { setModal('whatsapp') }}>
-        <IconoWhatsapp />
-      </AccionBoton>
-      <button type="button" className="boton boton--secundario boton--chico" onClick={marcar} disabled={marcando}>
-        {marcando ? 'Marcando…' : 'Ya lo saludé'}
-      </button>
+      {canal(`Enviar ${que} por mail`, conMail ? null : 'Sin mail cargado', () => { setModal('mail') }, <IconoCorreo />)}
+      {canal(`Enviar ${que} por WhatsApp`, conCelular ? null : 'Sin celular cargado', () => { setModal('whatsapp') }, <IconoWhatsapp />)}
+      {confirmando ? (
+        <span className="fila">
+          <span className="meta">¿Ya lo saludaste por otro medio?</span>
+          <button type="button" className="boton boton--chico" onClick={marcar} disabled={marcando}>
+            {marcando ? 'Marcando…' : 'Sí, sacar de la lista'}
+          </button>
+          <button type="button" className="boton boton--secundario boton--chico" onClick={() => { setConfirmando(false) }} disabled={marcando}>
+            No
+          </button>
+        </span>
+      ) : (
+        <button type="button" className="boton boton--secundario boton--chico" onClick={() => { setConfirmando(true) }}>
+          Ya lo saludé
+        </button>
+      )}
       {error === null ? null : (
         <span className="estado estado--aviso" role="alert">
           {error}
@@ -87,13 +123,20 @@ export function SeguimientoDeOportunidad({
   readonly esperarHasta: string | null
 }) {
   const [abierto, setAbierto] = useState(false)
-  const [elegido, setElegido] = useState<EstadoDeOportunidad>(estado === 'NUEVA' ? 'OFRECIDA' : estado)
+  // Una nueva pasa a ofrecida, salvo que haya otra oferta reciente: ahí, a cotizada.
+  const inicial: EstadoDeOportunidad = estado !== 'NUEVA' ? estado : esperarHasta === null ? 'OFRECIDA' : 'COTIZADA'
+  const [elegido, setElegido] = useState<EstadoDeOportunidad>(inicial)
   const cerrar = () => {
     setAbierto(false)
   }
   return (
     <>
-      <button type="button" className="chip" onClick={() => { setAbierto(true) }} aria-label={`Cambiar el estado: ${nombreDeEstado(estado)}`}>
+      <button
+        type="button"
+        className={estado === 'GANADA' ? 'chip chip--hecha' : estado === 'OFRECIDA' || estado === 'COTIZADA' ? 'chip chip--activo' : 'chip'}
+        onClick={() => { setAbierto(true) }}
+        aria-label={`Cambiar el estado: ${nombreDeEstado(estado)}`}
+      >
         {nombreDeEstado(estado)}
       </button>
       <Modal titulo={`Oportunidad de ${nombre}`} abierto={abierto} onCerrar={cerrar} accion={guardarOportunidad}>
@@ -166,11 +209,11 @@ export function Permiso({ cliente, nombre, permiso }: { readonly cliente: string
     <>
       <button
         type="button"
-        className={permiso === true ? 'chip chip--hecha' : permiso === false ? 'chip chip--alerta' : 'chip'}
+        className={permiso === null ? 'boton boton--secundario boton--chico' : permiso ? 'chip chip--hecha' : 'chip chip--alerta'}
         onClick={() => { setAbierto(true) }}
-        aria-label={`Permiso para ofertas de ${nombre}`}
+        aria-label={`Permiso para ofertas de ${nombre}: ${permiso === null ? 'no se pidió' : permiso ? 'acepta' : 'no acepta'}`}
       >
-        {permiso === null ? 'Sin pedir' : permiso ? 'Sí' : 'No'}
+        {permiso === null ? 'Cargar' : permiso ? 'Acepta' : 'No acepta'}
       </button>
       <Modal titulo={`Permiso para ofertas de ${nombre}`} abierto={abierto} onCerrar={cerrar} accion={guardarPermisoDeOfertas}>
         {() => (

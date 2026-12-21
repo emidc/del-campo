@@ -25,6 +25,8 @@ export interface MarketingPolicy {
   readonly insurerName: string
   readonly productReference: string | null
   readonly termEndDate: string
+  /** Cuándo se cargó en Broker OS. */
+  readonly createdAt: Date
 }
 
 /** Un cliente: quien fue tomador de alguna póliza. */
@@ -142,7 +144,7 @@ export const marketingSnapshot = async (sql: QueryExecutor, today: string): Prom
   const policies = await sql<MarketingPolicy[]>`
     select pv.holder_party_id as "partyId", p.id as "policyId", p.policy_number as "policyNumber",
            i.canonical_name as "insurerName", pv.product_reference as "productReference",
-           to_char(pv.term_end_date, 'YYYY-MM-DD') as "termEndDate"
+           to_char(pv.term_end_date, 'YYYY-MM-DD') as "termEndDate", p.created_at as "createdAt"
     from policy p
     join insurer i on i.id = p.insurer_id
     join lateral (${sql.unsafe(ULTIMA_VERSION('p'))}) pv on true
@@ -336,6 +338,16 @@ export const saveOpportunity = async (sql: QueryExecutor, input: OpportunityInpu
         updated_by_user_id = excluded.updated_by_user_id, updated_at = clock_timestamp()
     returning id`
   return rows.length > 0
+}
+
+/** La última oferta al cliente por otra oportunidad que no sea ésta, o `null`. */
+export const lastOtherOffer = async (sql: QueryExecutor, partyId: string, kind: OpportunityKind, riskItemId: string | null): Promise<Date | null> => {
+  const [fila] = await sql<{ en: Date | null }[]>`
+    select max(offered_at) as en from marketing_opportunity
+    where party_id = ${partyId}
+      and not (kind = ${kind} and coalesce(risk_item_id, '00000000-0000-0000-0000-000000000000'::uuid)
+               = coalesce(${riskItemId}::uuid, '00000000-0000-0000-0000-000000000000'::uuid))`
+  return fila?.en ?? null
 }
 
 /** Cambia el umbral de «Aumento fuerte», en por ciento. */

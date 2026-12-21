@@ -7,6 +7,7 @@ import {
   OPPORTUNITY_KINDS,
   OPPORTUNITY_STATUSES,
   isDate,
+  lastOtherOffer,
   markMoment,
   marketingSnapshot,
   saveConsent,
@@ -23,7 +24,7 @@ import type { Momento } from '../envios/mail.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import type { Bienvenida, Cumpleanos, EnRiesgo, Oportunidad, Resultados } from './reglas.ts'
-import { bienvenidas, cumpleanos, enRiesgo, oportunidades, resultados } from './reglas.ts'
+import { DIAS_ENTRE_OFERTAS, bienvenidas, cumpleanos, enRiesgo, oportunidades, resultados } from './reglas.ts'
 
 export interface Marketing {
   readonly hoy: string
@@ -51,7 +52,8 @@ export const marketingCon = async (conexion: Conexion, principal: Principal, hoy
 
 export const marketing = (principal: Principal): Promise<Marketing> => marketingCon(sql(), principal)
 
-export type ResultadoDeMarketing = 'guardado' | 'invalido' | 'inexistente'
+/** `esperar`: al cliente se le ofreció otra cosa hace menos de 60 días. */
+export type ResultadoDeMarketing = 'guardado' | 'invalido' | 'inexistente' | 'esperar'
 
 const esTipo = (v: string): v is OpportunityKind => (OPPORTUNITY_KINDS as readonly string[]).includes(v)
 const esEstado = (v: string): v is OpportunityStatus => (OPPORTUNITY_STATUSES as readonly string[]).includes(v)
@@ -74,16 +76,21 @@ export const seguirOportunidadCon = async (conexion: Conexion, principal: Princi
   const motivo = p.motivo.replace(/\s+/g, ' ').trim()
   if (p.estado === 'DESCARTADA' && (motivo === '' || motivo.length > 300)) return 'invalido'
   if (p.estado === 'GANADA' && !esUuid(p.polizaId)) return 'invalido'
-  const guardado = await conDatos(conexion, principal, (tx) =>
-    saveOpportunity(tx, {
+  const guardado = await conDatos(conexion, principal, async (tx) => {
+    if (p.estado === 'OFRECIDA') {
+      const otra = await lastOtherOffer(tx, p.partyId, p.tipo as OpportunityKind, itemId)
+      if (otra !== null && Date.now() - otra.getTime() < DIAS_ENTRE_OFERTAS * 86_400_000) return 'esperar' as const
+    }
+    return saveOpportunity(tx, {
       partyId: p.partyId,
       kind: p.tipo as OpportunityKind,
       riskItemId: itemId,
       status: p.estado as OpportunityStatus,
       discardReason: p.estado === 'DESCARTADA' ? motivo : null,
       wonPolicyId: p.estado === 'GANADA' ? p.polizaId : null,
-    }),
-  )
+    })
+  })
+  if (guardado === 'esperar') return 'esperar'
   return guardado ? 'guardado' : 'inexistente'
 }
 

@@ -144,6 +144,12 @@ describe('vista Marketing', () => {
       const base = { partyId: m.ana, tipo: 'AUTO_SIN_HOGAR', itemId: '', motivo: '', polizaId: '' }
       assert.equal(await seguirOportunidadCon(tx, quien, { ...base, estado: 'OFRECIDA' }), 'guardado')
       assert.equal(await seguirOportunidadCon(tx, quien, { ...base, estado: 'DESCARTADA' }), 'invalido', 'descartar pide el motivo')
+      assert.equal(
+        await seguirOportunidadCon(tx, quien, { ...base, tipo: 'EMPRESA_SIN_RC', estado: 'OFRECIDA' }),
+        'esperar',
+        'una oferta por cliente cada 60 días',
+      )
+      assert.equal(await seguirOportunidadCon(tx, quien, { ...base, estado: 'OFRECIDA' }), 'guardado', 'la misma se puede volver a marcar')
       assert.equal(await seguirOportunidadCon(tx, quien, { ...base, estado: 'GANADA' }), 'invalido', 'ganar pide la póliza')
 
       const hoy = new Date().toISOString().slice(0, 10)
