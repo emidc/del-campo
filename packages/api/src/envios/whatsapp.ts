@@ -16,7 +16,7 @@ import { sql } from '../db.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import { dependenciasDeDrive } from '../correo/entrada.ts'
-import type { CompartirOfrecido, CuotaAvisada, DependenciasDeEnvio, Envio, Impedimento, Leido, Motivo, TelefonoDelCliente } from './mail.ts'
+import type { CompartirOfrecido, CuotaAvisada, DependenciasDeEnvio, Envio, Impedimento, Leido, Momento, Motivo, TelefonoDelCliente } from './mail.ts'
 import { compartirOfrecido, compartirPoliza, firmaDe, leerPoliza } from './mail.ts'
 import { cuotaDelAviso, esCuota } from './pago.ts'
 import { diaYMes, fechaCorta, importeEnTexto, saludoDe } from './plantillas.ts'
@@ -116,6 +116,27 @@ const redactarRenovacion = (leido: Leido): Redaccion => {
     ],
   }
 }
+
+/** El saludo de cumpleaños o la bienvenida (vista Marketing): sin venta. */
+const redactarMomento =
+  (momento: Momento) =>
+  (leido: Leido): Redaccion => {
+    const { poliza } = leido
+    const saludo = variable(1, 'Saludo', saludoDe(poliza.nombreDePila, poliza.cliente), true)
+    const quien = firmaDe(leido.perfil)
+    if (momento === 'CUMPLEANOS') return { plantilla: 'cumpleanos_cliente', cuota: null, variables: [saludo, variable(2, 'Quién envía', quien)] }
+    return {
+      plantilla: 'bienvenida_cliente',
+      cuota: null,
+      variables: [
+        saludo,
+        variable(2, 'Riesgo', (poliza.riesgo ?? '').toLocaleLowerCase('es')),
+        variable(3, 'Compañía', poliza.compania),
+        variable(4, 'Póliza', poliza.numero),
+        variable(5, 'Quién envía', quien),
+      ],
+    }
+  }
 
 /** Un link de pago como lo escribe quien envía: una dirección web completa, sin espacios. */
 export const esLinkDePago = (valor: string): boolean => /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(valor)
@@ -323,3 +344,27 @@ export const prepararWhatsappDePago = (principal: Principal, polizaId: string, n
 
 export const enviarWhatsappDePago = (principal: Principal, pedido: PedidoDeWhatsapp & { readonly cuota: number }): Promise<ResultadoDeWhatsapp> =>
   enviarWhatsappDePagoCon(sql(), principal, envioConfigurado(), pedido)
+
+/** Lo que muestra el modal de un momento del cliente: teléfonos, la vista previa y lo ya enviado. */
+export const prepararWhatsappDeMomentoCon = (
+  conexion: Conexion,
+  principal: Principal,
+  envio: EnvioConfigurado | null,
+  polizaId: string,
+  momento: Momento,
+): Promise<WhatsappAlCliente> => prepararCon(conexion, principal, envio, polizaId, { tipo: momento }, redactarMomento(momento))
+
+export const enviarWhatsappDeMomentoCon = (
+  conexion: Conexion,
+  principal: Principal,
+  envio: EnvioConfigurado | null,
+  pedido: PedidoDeWhatsapp,
+  momento: Momento,
+): Promise<ResultadoDeWhatsapp> =>
+  enviarCon(conexion, principal, envio, { ...pedido, compartir: false, publico: false, conLink: false }, { tipo: momento }, redactarMomento(momento))
+
+export const prepararWhatsappDeMomento = (principal: Principal, polizaId: string, momento: Momento): Promise<WhatsappAlCliente> =>
+  prepararWhatsappDeMomentoCon(sql(), principal, envioConfigurado(), polizaId, momento)
+
+export const enviarWhatsappDeMomento = (principal: Principal, pedido: PedidoDeWhatsapp, momento: Momento): Promise<ResultadoDeWhatsapp> =>
+  enviarWhatsappDeMomentoCon(sql(), principal, envioConfigurado(), pedido, momento)

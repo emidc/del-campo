@@ -138,3 +138,51 @@ export const mailDeRecordatorioDePago = (d: DatosDeRecordatorioDePago): { readon
     ].join('\n'),
   }
 }
+
+/** El WhatsApp de Del Campo, como se escribe al cliente. */
+export const WHATSAPP_DE_DEL_CAMPO = '+54 9 261 244-3475'
+
+/** El saludo de cumpleaños (vista Marketing, 21/12/2026). Sin venta. */
+export const mailDeCumpleanos = (d: { readonly saludo: string; readonly firma: string | null }): { readonly asunto: string; readonly cuerpo: string } => ({
+  asunto: d.saludo === '' ? '¡Feliz cumpleaños!' : `¡Feliz cumpleaños, ${d.saludo}!`,
+  cuerpo: [
+    d.saludo === '' ? 'Hola:' : `Hola, ${d.saludo}:`,
+    '',
+    '¡Feliz cumpleaños! Todo el equipo de Del Campo Broker te desea un muy lindo día y un gran año.',
+    '',
+    'Un abrazo,',
+    ...cierre(d.firma),
+  ].join('\n'),
+})
+
+export interface DatosDeBienvenida {
+  readonly saludo: string
+  readonly riesgo: string | null
+  readonly compania: string
+  readonly numero: string
+  /** Nombre y apellido de quien envía, vacío si no cargó su nombre; `null` si abajo va su firma de Gmail. */
+  readonly firma: string | null
+}
+
+/**
+ * La bienvenida de un cliente nuevo, con un instructivo breve: cómo avisar un siniestro y a
+ * quién escribir. Pide el permiso para contarle de otras coberturas. Sin venta.
+ */
+export const mailDeBienvenida = (d: DatosDeBienvenida): { readonly asunto: string; readonly cuerpo: string } => {
+  const riesgo = (d.riesgo ?? '').trim()
+  return {
+    asunto: 'Te damos la bienvenida a Del Campo Broker',
+    cuerpo: [
+      d.saludo === '' ? 'Hola:' : `Hola, ${d.saludo}:`,
+      '',
+      `Gracias por confiar en nosotros. Tu póliza${riesgo === '' ? '' : ` de ${riesgo.toLocaleLowerCase('es')}`} con ${d.compania} (n.º ${d.numero}) ya está emitida. Te dejamos lo esencial:`,
+      '',
+      `• Si tenés un siniestro, avisanos dentro de los 3 días, como pide la Ley de Seguros: respondé este correo o escribinos por WhatsApp al ${WHATSAPP_DE_DEL_CAMPO}. Te acompañamos con la denuncia.`,
+      `• Para cualquier consulta o cambio, escribinos a este mismo correo o por WhatsApp al ${WHATSAPP_DE_DEL_CAMPO}.`,
+      '• Cada tanto podemos contarte de coberturas que te convengan. Si te interesa, respondé este correo con un «sí».',
+      '',
+      'Saludos,',
+      ...cierre(d.firma),
+    ].join('\n'),
+  }
+}

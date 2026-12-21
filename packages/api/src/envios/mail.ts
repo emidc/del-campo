@@ -30,12 +30,22 @@ export const CUERPO_MAXIMO = 10_000
 /** Los destinatarios de un mismo mail, como mucho. */
 export const DESTINATARIOS_MAXIMO = 10
 
-/** Por qué se le escribe al cliente: la póliza renovada o una cuota. */
-export type Motivo = { readonly tipo: 'RENOVACION' } | { readonly tipo: 'PAGO'; readonly cuota: number }
+/**
+ * Por qué se le escribe al cliente: la póliza renovada, una cuota o, desde Marketing, un
+ * momento del cliente (su cumpleaños o la bienvenida, con una de sus pólizas).
+ */
+export type Motivo =
+  | { readonly tipo: 'RENOVACION' }
+  | { readonly tipo: 'PAGO'; readonly cuota: number }
+  | { readonly tipo: 'CUMPLEANOS' }
+  | { readonly tipo: 'BIENVENIDA' }
+
+export type Momento = 'CUMPLEANOS' | 'BIENVENIDA'
 
 export interface Envio {
-  readonly canal: 'EMAIL' | 'WHATSAPP'
-  readonly motivo: 'RENOVACION' | 'PAGO'
+  /** `OTRO`: un momento que el equipo marcó a mano, sin enviarlo desde Broker OS. */
+  readonly canal: 'EMAIL' | 'WHATSAPP' | 'OTRO'
+  readonly motivo: 'RENOVACION' | 'PAGO' | Momento
   readonly cuota: number | null
   readonly para: string
   readonly en: Date
@@ -238,8 +248,15 @@ const telefonosDeWhatsapp = (valores: readonly string[]): { telefonos: TelefonoD
   return { telefonos, descartados }
 }
 
+/** Un saludo de cumpleaños cuenta para el de este año: el del año pasado no se muestra. */
+const DIAS_DE_UN_CUMPLEANOS = 30
+
 const delMotivo = (motivo: Motivo) => (e: Envio) =>
-  motivo.tipo === 'RENOVACION' ? e.motivo === 'RENOVACION' : e.motivo === 'PAGO' && e.cuota === motivo.cuota
+  motivo.tipo === 'PAGO'
+    ? e.motivo === 'PAGO' && e.cuota === motivo.cuota
+    : motivo.tipo === 'CUMPLEANOS'
+      ? e.motivo === 'CUMPLEANOS' && Date.now() - e.en.getTime() < DIAS_DE_UN_CUMPLEANOS * 86_400_000
+      : e.motivo === motivo.tipo
 
 /**
  * En una sola transacción, con lo que la persona puede ver: quién es, la póliza, su

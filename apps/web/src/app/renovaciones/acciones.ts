@@ -4,9 +4,14 @@
 // póliza nueva, desde Renovaciones, y el recordatorio de una cuota, desde Pagos. Pasan por el
 // guard de sesión y por `conDatos`.
 
-import type { MailAlCliente, ResultadoDeEnvio, ResultadoDeWhatsapp, WhatsappAlCliente } from '@del-campo/api'
+import type { MailAlCliente, Momento, ResultadoDeEnvio, ResultadoDeWhatsapp, WhatsappAlCliente } from '@del-campo/api'
 import {
   comentarRenovacion,
+  enviarMailDeMomento,
+  enviarWhatsappDeMomento,
+  esMomento,
+  prepararMailDeMomento,
+  prepararWhatsappDeMomento,
   enviarMailDePago,
   enviarMailDeRenovacion,
   enviarWhatsappDePago,
@@ -37,10 +42,14 @@ export async function comentar(poliza: string, texto: string): Promise<Resultado
 
 export type MailPreparado = MailAlCliente | { readonly estado: 'ERROR' }
 
-/** El mail con el texto precargado, para mostrarlo en el modal: la póliza nueva o, con `cuota`, su recordatorio. */
-export async function prepararEnvioPorMail(poliza: string, cuota: number | null): Promise<MailPreparado> {
+/**
+ * El mail con el texto precargado, para mostrarlo en el modal: la póliza nueva, con `cuota` su
+ * recordatorio o, con `momento`, el cumpleaños o la bienvenida (desde Marketing).
+ */
+export async function prepararEnvioPorMail(poliza: string, cuota: number | null, momento: Momento | null = null): Promise<MailPreparado> {
   const principal = await requireAdmitted()
   try {
+    if (momento !== null) return await consultar(prepararMailDeMomento(principal, poliza, momento))
     return await consultar(cuota === null ? prepararMailDeRenovacion(principal, poliza) : prepararMailDePago(principal, poliza, cuota))
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
@@ -85,11 +94,16 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
     compartir: texto('compartir') === 'si',
     publico: texto('publico') === 'si',
   }
-  // Con cuota es el recordatorio de pago; sin ella, la póliza renovada.
+  // Con momento es el cumpleaños o la bienvenida; con cuota, el recordatorio de pago; sin ninguno, la póliza renovada.
   const cuota = texto('cuota')
+  const momento = texto('momento')
   try {
     const resultado = await consultar(
-      cuota === '' ? enviarMailDeRenovacion(principal, pedido) : enviarMailDePago(principal, { ...pedido, cuota: Number(cuota) }),
+      esMomento(momento)
+        ? enviarMailDeMomento(principal, pedido, momento)
+        : cuota === ''
+          ? enviarMailDeRenovacion(principal, pedido)
+          : enviarMailDePago(principal, { ...pedido, cuota: Number(cuota) }),
     )
     return resultado.estado === 'ENVIADO' ? { ok: true } : { ok: false, error: AVISOS[resultado.estado] }
   } catch (error) {
@@ -101,10 +115,11 @@ export async function enviarPorMail(_previo: ResultadoDeEnvioPorMail, form: Form
 
 export type WhatsappPreparado = WhatsappAlCliente | { readonly estado: 'ERROR' }
 
-/** La plantilla de WhatsApp precargada, para el modal: la póliza nueva o, con `cuota`, su recordatorio. */
-export async function prepararEnvioPorWhatsapp(poliza: string, cuota: number | null): Promise<WhatsappPreparado> {
+/** La plantilla de WhatsApp precargada, para el modal: la póliza nueva, con `cuota` su recordatorio o, con `momento`, el momento. */
+export async function prepararEnvioPorWhatsapp(poliza: string, cuota: number | null, momento: Momento | null = null): Promise<WhatsappPreparado> {
   const principal = await requireAdmitted()
   try {
+    if (momento !== null) return await consultar(prepararWhatsappDeMomento(principal, poliza, momento))
     return await consultar(cuota === null ? prepararWhatsappDeRenovacion(principal, poliza) : prepararWhatsappDePago(principal, poliza, cuota))
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
@@ -156,9 +171,14 @@ export async function enviarPorWhatsapp(_previo: ResultadoDeEnvioPorWhatsapp, fo
     conLink: texto('link') === 'si',
   }
   const cuota = texto('cuota')
+  const momento = texto('momento')
   try {
     const resultado = await consultar(
-      cuota === '' ? enviarWhatsappDeRenovacion(principal, pedido) : enviarWhatsappDePago(principal, { ...pedido, cuota: Number(cuota) }),
+      esMomento(momento)
+        ? enviarWhatsappDeMomento(principal, pedido, momento)
+        : cuota === ''
+          ? enviarWhatsappDeRenovacion(principal, pedido)
+          : enviarWhatsappDePago(principal, { ...pedido, cuota: Number(cuota) }),
     )
     if (resultado.estado === 'ENVIADO') return { ok: true }
     if (resultado.estado === 'RECHAZADO')

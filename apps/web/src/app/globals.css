@@ -6859,3 +6859,15 @@ button.valor-oculto__boton {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Marketing ─────────────────────────────────────────────────────────────── */
+
+.fila--entre {
+  justify-content: space-between;
+}
+
+.dos-columnas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 18px;
+}

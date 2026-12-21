@@ -5,6 +5,7 @@
 // cliente; la persona lo revisa, puede cambiarlo, y lo envía desde su Gmail. Si el envío
 // falla, el modal sigue abierto con el aviso y nada queda registrado.
 
+import type { Momento } from '@del-campo/api'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useRef, useState } from 'react'
@@ -80,6 +81,7 @@ const IMPEDIMENTOS: Readonly<Record<Exclude<MailPreparado['estado'], 'LISTO'>, s
 export function EnvioPorMail({
   poliza,
   cuota = null,
+  momento = null,
   titulo,
   abierto,
   onCerrar,
@@ -87,6 +89,8 @@ export function EnvioPorMail({
   readonly poliza: string
   /** La cuota del recordatorio de pago; sin ella, la póliza renovada. */
   readonly cuota?: number | null
+  /** Desde Marketing: el cumpleaños o la bienvenida, con una póliza del cliente. */
+  readonly momento?: Momento | null
   readonly titulo: string
   readonly abierto: boolean
   readonly onCerrar: () => void
@@ -120,7 +124,7 @@ export function EnvioPorMail({
     setCompartir(false)
     setPublico(false)
     setEditandoCuerpo(false)
-    prepararEnvioPorMail(poliza, cuota).then(
+    prepararEnvioPorMail(poliza, cuota, momento).then(
       (preparado) => {
         if (!vigente) return
         setMail(preparado)
@@ -136,7 +140,7 @@ export function EnvioPorMail({
     return () => {
       vigente = false
     }
-  }, [abierto, poliza, cuota])
+  }, [abierto, poliza, cuota, momento])
 
   useEffect(() => {
     if (estado !== ultimo.current && estado?.ok === true) {
@@ -180,6 +184,7 @@ export function EnvioPorMail({
           ) : (
             <>
               <input type="hidden" name="poliza" value={mail.poliza.id} />
+              <input type="hidden" name="momento" value={momento ?? ''} />
               <input type="hidden" name="cuota" value={mail.cuota === null ? '' : String(mail.cuota.numero)} />
               <input type="hidden" name="firma" value={remitente?.firma == null ? '' : 'gmail'} />
               <input type="hidden" name="adjuntar" value={adjuntar ? 'si' : ''} />
@@ -187,7 +192,7 @@ export function EnvioPorMail({
               <input type="hidden" name="publico" value={publico ? 'si' : ''} />
               {mail.envios.length > 0 ? (
                 <p className="meta">
-                  Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : 'por WhatsApp a'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
+                  Ya se envió: {mail.envios.map((e) => `${e.canal === 'EMAIL' ? 'por mail a' : e.canal === 'WHATSAPP' ? 'por WhatsApp a' : 'marcado a mano:'} ${e.para}, ${instante(e.en)}, ${e.por}`).join('; ')}.
                 </p>
               ) : null}
               <div className="formulario-modal">

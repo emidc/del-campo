@@ -23,6 +23,16 @@ export const PLANTILLAS = {
   seguimiento:
     'Hola {{1}} 👋 Soy {{2}}, de Del Campo Broker.\n\nTe escribo para continuar con la gestión que solicitaste sobre {{3}}. ' +
     'Para poder seguir por acá, respondé este mensaje cuando puedas.\n\n¡Gracias! 🙌',
+  // Vista Marketing (21/12/2026). Hay que enviarlas a Meta: hasta que las aprueben, Meta rechaza
+  // el envío y no sale.
+  cumpleanos_cliente:
+    'Hola {{1}} 🎉 ¡Feliz cumpleaños! Todo el equipo de Del Campo Broker te desea un muy lindo día y un gran año. 🎂\n\n' +
+    'Un abrazo,\n{{2}}, de Del Campo · Gestión de riesgos',
+  bienvenida_cliente:
+    'Hola {{1}} 👋 Te damos la bienvenida a Del Campo Broker. Gracias por confiarnos tu seguro de {{2}} con {{3}} (póliza n.º {{4}}).\n\n' +
+    'Te dejamos lo esencial:\n🚨 Si tenés un siniestro, avisanos por este WhatsApp dentro de los 3 días, como pide la Ley de Seguros. ' +
+    'Te acompañamos con la denuncia.\n💬 Para consultas o cambios, escribinos por acá cuando quieras.\n\n' +
+    'Guardá este número para tenerlo a mano.\n{{5}}, de Del Campo · Gestión de riesgos',
 } as const
 
 export type NombreDePlantilla = keyof typeof PLANTILLAS

@@ -50,6 +50,12 @@ const ICONOS: Record<string, ReactNode> = {
       <path d="M6.5 9.5v5M17.5 9.5v5" />
     </>
   ),
+  marketing: (
+    <>
+      <path d="M4 10v4h3l6 4V6L7 10z" />
+      <path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" />
+    </>
+  ),
   riesgos: <path d="M12 3.5l7 2.8v5c0 4.3-2.9 7.6-7 9.2-4.1-1.6-7-4.9-7-9.2v-5z" />,
   comunicacion: <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4.5 3.5v-3.5a2 2 0 0 1-2-2z" />,
   calendario: (
@@ -81,6 +87,7 @@ const SECCIONES = [
   { id: 'tareas', texto: 'Tareas', href: '/tareas', rutas: ['/tareas'] },
   { id: 'renovaciones', texto: 'Renovaciones', href: '/renovaciones', rutas: ['/renovaciones'] },
   { id: 'pagos', texto: 'Pagos', href: '/pagos', rutas: ['/pagos'] },
+  { id: 'marketing', texto: 'Marketing', href: '/marketing', rutas: ['/marketing'] },
   { id: 'riesgos', texto: 'Riesgos', href: '/riesgos', rutas: ['/riesgos'] },
   { id: 'comunicacion', texto: 'Comunicación', href: '/comunicacion', rutas: ['/comunicacion', '/correos'] },
   { id: 'calendario', texto: 'Calendario', href: '/calendario', rutas: ['/calendario'] },
