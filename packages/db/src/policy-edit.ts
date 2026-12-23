@@ -245,6 +245,24 @@ const openVersion = async (sql: QueryExecutor, policyId: string): Promise<OpenVe
   return fila
 }
 
+export interface CurrentTerms {
+  readonly renewalMode: 'AUTOMATIC' | 'MANUAL'
+  readonly producer: string | null
+  /** Con dos decimales: `parseAmount` lee «12.500» como doce mil quinientos. */
+  readonly sumInsured: string | null
+  readonly currency: string | null
+  readonly paymentMethod: string | null
+}
+
+/** Las condiciones vigentes que un alta puede conservar o heredar, o `null` si la póliza no tiene una versión abierta. */
+export const currentTerms = async (sql: QueryExecutor, policyId: string): Promise<CurrentTerms | null> => {
+  const [fila] = await sql<CurrentTerms[]>`
+    select renewal_mode as "renewalMode", producer, round(sum_insured, 2)::text as "sumInsured", currency, payment_method as "paymentMethod"
+    from policy_version where policy_id = ${policyId} and effective_to is null
+    order by version_number desc limit 1`
+  return fila ?? null
+}
+
 /** Cambia un campo de la póliza. Salvo el número, los datos son de la versión abierta. */
 export const updatePolicyField = async (
   sql: QueryExecutor,

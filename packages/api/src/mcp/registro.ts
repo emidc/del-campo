@@ -1,7 +1,7 @@
 // Toda escritura del MCP deja registrado qué agente la hizo, en la misma transacción que la
 // escritura: si falla el registro, no queda la carga, y al revés (0064).
 
-import type { AgentConnection, AgentDeclaration, AgentOutcome, Difference } from '@del-campo/db'
+import type { AgentConnection, AgentDeclaration, AgentOutcome, Difference, RequestedRenewalMode } from '@del-campo/db'
 import { driveFileId, recordAgentOperation } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
@@ -74,6 +74,8 @@ export interface Hecho {
   readonly polizaId?: string
   readonly clienteId?: string
   readonly comentarioId?: string
+  /** La modalidad de renovación que pidió el agente y la que quedó guardada. */
+  readonly renovacion?: { readonly pedida: RequestedRenewalMode | null; readonly guardada: 'MANUAL' | 'AUTOMATIC' | null }
   readonly advertencias?: readonly Advertencia[]
   /** Sólo en un conflicto: en qué difiere lo pedido de lo que ya está guardado. */
   readonly diferencias?: readonly Difference[]
@@ -106,6 +108,8 @@ export const escritura = <C extends ContextoDeEscritura>(h: Escritura<C>): Herra
           policyId: hecho.polizaId ?? null,
           partyId: hecho.clienteId ?? null,
           commentId: hecho.comentarioId ?? null,
+          renewalModeRequested: hecho.renovacion?.pedida ?? null,
+          renewalModeSaved: hecho.renovacion?.guardada ?? null,
         }),
       )
       return {

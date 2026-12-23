@@ -7,6 +7,7 @@ type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
 /** CREATED: cambió datos. EXISTING: ya estaba, no cambió nada. CONFLICT: no se guardó y hay que revisarlo. */
 export type AgentOutcome = 'CREATED' | 'EXISTING' | 'CONFLICT'
+export type RequestedRenewalMode = 'MANUAL' | 'AUTOMATIC' | 'SIN_CONFIRMAR'
 export type AgentExecutionMode = 'SUPERVISADA' | 'AUTONOMA'
 
 /** Lo que declara el agente. El servidor no lo comprueba. */
@@ -33,16 +34,21 @@ export interface AgentOperation extends AgentDeclaration, AgentConnection {
   readonly partyId: string | null
   /** El comentario que dejó en la póliza, si dejó uno. */
   readonly commentId: string | null
+  /** La modalidad de renovación que pidió el agente (`null` si no la mandó) y la que quedó guardada. */
+  readonly renewalModeRequested: RequestedRenewalMode | null
+  readonly renewalModeSaved: 'MANUAL' | 'AUTOMATIC' | null
 }
 
 export const recordAgentOperation = async (sql: QueryExecutor, op: AgentOperation): Promise<void> => {
   await sql`
     insert into agent_operation (
       user_id, connection, connected_app, tool, outcome, policy_id, party_id, comment_id,
-      agent_name, skill_name, skill_version, source_drive_file_id, approved_by, execution_id, execution_mode
+      agent_name, skill_name, skill_version, source_drive_file_id, approved_by, execution_id, execution_mode,
+      renewal_mode_requested, renewal_mode_saved
     ) values (
       authz.usuario(), ${op.connection}, ${op.connectedApp}, ${op.tool}, ${op.outcome}, ${op.policyId}, ${op.partyId}, ${op.commentId},
-      ${op.agentName}, ${op.skillName}, ${op.skillVersion}, ${op.sourceDriveFileId}, ${op.approvedBy}, ${op.executionId}, ${op.executionMode}
+      ${op.agentName}, ${op.skillName}, ${op.skillVersion}, ${op.sourceDriveFileId}, ${op.approvedBy}, ${op.executionId}, ${op.executionMode},
+      ${op.renewalModeRequested}, ${op.renewalModeSaved}
     )`
 }
 
