@@ -17,6 +17,7 @@ import {
   listActiveInsurers,
   listPolicyVehicles,
   normalizePlate,
+  POLICY_STATUS,
   policyHolder,
   termDifferences,
   todayInMendoza,
@@ -37,7 +38,7 @@ import type { PolicyTerms } from '../polizas/edicion.ts'
 import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
 import type { Args } from './argumentos.ts'
 import { texto } from './argumentos.ts'
-import type { ContextoDeEscritura, Hecho } from './registro.ts'
+import type { Advertencia, ContextoDeEscritura, Hecho } from './registro.ts'
 import { escritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
@@ -73,11 +74,27 @@ const pedidos = (a: Args): PolicyTerms => ({ ...terminos(a), renewalMode: texto(
 
 const SIN_CAMBIOS = 'Ya existe con otros datos. No se cambió nada: revisar las diferencias con una persona del equipo.'
 
+const YA_NO_RIGE: Readonly<Record<string, string>> = {
+  [POLICY_STATUS.anulada]: 'La póliza ya estaba cargada, pero hoy está anulada.',
+  [POLICY_STATUS.noSeRenueva]: 'La póliza ya estaba cargada, pero hoy está marcada como que no se renueva.',
+}
+
+const avisoDeEstado = (existente: ExistingPolicy): Advertencia[] => {
+  const detalle = YA_NO_RIGE[existente.status ?? '']
+  return detalle === undefined ? [] : [{ codigo: 'POLICY_NOT_ACTIVE', detalle }]
+}
+
 /** Repetir un alta: si lo guardado coincide con lo pedido, es la misma; si no, un conflicto. */
 const polizaRepetida = (existente: ExistingPolicy, diferencias: readonly Difference[]): Hecho =>
   diferencias.length === 0
-    ? { respuesta: { poliza_id: existente.policyId }, resultado: 'EXISTING', polizaId: existente.policyId }
-    : { respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', polizaId: existente.policyId, diferencias }
+    ? { respuesta: { poliza_id: existente.policyId }, resultado: 'EXISTING', polizaId: existente.policyId, advertencias: avisoDeEstado(existente) }
+    : {
+        respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS },
+        resultado: 'CONFLICT',
+        polizaId: existente.policyId,
+        advertencias: avisoDeEstado(existente),
+        diferencias,
+      }
 
 const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args): Hecho => {
   const diferencias: Difference[] = [
@@ -463,7 +480,7 @@ const sumarAutomotores = escritura<ContextoPolizas>({
     'Suma automotores a una póliza. Por cada patente devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
     'se vinculó), "vinculado" (ya era del tomador y se vinculó), "ya_vinculado" (ya estaba en la póliza), ' +
     '"conflicto_titularidad" (la patente es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
-    '"error" (no se guardó; trae el motivo). Se puede volver a llamar sin duplicar nada.',
+    '"error" (no se guardó; trae el motivo). Si alguna no se sumó, también lo dice en "advertencias". Se puede volver a llamar sin duplicar nada.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -522,10 +539,12 @@ const sumarAutomotores = escritura<ContextoPolizas>({
       )
     }
     const estados = resultados.map((r) => r.estado)
+    const sinSumar = resultados.filter((r) => r.estado === 'conflicto_titularidad' || r.estado === 'error').map((r) => r.patente)
     return {
       respuesta: { resultados },
       resultado: estados.some((e) => e === 'creado' || e === 'vinculado') ? 'CREATED' : estados.every((e) => e === 'ya_vinculado') ? 'EXISTING' : 'CONFLICT',
       polizaId: poliza,
+      advertencias: sinSumar.length === 0 ? [] : [{ codigo: 'VEHICLES_NOT_ADDED', detalle: `No se sumaron a la póliza: ${sinSumar.join(', ')}. El motivo está en "resultados".` }],
     }
   },
 })

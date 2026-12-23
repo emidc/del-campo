@@ -38,6 +38,8 @@ export interface ExistingPolicy extends StoredTerms {
   readonly holderPartyId: string | null
   readonly holderName: string | null
   readonly renewedFromPolicyId: string | null
+  /** El estado de hoy, que puede no ser el del alta. */
+  readonly status: string | null
 }
 
 export interface ExistingEndorsement extends StoredTerms {
@@ -68,7 +70,8 @@ export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, 
       select pa.id, pa.merged_into_party_id, pa.display_name_cache from party pa join holder h on pa.id = h.merged_into_party_id
     )
     select f.id as "policyId", f.renewed_from_policy_id as "renewedFromPolicyId", f.drive_url as "driveUrl",
-      h.id as "holderPartyId", h.display_name_cache as "holderName", ${terms(sql)}
+      h.id as "holderPartyId", h.display_name_cache as "holderName", ${terms(sql)},
+      (select a.status from policy_version a where a.policy_id = f.id and a.effective_to is null) as status
     from found f left join v on true left join holder h on h.merged_into_party_id is null`
   return row ?? null
 }
@@ -100,7 +103,8 @@ export const findEndorsementsByDocument = async (
   )
 }
 
-const asText = (v: string): string => v.trim().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').toLowerCase()
+/** Hasta 120 caracteres, que es lo que guarda el alta. */
+const asText = (v: string): string => v.trim().slice(0, 120).normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').toLowerCase()
 /** Un importe en el formato de Postgres, sin ceros de más: «243731.030» es «243731.03». */
 const asAmount = (v: string): string => v.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
 const asFile = (v: string): string => driveFileId(v) ?? v.trim()

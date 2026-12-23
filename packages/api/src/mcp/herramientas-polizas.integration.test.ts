@@ -106,6 +106,8 @@ interface Conflicto {
 }
 
 interface Resultados {
+  readonly resultado: string
+  readonly advertencias: readonly { codigo: string; detalle: string }[]
   readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
 }
 
@@ -209,6 +211,22 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('repetir un alta con un texto largo no es un conflicto, y avisa si la póliza ya no rige', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-LARGA-1', compania_id: m.aseguradora, tipo_riesgo: `Riesgo ${'muy largo '.repeat(20)}`, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', datos)
+      const repetir = () => llamar<Resultados>(tx, 'crear_poliza', datos)
+      const igual = await repetir()
+      assert.deepEqual([igual.resultado, igual.advertencias], ['EXISTING', []])
+      for (const estado of ['CANCELLED', 'NOT_RENEWED']) {
+        await tx`update policy_version set status = ${estado} where policy_id = ${poliza_id}`
+        const r = await repetir()
+        assert.deepEqual([r.resultado, r.advertencias.map((x) => x.codigo)], ['EXISTING', ['POLICY_NOT_ACTIVE']])
+      }
+    })
+  })
+
   it('registra una refacturación con el siguiente endoso y un reintento no crea otro', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
@@ -249,6 +267,7 @@ describe('herramientas MCP de alta de pólizas', () => {
       const primera = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
       assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', estado: 'creado' }])
       const segunda = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(segunda.advertencias, [])
       assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', estado: 'ya_vinculado' }])
 
       await tx`insert into vehicle (party_id, plate, brand, source) values (${m.empresa}, 'AC555XX', 'Ford', 'Zoho')`
@@ -266,6 +285,9 @@ describe('herramientas MCP de alta de pólizas', () => {
         tercera.resultados.map((r) => r.estado),
         ['vinculado', 'conflicto_titularidad'],
       )
+      assert.equal(tercera.resultado, 'CREATED')
+      assert.deepEqual(tercera.advertencias.map((x) => x.codigo), ['VEHICLES_NOT_ADDED'])
+      assert.match(tercera.advertencias[0]?.detalle ?? '', /: AG534BW\./)
       assert.deepEqual(tercera.resultados.find((r) => r.patente === 'AG534BW')?.titular, { cliente_id: otro, nombre: 'Otra Sintética SA' })
 
       const buscado = await llamar<{ encontrado: boolean; titular: { cliente_id: string }; polizas: { numero: string }[] }>(tx, 'buscar_automotor', {
