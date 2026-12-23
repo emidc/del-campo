@@ -4,7 +4,7 @@
 -- declara el agente (nombre, skill, documento, quién aprobó), que el servidor no comprueba.
 --
 -- Se escribe en la misma transacción que la carga: si falla una, no queda la otra. Sólo
--- inserción. Si se borra la póliza o el cliente, el registro queda sin el vínculo.
+-- inserción. Si se borra la póliza, el cliente o el comentario, el registro queda sin el vínculo.
 --
 -- `renewal_mode_requested` y `renewal_mode_saved` son la modalidad de renovación que pidió el
 -- agente y la que se guardó: separan las confirmadas de las cargadas como MANUAL por omisión.
@@ -19,6 +19,7 @@ create table agent_operation (
   outcome text not null check (outcome in ('CREATED', 'EXISTING', 'CONFLICT')),
   policy_id uuid references policy (id) on delete set null,
   party_id uuid references party (id) on delete set null,
+  comment_id uuid references policy_comment (id) on delete set null,
   agent_name text check (length(agent_name) <= 120),
   skill_name text check (length(skill_name) <= 120),
   skill_version text check (length(skill_version) <= 120),
@@ -32,6 +33,7 @@ create table agent_operation (
 
 create index agent_operation_policy_idx on agent_operation (policy_id, created_at);
 create index agent_operation_party_idx on agent_operation (party_id);
+create index agent_operation_comment_idx on agent_operation (comment_id);
 
 alter table agent_operation enable row level security;
 

@@ -518,7 +518,8 @@ const comentarPoliza = escritura<ContextoPolizas>({
       return await conDatos(conexion(c), c.principal, async (tx): Promise<Hecho> => {
         const [existe] = await tx`select 1 from policy where id = ${poliza}`
         if (existe === undefined) throw new Rechazo('No existe una póliza con ese id.')
-        return { respuesta: { comentario_id: await addPolicyComment(tx, poliza, limpio) }, resultado: 'CREATED', polizaId: poliza }
+        const comentario = await addPolicyComment(tx, poliza, limpio)
+        return { respuesta: { comentario_id: comentario }, resultado: 'CREATED', polizaId: poliza, comentarioId: comentario }
       })
     } catch (error) {
       if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)

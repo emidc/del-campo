@@ -31,15 +31,17 @@ export interface AgentOperation extends AgentDeclaration, AgentConnection {
   readonly outcome: AgentOutcome
   readonly policyId: string | null
   readonly partyId: string | null
+  /** El comentario que dejó en la póliza, si dejó uno. */
+  readonly commentId: string | null
 }
 
 export const recordAgentOperation = async (sql: QueryExecutor, op: AgentOperation): Promise<void> => {
   await sql`
     insert into agent_operation (
-      user_id, connection, connected_app, tool, outcome, policy_id, party_id,
+      user_id, connection, connected_app, tool, outcome, policy_id, party_id, comment_id,
       agent_name, skill_name, skill_version, source_drive_file_id, approved_by, execution_id, execution_mode
     ) values (
-      authz.usuario(), ${op.connection}, ${op.connectedApp}, ${op.tool}, ${op.outcome}, ${op.policyId}, ${op.partyId},
+      authz.usuario(), ${op.connection}, ${op.connectedApp}, ${op.tool}, ${op.outcome}, ${op.policyId}, ${op.partyId}, ${op.commentId},
       ${op.agentName}, ${op.skillName}, ${op.skillVersion}, ${op.sourceDriveFileId}, ${op.approvedBy}, ${op.executionId}, ${op.executionMode}
     )`
 }

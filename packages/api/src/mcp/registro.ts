@@ -67,6 +67,7 @@ export interface Hecho {
   readonly resultado: AgentOutcome
   readonly polizaId?: string
   readonly clienteId?: string
+  readonly comentarioId?: string
 }
 
 interface Escritura<C extends ContextoDeEscritura> {
@@ -95,6 +96,7 @@ export const escritura = <C extends ContextoDeEscritura>(h: Escritura<C>): Herra
           outcome: hecho.resultado,
           policyId: hecho.polizaId ?? null,
           partyId: hecho.clienteId ?? null,
+          commentId: hecho.comentarioId ?? null,
         }),
       )
       return hecho.respuesta
