@@ -434,6 +434,7 @@ describe('herramientas MCP de alta de pólizas', () => {
         await tx`delete from audit_event where actor_user_id in (${usuarios})`
         await tx`delete from policy_version where policy_id in (${polizas})`
         const partes = tx`select id from party where id = ${m.empresa} or id in (select organization_party_id from insurer where id = ${m.aseguradora})`
+        await tx`delete from party_role where party_id in (${partes})`
         await tx`delete from organization_profile where party_id in (${partes})`
         await tx`delete from party where id in (${partes})`
         await tx`delete from policy where insurer_id = ${m.aseguradora}`
