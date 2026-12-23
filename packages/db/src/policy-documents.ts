@@ -1,5 +1,5 @@
-// Los documentos de una póliza y de sus endosos en una sola lista: el enlace que cargó el
-// equipo en la póliza, el de cada endoso, la carpeta y los vínculos documentales. La usan la
+// Los documentos de una póliza y de sus endosos en una sola lista: el enlace de
+// la póliza (cargado por el equipo o traído de Zoho), el de cada endoso, la carpeta y los vínculos documentales. La usan la
 // ficha, los listados y el MCP, para que todos digan lo mismo. Un archivo de Drive aparece una
 // sola vez, con todos los lugares de los que sale.
 
@@ -51,6 +51,14 @@ const idOf = (row: Row): string => {
   return row.file_id ?? row.url ?? ''
 }
 
+/**
+ * Un vínculo comprobado vale mientras su referencia siga resuelta hacia él: si una persona lo
+ * retiró, la fila de `document_link` queda pero ya no es un documento de la póliza.
+ */
+const current = (sql: QueryExecutor) => sql`
+  (dl.link_level <> 'HUMAN' or exists (
+    select 1 from external_reference er where er.resolution_status = 'RESOLVED' and er.resolved_target_id = dl.id))`
+
 /** Los documentos de cada póliza pedida; una póliza sin documentos no está en el mapa. */
 export const listPolicyDocuments = async (sql: QueryExecutor, policyIds: readonly string[]): Promise<ReadonlyMap<string, readonly PolicyDocument[]>> => {
   const documents = new Map<string, PolicyDocument[]>()
@@ -64,7 +72,7 @@ export const listPolicyDocuments = async (sql: QueryExecutor, policyIds: readonl
       select 2, dl.resource_id, 'DOCUMENT_LINK', false, dl.document_kind, dl.drive_file_id, dl.drive_url,
         dl.link_level = 'ZOHO_UNVERIFIED', null, null, dl.created_at
       from document_link dl
-      where dl.resource_type = 'POLICY' and dl.resource_id = any(${policyIds}::uuid[]) and dl.drive_item_type = 'FILE'
+      where dl.resource_type = 'POLICY' and dl.resource_id = any(${policyIds}::uuid[]) and dl.drive_item_type = 'FILE' and ${current(sql)}
       union all
       select 3, e.policy_id, 'ENDORSEMENT', false, null, null, e.drive_url, false, e.id, e.number, e.created_at
       from endorsement e where e.policy_id = any(${policyIds}::uuid[]) and e.drive_url is not null
@@ -75,7 +83,7 @@ export const listPolicyDocuments = async (sql: QueryExecutor, policyIds: readonl
       select 5, dl.resource_id, 'DOCUMENT_LINK', true, dl.document_kind, dl.drive_file_id, dl.drive_url,
         dl.link_level = 'ZOHO_UNVERIFIED', null, null, dl.created_at
       from document_link dl
-      where dl.resource_type = 'POLICY' and dl.resource_id = any(${policyIds}::uuid[]) and dl.drive_item_type = 'FOLDER'
+      where dl.resource_type = 'POLICY' and dl.resource_id = any(${policyIds}::uuid[]) and dl.drive_item_type = 'FOLDER' and ${current(sql)}
     ) found
     order by position, length(endorsement_number), endorsement_number, created_at, url`
   for (const row of rows) {

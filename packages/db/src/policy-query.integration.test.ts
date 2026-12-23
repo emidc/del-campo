@@ -225,6 +225,11 @@ const createFixture = async (tx: postgres.TransactionSql): Promise<Fixture> => {
       'FILE', 'POLIZA_SINTETICA', 'SYNCED', 'HUMAN'
     )
   `
+  // Como la deja el cargador: un vínculo comprobado tiene su referencia resuelta hacia él.
+  await tx`
+    insert into external_reference (source_system, source_entity_type, relation_type, resolution_status, resolved_target_type, resolved_target_id)
+    select 'fixture', 'SyntheticDocument', 'POLICY_DOCUMENT', 'RESOLVED', 'DRIVE_FILE', id from document_link where resource_id = ${policyOneId}
+  `
 
   const unresolvedDocumentReference = one(
     await tx<IdRow[]>`
@@ -459,7 +464,13 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
       await tx`
         insert into document_link (resource_type, resource_id, drive_file_id, drive_url, drive_item_type, document_kind, reconciliation_status, link_level)
         values ('POLICY', ${id}, ${file('PDF-1')}, ${file('PDF-1')}, 'FILE', null, 'SYNCED', 'HUMAN'),
-               ('POLICY', ${id}, 'CERT-1', ${file('CERT-1')}, 'FILE', 'Certificado de cobertura', 'SYNCED', 'HUMAN')`
+               ('POLICY', ${id}, 'CERT-1', ${file('CERT-1')}, 'FILE', 'Certificado de cobertura', 'SYNCED', 'HUMAN'),
+               ('POLICY', ${id}, 'RETIRADO-1', ${file('RETIRADO-1')}, 'FILE', null, 'SYNCED', 'HUMAN')`
+      // Una persona retiró el tercero: sin referencia resuelta, no aparece.
+      await tx`
+        insert into external_reference (source_system, source_entity_type, relation_type, resolution_status, resolved_target_type, resolved_target_id)
+        select 'sintetico', 'Policy', 'POLICY_DOCUMENT', 'RESOLVED', 'DRIVE_FILE', id from document_link
+        where resource_id = ${id} and drive_file_id <> 'RETIRADO-1'`
       const todo = await estado()
       assert.deepEqual([todo.state, todo.linkCount], ['LINKED', 2])
       assert.deepEqual(todo.files.map((f) => [f.type, f.driveFileId]), [['POLIZA', 'PDF-1'], ['CERTIFICADO', 'CERT-1'], ['CARPETA', 'CARPETA-1']])

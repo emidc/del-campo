@@ -287,7 +287,7 @@ export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyCo
 export type { PolicyComment } from './policy-comment.ts'
 
 // Cuando un agente repite un alta que ya se hizo.
-export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, termDifferences } from './policy-repeat.ts'
+export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, policyDifferences, termDifferences } from './policy-repeat.ts'
 export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-repeat.ts'
 
 // Lo que carga un agente por el MCP (0064).

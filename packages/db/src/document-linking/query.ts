@@ -124,7 +124,7 @@ export const getDocumentAccessForPolicies = async (
       -- condición es "candidatos is null" (no hay humano en absoluto) y no "no hay
       -- exactamente uno": negando la igualdad, la ambigüedad humana caía en el
       -- enlace de Zoho y lo ofrecía como documento de la póliza.
-      -- El enlace que el equipo cargó en la póliza va antes que todo, como en la ficha.
+      -- El enlace guardado en la póliza va antes que todo, como en la ficha.
       case
         when p.drive_url is not null then p.drive_url
         when document.candidatos = 1 then document.drive_url

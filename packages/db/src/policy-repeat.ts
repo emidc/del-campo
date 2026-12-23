@@ -6,6 +6,7 @@
 import type postgres from 'postgres'
 
 import type { PolicyTerms } from './policy-edit.ts'
+import { listPolicyDocuments } from './policy-documents.ts'
 import { parseAmount } from './policy-edit.ts'
 import { driveFileId } from './zoho-links/drive-url.ts'
 
@@ -40,6 +41,8 @@ export interface ExistingPolicy extends StoredTerms {
   readonly renewedFromPolicyId: string | null
   /** El estado de hoy, que puede no ser el del alta. */
   readonly status: string | null
+  /** Los PDF de la póliza. En una importada pueden estar sólo como vínculos, con `driveUrl` vacío. */
+  readonly policyFiles: readonly string[]
 }
 
 export interface ExistingEndorsement extends StoredTerms {
@@ -58,7 +61,7 @@ const terms = (sql: QueryExecutor) => sql`
  * alta, que un endoso posterior no cambia.
  */
 export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, policyNumber: string): Promise<ExistingPolicy | null> => {
-  const [row] = await sql<ExistingPolicy[]>`
+  const [row] = await sql<Omit<ExistingPolicy, 'policyFiles'>[]>`
     with recursive found as (
       select p.id, p.renewed_from_policy_id, p.drive_url from policy p
       where p.insurer_id = ${insurerId} and p.policy_number = ${policyNumber.trim()}
@@ -73,7 +76,9 @@ export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, 
       h.id as "holderPartyId", h.display_name_cache as "holderName", ${terms(sql)},
       (select a.status from policy_version a where a.policy_id = f.id and a.effective_to is null) as status
     from found f left join v on true left join holder h on h.merged_into_party_id is null`
-  return row ?? null
+  if (row === undefined) return null
+  const documents = (await listPolicyDocuments(sql, [row.policyId])).get(row.policyId) ?? []
+  return { ...row, policyFiles: documents.filter((d) => d.type === 'POLIZA').map((d) => d.driveUrl ?? d.driveFileId) }
 }
 
 const endorsements = (sql: QueryExecutor, policyId: string) => sql<ExistingEndorsement[]>`
@@ -132,3 +137,10 @@ export const termDifferences = (existing: StoredTerms, requested: PolicyTerms): 
     const stored = existing[key]
     return stored !== null && normalize(stored) === normalize(wanted) ? [] : [{ field, existing: stored, requested: wanted }]
   })
+
+/** Lo mismo para una póliza. Sin enlace propio, el PDF pedido se busca entre sus documentos. */
+export const policyDifferences = (existing: ExistingPolicy, requested: PolicyTerms): Difference[] => {
+  const wanted = asFile(requested.driveUrl ?? '')
+  const linked = existing.policyFiles.find((f) => asFile(f) === wanted) ?? existing.policyFiles[0] ?? null
+  return termDifferences({ ...existing, driveUrl: existing.driveUrl ?? linked }, requested)
+}
