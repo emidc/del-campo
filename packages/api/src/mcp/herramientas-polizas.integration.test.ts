@@ -85,6 +85,9 @@ const llamar = async <T = Record<string, unknown>>(tx: postgres.TransactionSql, 
   return JSON.parse(JSON.stringify(await h.ejecutar(contexto, argumentos))) as T
 }
 
+const modalidadDe = async (tx: postgres.TransactionSql, poliza: string): Promise<string> =>
+  uno(await tx<{ m: string }[]>`select renewal_mode as m from policy_version where policy_id = ${poliza} and effective_to is null`).m
+
 const rechaza = async (promesa: Promise<unknown>, patron: RegExp): Promise<void> => {
   await assert.rejects(promesa, (error) => {
     assert.ok(error instanceof ErrorDeHerramienta, String(error))
@@ -409,6 +412,42 @@ describe('herramientas MCP de alta de pólizas', () => {
         aplicacion = valida
       }
       assert.equal((await tx`select 1 from policy where policy_number = 'SINT-AG-3'`).length, 0)
+    })
+  })
+
+  it('SIN_CONFIRMAR carga la póliza como MANUAL con un solo aviso, aunque se repita', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-MOD-1', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01', renovacion: 'SIN_CONFIRMAR' }
+      const primera = await llamar<{ resultado: string; poliza_id: string; advertencias: { codigo: string }[] }>(tx, 'crear_poliza', datos)
+      const segunda = await llamar<{ resultado: string; advertencias: { codigo: string }[] }>(tx, 'crear_poliza', datos)
+      assert.deepEqual([primera.resultado, segunda.resultado], ['CREATED', 'EXISTING'])
+      for (const r of [primera, segunda]) assert.deepEqual(r.advertencias.map((x) => x.codigo), ['RENEWAL_MODE_UNCONFIRMED'])
+      assert.equal(await modalidadDe(tx, primera.poliza_id), 'MANUAL')
+      const comentarios = await tx<{ body: string }[]>`select body from policy_comment where policy_id = ${primera.poliza_id}`
+      assert.deepEqual(comentarios.map((x) => x.body), ['Modalidad de renovación sin confirmar: cargada como MANUAL'])
+      const registro = await tx<{ r: string; s: string }[]>`
+        select renewal_mode_requested as r, renewal_mode_saved as s from agent_operation where policy_id = ${primera.poliza_id}`
+      assert.deepEqual(registro.map((x) => [x.r, x.s]), [['SIN_CONFIRMAR', 'MANUAL'], ['SIN_CONFIRMAR', 'MANUAL']])
+
+      await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-MOD-2', renovacion: undefined }), /Falta "renovacion"/)
+      await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-MOD-2', renovacion: 'ANUAL' }), /SIN_CONFIRMAR/)
+    })
+  })
+
+  it('sin modalidad, la refacturación conserva la vigente y la renovación hereda la anterior', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update policy_version set renewal_mode = 'AUTOMATIC' where policy_id = ${m.poliza}`
+      const sinModalidad = { ...alta, renovacion: undefined }
+      await llamar(tx, 'registrar_refacturacion', { ...sinModalidad, poliza_id: m.poliza, desde: '2026-07-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-12-01' })
+      assert.equal(await modalidadDe(tx, m.poliza), 'AUTOMATIC')
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'renovar_poliza', {
+        ...sinModalidad, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-2', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-06-01',
+      })
+      assert.equal(await modalidadDe(tx, poliza_id), 'AUTOMATIC')
+      const registro = await tx<{ r: string | null; s: string }[]>`select renewal_mode_requested as r, renewal_mode_saved as s from agent_operation where policy_id = ${poliza_id}`
+      assert.deepEqual(registro.map((x) => [x.r, x.s]), [[null, 'AUTOMATIC']])
     })
   })
 

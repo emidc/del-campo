@@ -292,7 +292,7 @@ export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-r
 
 // Lo que carga un agente por el MCP (0064).
 export { findAgentComment, getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
-export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad } from './agent-operation.ts'
+export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad, RequestedRenewalMode } from './agent-operation.ts'
 export { driveFileId } from './zoho-links/drive-url.ts'
 
 // Pólizas y contactos editables desde la app (0023).
@@ -300,6 +300,7 @@ export {
   POLICY_FIELDS,
   ENDORSEMENT_KINDS,
   POLICY_STATUS,
+  currentRenewalMode,
   cancelOption,
   cleanDriveFileUrl,
   deletePolicy,

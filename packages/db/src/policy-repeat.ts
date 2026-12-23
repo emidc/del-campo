@@ -28,7 +28,7 @@ interface StoredTerms {
   readonly producer: string | null
   readonly riskType: string | null
   readonly paymentMethod: string | null
-  readonly renewalMode: string | null
+  readonly renewalMode: 'AUTOMATIC' | 'MANUAL' | null
   readonly driveUrl: string | null
 }
 

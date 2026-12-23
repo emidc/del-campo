@@ -245,6 +245,14 @@ const openVersion = async (sql: QueryExecutor, policyId: string): Promise<OpenVe
   return fila
 }
 
+/** La modalidad de renovación vigente de la póliza, o `null` si no tiene una versión abierta. */
+export const currentRenewalMode = async (sql: QueryExecutor, policyId: string): Promise<'AUTOMATIC' | 'MANUAL' | null> => {
+  const [fila] = await sql<{ mode: 'AUTOMATIC' | 'MANUAL' }[]>`
+    select renewal_mode as mode from policy_version where policy_id = ${policyId} and effective_to is null
+    order by version_number desc limit 1`
+  return fila?.mode ?? null
+}
+
 /** Cambia un campo de la póliza. Salvo el número, los datos son de la versión abierta. */
 export const updatePolicyField = async (
   sql: QueryExecutor,

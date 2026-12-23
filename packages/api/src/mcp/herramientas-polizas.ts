@@ -3,12 +3,13 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import type { Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, VehicleOwner } from '@del-campo/db'
+import type { Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, RequestedRenewalMode, VehicleOwner } from '@del-campo/db'
 import {
   addPolicyComment,
   cleanPolicyComment,
   convertProspect,
   createProspect,
+  currentRenewalMode,
   findAgentComment,
   findEndorsementByNumber,
   findEndorsementsByDocument,
@@ -37,7 +38,7 @@ import type { PolicyTerms } from '../polizas/edicion.ts'
 import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
 import type { Args } from './argumentos.ts'
 import { texto } from './argumentos.ts'
-import type { ContextoDeEscritura, Hecho } from './registro.ts'
+import type { Advertencia, ContextoDeEscritura, Hecho } from './registro.ts'
 import { escritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
@@ -54,7 +55,38 @@ const id = (a: Args, campo: string): string => {
   return valor
 }
 
-const terminos = (a: Args): PolicyTerms => ({
+/** La modalidad que mandó el agente, o `null` si no la mandó. */
+const modalidadPedida = (a: Args): RequestedRenewalMode | null => {
+  const valor = texto(a, 'renovacion').toUpperCase()
+  if (valor === '') return null
+  if (valor !== 'MANUAL' && valor !== 'AUTOMATIC' && valor !== 'SIN_CONFIRMAR')
+    throw new ErrorDeHerramienta('"renovacion" es MANUAL, AUTOMATIC o SIN_CONFIRMAR.')
+  return valor
+}
+
+const AVISO_SIN_CONFIRMAR = 'Modalidad de renovación sin confirmar: cargada como MANUAL'
+
+const avisos = (a: Args, guardada: string | null): readonly Advertencia[] =>
+  modalidadPedida(a) === 'SIN_CONFIRMAR' && guardada === 'MANUAL' ? [{ codigo: 'RENEWAL_MODE_UNCONFIRMED', detalle: AVISO_SIN_CONFIRMAR }] : []
+
+/** Lo que se guarda sin confirmar es MANUAL, con un comentario para que el equipo lo revise. */
+const modalidadConfirmable = (pedida: RequestedRenewalMode): 'MANUAL' | 'AUTOMATIC' => (pedida === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL')
+
+const polizaCargada = async (c: ContextoPolizas, a: Args, polizaId: string, guardada: 'MANUAL' | 'AUTOMATIC'): Promise<Hecho> => {
+  const pedida = modalidadPedida(a)
+  const comentario =
+    pedida === 'SIN_CONFIRMAR' ? { comentarioId: await conDatos(conexion(c), c.principal, (tx) => addPolicyComment(tx, polizaId, AVISO_SIN_CONFIRMAR)) } : {}
+  return {
+    respuesta: { poliza_id: polizaId },
+    resultado: 'CREATED',
+    polizaId,
+    ...comentario,
+    renovacion: { pedida, guardada },
+    advertencias: avisos(a, guardada),
+  }
+}
+
+const terminos = (a: Args, renovacion: string): PolicyTerms => ({
   termStartDate: texto(a, 'inicio_vigencia'),
   termEndDate: texto(a, 'fin_vigencia'),
   premium: texto(a, 'prima'),
@@ -64,20 +96,25 @@ const terminos = (a: Args): PolicyTerms => ({
   producer: texto(a, 'productor'),
   riskType: texto(a, 'tipo_riesgo'),
   paymentMethod: texto(a, 'forma_pago'),
-  renewalMode: texto(a, 'renovacion').toUpperCase() === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL',
+  renewalMode: renovacion,
   driveUrl: texto(a, 'drive_url'),
 })
 
-/** Lo que se compara con lo guardado: una modalidad que el agente no mandó no cuenta como diferencia. */
-const pedidos = (a: Args): PolicyTerms => ({ ...terminos(a), renewalMode: texto(a, 'renovacion') })
+/** Lo que se compara con lo guardado: una modalidad que el agente no mandó o no confirmó no cuenta como diferencia. */
+const pedidos = (a: Args): PolicyTerms => {
+  const pedida = modalidadPedida(a)
+  return terminos(a, pedida === null || pedida === 'SIN_CONFIRMAR' ? '' : pedida)
+}
 
 const SIN_CAMBIOS = 'Ya existe con otros datos. No se cambió nada: revisar las diferencias con una persona del equipo.'
 
 /** Repetir un alta: si lo guardado coincide con lo pedido, es la misma; si no, un conflicto. */
-const polizaRepetida = (existente: ExistingPolicy, diferencias: readonly Difference[]): Hecho =>
-  diferencias.length === 0
-    ? { respuesta: { poliza_id: existente.policyId }, resultado: 'EXISTING', polizaId: existente.policyId }
-    : { respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', polizaId: existente.policyId, diferencias }
+const polizaRepetida = (a: Args, existente: ExistingPolicy, diferencias: readonly Difference[]): Hecho => {
+  const comun = { polizaId: existente.policyId, renovacion: { pedida: modalidadPedida(a), guardada: existente.renewalMode } }
+  return diferencias.length === 0
+    ? { ...comun, respuesta: { poliza_id: existente.policyId }, resultado: 'EXISTING', advertencias: avisos(a, existente.renewalMode) }
+    : { ...comun, respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', diferencias }
+}
 
 const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args): Hecho => {
   const diferencias: Difference[] = [
@@ -86,9 +123,10 @@ const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args)
     ...termDifferences(existente, pedidos(a)),
   ]
   const respuesta = { poliza_id: poliza, numero_endoso: existente.number === null ? null : Number(existente.number) }
+  const comun = { polizaId: poliza, renovacion: { pedida: modalidadPedida(a), guardada: existente.renewalMode } }
   return diferencias.length === 0
-    ? { respuesta, resultado: 'EXISTING', polizaId: poliza }
-    : { respuesta: { ...respuesta, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', polizaId: poliza, diferencias }
+    ? { ...comun, respuesta, resultado: 'EXISTING' }
+    : { ...comun, respuesta: { ...respuesta, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', diferencias }
 }
 
 const PROPIEDADES_DEL_ALTA = {
@@ -101,8 +139,12 @@ const PROPIEDADES_DEL_ALTA = {
   productor: { type: 'string', description: 'Quién del equipo lleva la póliza, como figura en Broker OS' },
   tipo_riesgo: { type: 'string', description: 'Ramo como lo usa Broker OS: Automotor, Flota automotor, Combinado familiar...' },
   forma_pago: { type: 'string', description: 'Debito, Tarjeta de Credito, CBU Bancario, Efectivo...' },
-  renovacion: { type: 'string', enum: ['MANUAL', 'AUTOMATIC'] },
   drive_url: { type: 'string', description: 'URL del PDF en Drive: https://drive.google.com/file/d/…' },
+} as const
+
+const RENOVACION = {
+  type: 'string',
+  enum: ['MANUAL', 'AUTOMATIC', 'SIN_CONFIRMAR'],
 } as const
 
 const REPETIBLE =
@@ -134,28 +176,33 @@ const renovarPoliza = escritura<ContextoPolizas>({
       numero: { type: 'string', description: 'Número de la póliza nueva, tal como figura en el PDF' },
       compania_id: { type: 'string' },
       ...PROPIEDADES_DEL_ALTA,
+      renovacion: { ...RENOVACION, description: 'Si no se manda, hereda la de la póliza anterior. SIN_CONFIRMAR se carga como MANUAL y deja un comentario' },
     },
     required: ['poliza_anterior_id', 'numero', 'compania_id', ...CAMPOS_DEL_ALTA],
     additionalProperties: false,
   },
   ejecutar: async (c, a) => {
+    const previa = id(a, 'poliza_anterior_id')
+    const pedida = modalidadPedida(a)
+    const modalidad =
+      pedida === null ? ((await conDatos(conexion(c), c.principal, (tx) => currentRenewalMode(tx, previa))) ?? 'MANUAL') : modalidadConfirmable(pedida)
     const r = await renovarPolizaCon(conexion(c), c.principal, {
-      ...terminos(a),
-      previousPolicyId: id(a, 'poliza_anterior_id'),
+      ...terminos(a, modalidad),
+      previousPolicyId: previa,
       policyNumber: texto(a, 'numero'),
       insurerId: id(a, 'compania_id'),
     })
     if (r.kind === 'invalid') {
       const existente = r.repeated === true ? await conDatos(conexion(c), c.principal, (tx) => findPolicyByNumber(tx, id(a, 'compania_id'), texto(a, 'numero'))) : null
       if (existente === null) throw new ErrorDeHerramienta(r.message)
-      const anterior = id(a, 'poliza_anterior_id').toLowerCase()
-      return polizaRepetida(existente, [
+      const anterior = previa.toLowerCase()
+      return polizaRepetida(a, existente, [
         ...(existente.renewedFromPolicyId === anterior ? [] : [{ field: 'poliza_anterior_id', existing: existente.renewedFromPolicyId, requested: anterior }]),
         ...termDifferences(existente, pedidos(a)),
       ])
     }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
-    return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId }
+    return polizaCargada(c, a, r.policyId, modalidad)
   },
 })
 
@@ -345,13 +392,17 @@ const crearPoliza = escritura<ContextoPolizas>({
       numero: { type: 'string', description: 'Número de la póliza, tal como figura en el PDF' },
       compania_id: { type: 'string', description: 'De listar_companias' },
       ...PROPIEDADES_DEL_ALTA,
+      renovacion: { ...RENOVACION, description: 'SIN_CONFIRMAR si el documento no lo dice: se carga como MANUAL y deja un comentario' },
     },
-    required: ['cliente_id', 'numero', 'compania_id', ...CAMPOS_DEL_ALTA],
+    required: ['cliente_id', 'numero', 'compania_id', 'renovacion', ...CAMPOS_DEL_ALTA],
     additionalProperties: false,
   },
   ejecutar: async (c, a) => {
+    const pedida = modalidadPedida(a)
+    if (pedida === null) throw new ErrorDeHerramienta('Falta "renovacion": MANUAL, AUTOMATIC o, si el documento no lo dice, SIN_CONFIRMAR.')
+    const modalidad = modalidadConfirmable(pedida)
     const r = await crearPolizaCon(conexion(c), c.principal, {
-      ...terminos(a),
+      ...terminos(a, modalidad),
       holderPartyId: id(a, 'cliente_id'),
       policyNumber: texto(a, 'numero'),
       insurerId: id(a, 'compania_id'),
@@ -360,13 +411,13 @@ const crearPoliza = escritura<ContextoPolizas>({
       const existente = r.repeated === true ? await conDatos(conexion(c), c.principal, (tx) => findPolicyByNumber(tx, id(a, 'compania_id'), texto(a, 'numero'))) : null
       if (existente === null) throw new ErrorDeHerramienta(r.message)
       const tomador = id(a, 'cliente_id').toLowerCase()
-      return polizaRepetida(existente, [
+      return polizaRepetida(a, existente, [
         ...(existente.holderPartyId === tomador ? [] : [{ field: 'cliente_id', existing: existente.holderPartyId, requested: tomador }]),
         ...termDifferences(existente, pedidos(a)),
       ])
     }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe un cliente activo con ese id.')
-    return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId, clienteId: id(a, 'cliente_id') }
+    return { ...(await polizaCargada(c, a, r.policyId, modalidad)), clienteId: id(a, 'cliente_id') }
   },
 })
 
@@ -385,6 +436,7 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
       desde: { type: 'string', description: 'AAAA-MM-DD, desde cuándo rige el endoso' },
       numero_endoso: { type: 'integer', minimum: 1 },
       ...PROPIEDADES_DEL_ALTA,
+      renovacion: { type: 'string', enum: ['MANUAL', 'AUTOMATIC'], description: 'Sólo si el endoso la cambia. Si no se manda, conserva la vigente' },
     },
     required: ['poliza_id', 'desde', ...CAMPOS_DEL_ALTA],
     additionalProperties: false,
@@ -392,6 +444,8 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
   ejecutar: async (c, a) => {
     const poliza = id(a, 'poliza_id')
     const pedido = a.numero_endoso
+    const pedida = modalidadPedida(a)
+    if (pedida === 'SIN_CONFIRMAR') throw new ErrorDeHerramienta('En una refacturación, si el documento no dice la modalidad, no mandar "renovacion": se conserva la vigente.')
     if (pedido !== undefined && pedido !== null && (typeof pedido !== 'number' || !Number.isInteger(pedido) || pedido < 1))
       throw new ErrorDeHerramienta('"numero_endoso" es un entero mayor que cero.')
     if (typeof pedido !== 'number') {
@@ -409,7 +463,8 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
         }
     }
     const numero = typeof pedido === 'number' ? pedido : await siguienteEndosoCon(conexion(c), c.principal, poliza)
-    const r = await refacturarCon(conexion(c), c.principal, { ...terminos(a), policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
+    const modalidad = pedida ?? (await conDatos(conexion(c), c.principal, (tx) => currentRenewalMode(tx, poliza))) ?? 'MANUAL'
+    const r = await refacturarCon(conexion(c), c.principal, { ...terminos(a, modalidad), policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe una póliza con ese id.')
     if (r.kind === 'taken') {
@@ -417,7 +472,12 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
       if (existente === null) throw new ErrorDeHerramienta(`El endoso ${String(numero)} ya está en la póliza. El próximo libre es el ${String(r.next)}.`)
       return endosoRepetido(poliza, existente, a)
     }
-    return { respuesta: { poliza_id: poliza, numero_endoso: r.endorsementNumber }, resultado: 'CREATED', polizaId: poliza }
+    return {
+      respuesta: { poliza_id: poliza, numero_endoso: r.endorsementNumber },
+      resultado: 'CREATED',
+      polizaId: poliza,
+      renovacion: { pedida, guardada: modalidad },
+    }
   },
 })
 
