@@ -5,7 +5,6 @@ export type {
   ClientList,
   ClientSummary,
   CurrentPolicyVersion,
-  DocumentLinkSummary,
   EndorsementSummary,
   ExternalDocumentReferenceSummary,
   HolderSummary,
@@ -19,6 +18,7 @@ export type {
   PolicySearchResult,
   PolicyVersionHistoryEntry,
 } from './policy-query.ts'
+export type { PolicyDocument, PolicyDocumentSource, PolicyDocumentType } from './policy-documents.ts'
 
 // T-0017. La vinculación documental ya existía en el paquete pero no en su superficie
 // pública: T-0018 la consume desde `packages/api`, que no puede alcanzar rutas internas.
