@@ -65,3 +65,18 @@ export const getPolicyAgentLoad = async (sql: QueryExecutor, policyId: string): 
     limit 1`
   return row ?? null
 }
+
+/**
+ * El comentario idéntico que la misma persona ya dejó en la póliza por el MCP, o `null`.
+ * Bloquea la póliza hasta el final de la transacción: dos pedidos a la vez no lo repiten.
+ */
+export const findAgentComment = async (sql: QueryExecutor, policyId: string, body: string): Promise<string | null> => {
+  await sql`select 1 from policy where id = ${policyId} for update`
+  const [row] = await sql<{ id: string }[]>`
+    select c.id from policy_comment c
+    where c.policy_id = ${policyId} and c.body = ${body} and c.created_by_user_id = authz.usuario()
+      and exists (select 1 from agent_operation o where o.comment_id = c.id)
+    order by c.created_at
+    limit 1`
+  return row?.id ?? null
+}

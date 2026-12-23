@@ -286,8 +286,12 @@ export type { NoteText, PartyNote } from './party-note.ts'
 export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from './policy-comment.ts'
 export type { PolicyComment } from './policy-comment.ts'
 
+// Cuando un agente repite un alta que ya se hizo.
+export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, termDifferences } from './policy-repeat.ts'
+export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-repeat.ts'
+
 // Lo que carga un agente por el MCP (0064).
-export { getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
+export { findAgentComment, getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
 export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad } from './agent-operation.ts'
 export { driveFileId } from './zoho-links/drive-url.ts'
 

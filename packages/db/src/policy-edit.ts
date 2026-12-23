@@ -379,7 +379,8 @@ export interface RenewalInput extends PolicyTerms {
 
 export type RenewResult =
   | { readonly kind: 'ok'; readonly policyId: string }
-  | { readonly kind: 'invalid'; readonly message: string }
+  /** `repeated`: los datos valen, pero ya hay una póliza con ese número o la anterior ya está renovada. */
+  | { readonly kind: 'invalid'; readonly message: string; readonly repeated?: true }
   | { readonly kind: 'not_found' }
 
 /**
@@ -402,7 +403,7 @@ export const renewPolicy = async (sql: QueryExecutor, input: RenewalInput): Prom
   const [sucesora] = await sql<{ policy_number: string }[]>`
     select policy_number from policy where renewed_from_policy_id = ${anterior.id} limit 1`
   if (sucesora !== undefined)
-    return { kind: 'invalid', message: `Esta póliza ya está renovada por la ${sucesora.policy_number}.` }
+    return { kind: 'invalid', message: `Esta póliza ya está renovada por la ${sucesora.policy_number}.`, repeated: true }
   const [version] = await sql<{ id: string; holder_party_id: string }[]>`
     select id, holder_party_id from policy_version
     where policy_id = ${anterior.id} and effective_to is null
@@ -417,7 +418,7 @@ export const renewPolicy = async (sql: QueryExecutor, input: RenewalInput): Prom
     on conflict (insurer_id, policy_number) do nothing
     returning id`
   if (creada === undefined)
-    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.` }
+    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.`, repeated: true }
 
   await sql`
     insert into policy_version (
@@ -467,7 +468,7 @@ export const createPolicy = async (sql: QueryExecutor, input: NewPolicyInput): P
     on conflict (insurer_id, policy_number) do nothing
     returning id`
   if (creada === undefined)
-    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.` }
+    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.`, repeated: true }
 
   await sql`
     insert into policy_version (
