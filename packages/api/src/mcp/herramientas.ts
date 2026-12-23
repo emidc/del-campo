@@ -125,6 +125,8 @@ const leerPoliza: Herramienta<ContextoMcp> = {
   name: 'leer_poliza',
   description:
     'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos, automotores vinculados y comentarios del equipo. ' +
+    'documents es la lista única de archivos de la póliza y sus endosos, con su tipo (POLIZA, ENDOSO, CERTIFICADO o CARPETA): ' +
+    'el PDF de la póliza está cargado sólo si hay uno de tipo POLIZA. ' +
     'currentVersion.status es el estado guardado; currentVersion.effectiveStatus es el que muestra la app hoy: una ' +
     'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario.',
   soloLectura: true,

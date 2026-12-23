@@ -30,6 +30,7 @@ import { anular, editarCampo, eliminar } from '../acciones'
 
 import { AgregarEndoso } from './AgregarEndoso'
 import { CargaDeAgente } from './CargaDeAgente'
+import { Documentos } from './Documentos'
 import { Comentarios } from './Comentarios'
 import { EditarEndoso } from './EditarEndoso'
 import { EstadoAnulable } from './EstadoAnulable'
@@ -333,6 +334,8 @@ export default async function PolizaPage({
           )}
         </section>
       ) : null}
+
+      {detail.documents.length === 0 ? null : <Documentos documentos={detail.documents} />}
 
       <Comentarios
         poliza={detail.policyId}

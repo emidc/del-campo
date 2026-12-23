@@ -230,6 +230,22 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('repetir una póliza importada compara con el PDF que tiene vinculado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-IMP-1', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', datos)
+      await tx`update policy set drive_url = null where id = ${poliza_id}`
+      await tx`
+        insert into document_link (resource_type, resource_id, drive_file_id, drive_url, drive_item_type, reconciliation_status, link_level)
+        values ('POLICY', ${poliza_id}, ${alta.drive_url}, ${alta.drive_url}, 'FILE', 'SYNCED', 'ZOHO_UNVERIFIED')`
+      assert.equal((await llamar(tx, 'crear_poliza', datos)).resultado, 'EXISTING')
+      const otro = 'https://drive.google.com/file/d/2ZbCdEfGhIjKlMnOpQrStUvWxYz012345/view'
+      const conflicto = await llamar<Conflicto>(tx, 'crear_poliza', { ...datos, drive_url: otro })
+      assert.deepEqual(conflicto.diferencias, [{ campo: 'drive_url', existente: alta.drive_url, pedido: otro }])
+    })
+  })
+
   it('registra una refacturación con el siguiente endoso y un reintento no crea otro', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)

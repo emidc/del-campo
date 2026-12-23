@@ -370,6 +370,8 @@ export {
 } from './polizas/comentarios.ts'
 export type { PolicyComment, ResultadoDeComentarioDePoliza } from './polizas/comentarios.ts'
 
+export type { PolicyDocument } from '@del-campo/db'
+
 // Qué agente cargó la póliza (0064).
 export { cargaDeAgente } from './polizas/carga-de-agente.ts'
 export type { PolicyAgentLoad } from './polizas/carga-de-agente.ts'

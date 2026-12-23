@@ -1,6 +1,8 @@
 import type postgres from 'postgres'
 
 import type { Address } from './address.ts'
+import type { PolicyDocument } from './policy-documents.ts'
+import { listPolicyDocuments } from './policy-documents.ts'
 import { todayInMendoza } from './policy-edit.ts'
 import { formatCuit, formatDni } from './text-format.ts'
 
@@ -50,10 +52,14 @@ export interface PolicyCandidate {
   readonly holder: HolderSummary | null
   readonly currentVersion: CurrentPolicyVersion | null
   readonly documents: {
+    /** `LINKED`: se conoce el PDF de la póliza. Una carpeta, un endoso o un certificado no alcanzan. */
     readonly state: 'NO_REFERENCE' | 'KNOWN_UNRESOLVED' | 'KNOWN_RESOLVED' | 'LINKED'
+    /** Cuántos archivos hay en `files`, sin contar carpetas. */
     readonly linkCount: number
     readonly referenceCount: number
     readonly unresolvedReasons: readonly string[]
+    /** La misma lista que devuelve el detalle de la póliza. */
+    readonly files: readonly PolicyDocument[]
   }
 }
 
@@ -95,16 +101,6 @@ export interface LinkedPolicy {
   readonly policyNumber: string
 }
 
-export interface DocumentLinkSummary {
-  readonly id: string
-  readonly driveFileId: string
-  readonly driveUrl: string | null
-  readonly driveItemType: 'FILE' | 'FOLDER'
-  readonly documentKind: string | null
-  readonly reconciliationStatus: string
-  readonly lastSeenAt: string | null
-}
-
 export interface ExternalDocumentReferenceSummary {
   readonly id: string
   readonly sourceSystem: string
@@ -133,7 +129,8 @@ export interface PolicyDetail {
   readonly holder: HolderSummary | null
   readonly currentVersion: CurrentPolicyVersion | null
   readonly history: readonly PolicyVersionHistoryEntry[]
-  readonly documents: readonly DocumentLinkSummary[]
+  /** Los documentos de la póliza y de sus endosos, sin repetir archivos. */
+  readonly documents: readonly PolicyDocument[]
   readonly documentReferences: readonly ExternalDocumentReferenceSummary[]
 }
 
@@ -208,7 +205,6 @@ interface CandidateRow {
   readonly term_start_date: DateValue | null
   readonly term_end_date: DateValue | null
   readonly version_status: string | null
-  readonly document_count: number
   readonly document_reference_count: number
   readonly unresolved_reference_count: number
   readonly unresolved_reasons: string[]
@@ -254,16 +250,6 @@ interface HistoryRow {
   readonly endorsement_payment_status: string | null
 }
 
-interface DocumentRow {
-  readonly id: string
-  readonly drive_file_id: string
-  readonly drive_url: string | null
-  readonly drive_item_type: 'FILE' | 'FOLDER'
-  readonly document_kind: string | null
-  readonly reconciliation_status: string
-  readonly last_seen_at: Date | string | null
-}
-
 interface ExternalDocumentReferenceRow {
   readonly id: string
   readonly source_system: string
@@ -306,9 +292,6 @@ interface MembershipRow {
 
 const dateOnly = (value: DateValue): string =>
   typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10)
-
-const timestamp = (value: Date | string): string =>
-  typeof value === 'string' ? value : value.toISOString()
 
 const normalizeOptional = (value: string | undefined): string | null => {
   const normalized = value?.trim()
@@ -380,23 +363,24 @@ const currentVersionFromRow = (row: CandidateRow): CurrentPolicyVersion | null =
   }
 }
 
-const candidateFromRow = (row: CandidateRow): PolicyCandidate => ({
+const candidateFromRow = (row: CandidateRow, files: readonly PolicyDocument[]): PolicyCandidate => ({
   policyId: row.policy_id,
   policyNumber: row.policy_number,
   insurer: { id: row.insurer_id, name: row.insurer_name },
   holder: holderFromRow(row),
   currentVersion: currentVersionFromRow(row),
   documents: {
-    state: row.document_count > 0
+    state: files.some((f) => f.type === 'POLIZA')
       ? 'LINKED'
       : row.unresolved_reference_count > 0
         ? 'KNOWN_UNRESOLVED'
         : row.document_reference_count > 0
           ? 'KNOWN_RESOLVED'
           : 'NO_REFERENCE',
-    linkCount: row.document_count,
+    linkCount: files.filter((f) => f.type !== 'CARPETA').length,
     referenceCount: row.document_reference_count,
     unresolvedReasons: row.unresolved_reasons,
+    files,
   },
 })
 
@@ -510,8 +494,6 @@ export const searchPolicies = async (
     )
     select
       m.*,
-      (select count(*)::int from document_link dl
-        where dl.resource_type = 'POLICY' and dl.resource_id = m.policy_id) as document_count,
       (select count(*)::int from policy_document_reference pdr
         where pdr.policy_id = m.policy_id) as document_reference_count,
       (select count(*)::int
@@ -531,7 +513,8 @@ export const searchPolicies = async (
   `
 
   if (rows.length === 0) return { state: 'NO_RESULTS', candidates: [] }
-  return { state: 'CANDIDATES', candidates: rows.map(candidateFromRow) }
+  const documents = await listPolicyDocuments(sql, rows.map((row) => row.policy_id))
+  return { state: 'CANDIDATES', candidates: rows.map((row) => candidateFromRow(row, documents.get(row.policy_id) ?? [])) }
 }
 
 const policyIdentity = async (
@@ -580,8 +563,6 @@ const policyIdentity = async (
       pv.term_start_date,
       pv.term_end_date,
       pv.status as version_status,
-      (select count(*)::int from document_link dl
-        where dl.resource_type = 'POLICY' and dl.resource_id = p.id) as document_count,
       (select count(*)::int from policy_document_reference pdr
         where pdr.policy_id = p.id) as document_reference_count,
       (select count(*)::int
@@ -632,7 +613,7 @@ export const getPolicyDetail = async (
   const identity = await policyIdentity(sql, policyId, asOf)
   if (identity === null) return null
 
-  const [historyRows, documentRows, externalReferenceRows] = await Promise.all([
+  const [historyRows, documents, externalReferenceRows] = await Promise.all([
     sql<HistoryRow[]>`
       with recursive party_resolution (origin_id, resolved_id) as (
         select id, id from party
@@ -689,14 +670,7 @@ export const getPolicyDetail = async (
       where pv.policy_id = ${policyId}
       order by pv.version_number desc
     `,
-    sql<DocumentRow[]>`
-      select
-        id, drive_file_id, drive_url, drive_item_type, document_kind,
-        reconciliation_status, last_seen_at
-      from document_link
-      where resource_type = 'POLICY' and resource_id = ${policyId}
-      order by created_at, id
-    `,
+    listPolicyDocuments(sql, [policyId]),
     sql<ExternalDocumentReferenceRow[]>`
       select
         er.id,
@@ -772,15 +746,7 @@ export const getPolicyDetail = async (
     holder: holderFromRow(identity),
     currentVersion: currentVersionFromRow(identity),
     history,
-    documents: documentRows.map((row) => ({
-      id: row.id,
-      driveFileId: row.drive_file_id,
-      driveUrl: row.drive_url,
-      driveItemType: row.drive_item_type,
-      documentKind: row.document_kind,
-      reconciliationStatus: row.reconciliation_status,
-      lastSeenAt: row.last_seen_at === null ? null : timestamp(row.last_seen_at),
-    })),
+    documents: documents.get(identity.policy_id) ?? [],
     documentReferences: externalReferenceRows.map((row) => ({
       id: row.id,
       sourceSystem: row.source_system,
@@ -842,8 +808,6 @@ const policiesForParty = async (
       pv.premium::text,
       pv.total_premium::text,
       pv.currency,
-      (select count(*)::int from document_link dl
-        where dl.resource_type = 'POLICY' and dl.resource_id = p.id) as document_count,
       (select count(*)::int from policy_document_reference pdr
         where pdr.policy_id = p.id) as document_reference_count,
       (select count(*)::int
@@ -876,8 +840,9 @@ const policiesForParty = async (
     where resolved_holder.canonical_id = ${partyId}
     order by i.canonical_name, p.policy_number, p.id
   `
+  const documents = await listPolicyDocuments(sql, rows.map((row) => row.policy_id))
   return rows.map((row) => ({
-    ...candidateFromRow(row),
+    ...candidateFromRow(row, documents.get(row.policy_id) ?? []),
     riskType: row.product_reference,
     producer: row.producer,
     premium: row.premium,

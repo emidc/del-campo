@@ -5,7 +5,6 @@ export type {
   ClientList,
   ClientSummary,
   CurrentPolicyVersion,
-  DocumentLinkSummary,
   EndorsementSummary,
   ExternalDocumentReferenceSummary,
   HolderSummary,
@@ -19,6 +18,7 @@ export type {
   PolicySearchResult,
   PolicyVersionHistoryEntry,
 } from './policy-query.ts'
+export type { PolicyDocument, PolicyDocumentSource, PolicyDocumentType } from './policy-documents.ts'
 
 // T-0017. La vinculación documental ya existía en el paquete pero no en su superficie
 // pública: T-0018 la consume desde `packages/api`, que no puede alcanzar rutas internas.
@@ -287,7 +287,7 @@ export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyCo
 export type { PolicyComment } from './policy-comment.ts'
 
 // Cuando un agente repite un alta que ya se hizo.
-export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, termDifferences } from './policy-repeat.ts'
+export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, policyDifferences, termDifferences } from './policy-repeat.ts'
 export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-repeat.ts'
 
 // Lo que carga un agente por el MCP (0064).

@@ -8,6 +8,7 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import { getDocumentAccessForPolicies } from './document-linking/query.ts'
 import { getPartyOverview, getPolicyDetail, listClients, searchPolicies } from './policy-query.ts'
 
 const ROOT = resolve(import.meta.dirname, '..', '..', '..')
@@ -224,6 +225,11 @@ const createFixture = async (tx: postgres.TransactionSql): Promise<Fixture> => {
       'FILE', 'POLIZA_SINTETICA', 'SYNCED', 'HUMAN'
     )
   `
+  // Como la deja el cargador: un vínculo comprobado tiene su referencia resuelta hacia él.
+  await tx`
+    insert into external_reference (source_system, source_entity_type, relation_type, resolution_status, resolved_target_type, resolved_target_id)
+    select 'fixture', 'SyntheticDocument', 'POLICY_DOCUMENT', 'RESOLVED', 'DRIVE_FILE', id from document_link where resource_id = ${policyOneId}
+  `
 
   const unresolvedDocumentReference = one(
     await tx<IdRow[]>`
@@ -352,6 +358,7 @@ describe('searchPolicies — campos de DOMAIN.md §65', () => {
         linkCount: 0,
         referenceCount: 0,
         unresolvedReasons: [],
+        files: [],
       })
     })
   })
@@ -369,6 +376,7 @@ describe('searchPolicies — campos de DOMAIN.md §65', () => {
         linkCount: 0,
         referenceCount: 1,
         unresolvedReasons: ['MOTIVO_SINTETICO_DOCUMENTO_NO_ENCONTRADO'],
+        files: [],
       })
     })
   })
@@ -421,6 +429,58 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
       assert.equal(detail.policyId, fixture.policyWithoutDocumentId)
       assert.deepEqual(detail.documents, [])
       assert.deepEqual(detail.documentReferences, [])
+    })
+  })
+
+  it('una sola lista de documentos: póliza, endosos y vínculos, sin repetir archivos', async () => {
+    await inRollbackTransaction(async (tx) => {
+      const fixture = await createFixture(tx)
+      const id = fixture.policyWithoutDocumentId
+      const file = (name: string): string => `https://drive.google.com/file/d/${name}`
+      const estado = async () => {
+        const { candidates } = await searchPolicies(tx, { policyNumber: 'POL-SINTETICA-003', asOf: AS_OF })
+        const ficha = await getPartyOverview(tx, fixture.organizationId, AS_OF, `${AS_OF}T12:00:00Z`)
+        const detail = await getPolicyDetail(tx, id, AS_OF)
+        const listado = one(candidates, 'policy').documents
+        assert.deepEqual(ficha?.policies.find((p) => p.policyId === id)?.documents, listado)
+        assert.deepEqual(detail?.documents, listado.files)
+        return listado
+      }
+
+      // Una carpeta sola no es el PDF de la póliza.
+      await tx`update policy set drive_folder_url = 'https://drive.google.com/drive/folders/CARPETA-1' where id = ${id}`
+      const soloCarpeta = await estado()
+      assert.deepEqual([soloCarpeta.state, soloCarpeta.linkCount, soloCarpeta.files.map((f) => f.type)], ['NO_REFERENCE', 0, ['CARPETA']])
+
+      // Con sólo el PDF de un endoso, tampoco.
+      const [endoso] = await tx<{ id: string }[]>`
+        insert into endorsement (policy_id, number, kind, effective_from, source_reference, drive_url)
+        values (${id}, '1', 'REFACTURACION', '2026-02-01', 'sintetico', ${`${file('PDF-1')}/view`}) returning id`
+      assert.equal((await estado()).state, 'NO_REFERENCE')
+
+      // El PDF cargado sólo en la póliza alcanza. Es el mismo archivo que el endoso y que un
+      // vínculo importado, que guarda la URL en lugar del id: aparece una vez.
+      await tx`update policy set drive_url = ${`${file('PDF-1')}/view?usp=sharing`} where id = ${id}`
+      await tx`
+        insert into document_link (resource_type, resource_id, drive_file_id, drive_url, drive_item_type, document_kind, reconciliation_status, link_level)
+        values ('POLICY', ${id}, ${file('PDF-1')}, ${file('PDF-1')}, 'FILE', null, 'SYNCED', 'HUMAN'),
+               ('POLICY', ${id}, 'CERT-1', ${file('CERT-1')}, 'FILE', 'Certificado de cobertura', 'SYNCED', 'HUMAN'),
+               ('POLICY', ${id}, 'RETIRADO-1', ${file('RETIRADO-1')}, 'FILE', null, 'SYNCED', 'HUMAN')`
+      // Una persona retiró el tercero: sin referencia resuelta, no aparece.
+      await tx`
+        insert into external_reference (source_system, source_entity_type, relation_type, resolution_status, resolved_target_type, resolved_target_id)
+        select 'sintetico', 'Policy', 'POLICY_DOCUMENT', 'RESOLVED', 'DRIVE_FILE', id from document_link
+        where resource_id = ${id} and drive_file_id <> 'RETIRADO-1'`
+      const todo = await estado()
+      assert.deepEqual([todo.state, todo.linkCount], ['LINKED', 2])
+      assert.deepEqual(todo.files.map((f) => [f.type, f.driveFileId]), [['POLIZA', 'PDF-1'], ['CERTIFICADO', 'CERT-1'], ['CARPETA', 'CARPETA-1']])
+      assert.deepEqual(todo.files[0]?.sources, [
+        { source: 'POLICY', endorsementId: null, endorsementNumber: null },
+        { source: 'DOCUMENT_LINK', endorsementId: null, endorsementNumber: null },
+        { source: 'ENDORSEMENT', endorsementId: endoso?.id, endorsementNumber: '1' },
+      ])
+      const [acceso] = await getDocumentAccessForPolicies(tx, [id])
+      assert.deepEqual(acceso?.document, { kind: 'FILE', url: `${file('PDF-1')}/view?usp=sharing`, level: 'HUMAN' })
     })
   })
 

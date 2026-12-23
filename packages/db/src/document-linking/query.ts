@@ -124,12 +124,14 @@ export const getDocumentAccessForPolicies = async (
       -- condición es "candidatos is null" (no hay humano en absoluto) y no "no hay
       -- exactamente uno": negando la igualdad, la ambigüedad humana caía en el
       -- enlace de Zoho y lo ofrecía como documento de la póliza.
+      -- El enlace guardado en la póliza va antes que todo, como en la ficha.
       case
+        when p.drive_url is not null then p.drive_url
         when document.candidatos = 1 then document.drive_url
         when document.candidatos is null then zoho_document.drive_url
       end as document_url,
       case
-        when document.candidatos = 1 then 'HUMAN'
+        when p.drive_url is not null or document.candidatos = 1 then 'HUMAN'
         when document.candidatos is null and zoho_document.drive_url is not null
           then 'ZOHO_UNVERIFIED'
       end as document_level,
@@ -147,9 +149,10 @@ export const getDocumentAccessForPolicies = async (
         -- Varios candidatos no es "el archivo de la póliza": D-0057 reserva "Abrir
         -- documento" para la asociación revisada, y elegir uno sería presentar lo
         -- ambiguo como inequívoco. Queda pendiente, como ya lo deja el cargador.
-        case when document.candidatos > 1 or client_folder.candidatos > 1 then 'AMBIGUOUS' end
+        case when (document.candidatos > 1 and p.drive_url is null) or client_folder.candidatos > 1 then 'AMBIGUOUS' end
       ) as pending_reason
     from target_policy tp
+    left join policy p on p.id = tp.policy_id
     left join document on document.policy_id = tp.policy_id
     left join zoho_document on zoho_document.policy_id = tp.policy_id
     left join pending on pending.policy_id = tp.policy_id

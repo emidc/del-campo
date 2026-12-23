@@ -19,6 +19,7 @@ import {
   listPolicyVehicles,
   normalizePlate,
   POLICY_STATUS,
+  policyDifferences,
   policyHolder,
   termDifferences,
   todayInMendoza,
@@ -239,7 +240,7 @@ const renovarPoliza = escritura<ContextoPolizas>({
       const anterior = previa.toLowerCase()
       return polizaRepetida(a, existente, [
         ...(existente.renewedFromPolicyId === anterior ? [] : [{ field: 'poliza_anterior_id', existing: existente.renewedFromPolicyId, requested: anterior }]),
-        ...termDifferences(existente, pedidos(a)),
+        ...policyDifferences(existente, pedidos(a)),
       ])
     }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
@@ -455,7 +456,7 @@ const crearPoliza = escritura<ContextoPolizas>({
       const tomador = id(a, 'cliente_id').toLowerCase()
       return polizaRepetida(a, existente, [
         ...(existente.holderPartyId === tomador ? [] : [{ field: 'cliente_id', existing: existente.holderPartyId, requested: tomador }]),
-        ...termDifferences(existente, pedidos(a)),
+        ...policyDifferences(existente, pedidos(a)),
       ])
     }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe un cliente activo con ese id.')

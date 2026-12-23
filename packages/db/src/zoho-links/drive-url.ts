@@ -64,3 +64,10 @@ export const driveFileId = (raw: string): string | null => {
   if (!enlace.ok || enlace.target !== 'FILE') return null
   return new URL(enlace.url).pathname.split('/')[3] ?? null
 }
+
+/** El id de la carpeta de una URL de Drive, o `null` si no es la de una carpeta. */
+export const driveFolderId = (raw: string): string | null => {
+  const enlace = classifyDriveUrl(raw)
+  if (!enlace.ok || enlace.target !== 'FOLDER') return null
+  return /\/folders\/([^/]+)/.exec(new URL(enlace.url).pathname)?.[1] ?? null
+}
