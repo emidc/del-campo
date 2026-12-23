@@ -286,6 +286,11 @@ export type { NoteText, PartyNote } from './party-note.ts'
 export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from './policy-comment.ts'
 export type { PolicyComment } from './policy-comment.ts'
 
+// Lo que carga un agente por el MCP (0064).
+export { getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
+export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad } from './agent-operation.ts'
+export { driveFileId } from './zoho-links/drive-url.ts'
+
 // Pólizas y contactos editables desde la app (0023).
 export {
   POLICY_FIELDS,

@@ -1,0 +1,67 @@
+// El registro de lo que carga un agente por el MCP (0064_registro_de_agentes.sql). Corre en
+// la misma transacción que la carga, donde RLS decide y `authz.usuario()` es quien actúa.
+
+import type postgres from 'postgres'
+
+type QueryExecutor = postgres.Sql | postgres.TransactionSql
+
+/** CREATED: cambió datos. EXISTING: ya estaba, no cambió nada. CONFLICT: no se guardó y hay que revisarlo. */
+export type AgentOutcome = 'CREATED' | 'EXISTING' | 'CONFLICT'
+export type AgentExecutionMode = 'SUPERVISADA' | 'AUTONOMA'
+
+/** Lo que declara el agente. El servidor no lo comprueba. */
+export interface AgentDeclaration {
+  readonly agentName: string | null
+  readonly skillName: string | null
+  readonly skillVersion: string | null
+  readonly sourceDriveFileId: string | null
+  readonly approvedBy: string | null
+  readonly executionId: string | null
+  readonly executionMode: AgentExecutionMode
+}
+
+/** Por dónde entró el agente: OAuth, con la aplicación si se conoce, o el token personal. */
+export interface AgentConnection {
+  readonly connection: 'OAUTH' | 'TOKEN'
+  readonly connectedApp: string | null
+}
+
+export interface AgentOperation extends AgentDeclaration, AgentConnection {
+  readonly tool: string
+  readonly outcome: AgentOutcome
+  readonly policyId: string | null
+  readonly partyId: string | null
+  /** El comentario que dejó en la póliza, si dejó uno. */
+  readonly commentId: string | null
+}
+
+export const recordAgentOperation = async (sql: QueryExecutor, op: AgentOperation): Promise<void> => {
+  await sql`
+    insert into agent_operation (
+      user_id, connection, connected_app, tool, outcome, policy_id, party_id, comment_id,
+      agent_name, skill_name, skill_version, source_drive_file_id, approved_by, execution_id, execution_mode
+    ) values (
+      authz.usuario(), ${op.connection}, ${op.connectedApp}, ${op.tool}, ${op.outcome}, ${op.policyId}, ${op.partyId}, ${op.commentId},
+      ${op.agentName}, ${op.skillName}, ${op.skillVersion}, ${op.sourceDriveFileId}, ${op.approvedBy}, ${op.executionId}, ${op.executionMode}
+    )`
+}
+
+export interface PolicyAgentLoad extends AgentDeclaration, AgentConnection {
+  readonly loadedAt: Date
+  /** El integrante del equipo con cuya cuenta entró el agente. */
+  readonly userName: string | null
+}
+
+/** La carga con la que un agente creó la póliza, o `null` si no la cargó un agente. */
+export const getPolicyAgentLoad = async (sql: QueryExecutor, policyId: string): Promise<PolicyAgentLoad | null> => {
+  const [row] = await sql<PolicyAgentLoad[]>`
+    select created_at as "loadedAt", authz.nombre_integrante(user_id) as "userName",
+      connection, connected_app as "connectedApp", agent_name as "agentName", skill_name as "skillName",
+      skill_version as "skillVersion", source_drive_file_id as "sourceDriveFileId", approved_by as "approvedBy",
+      execution_id as "executionId", execution_mode as "executionMode"
+    from agent_operation
+    where policy_id = ${policyId} and outcome = 'CREATED' and tool in ('crear_poliza', 'renovar_poliza')
+    order by created_at
+    limit 1`
+  return row ?? null
+}

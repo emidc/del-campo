@@ -216,11 +216,27 @@ export const validarAutorizacion = async (
   }
 }
 
+const APPS: Readonly<Record<string, string>> = {
+  'chatgpt.com': 'ChatGPT',
+  'chat.openai.com': 'ChatGPT',
+  'claude.ai': 'Claude',
+  'claude.com': 'Claude',
+}
+
+/**
+ * Qué aplicación se conectó, por el dominio al que volvió la autorización: es lo que el
+ * servidor comprobó. El nombre con el que se registró un cliente lo elige el cliente.
+ */
+const appDe = (redirectUri: string): string => {
+  const host = new URL(redirectUri).hostname
+  return APPS[host] ?? host
+}
+
 /** Después de que la persona autoriza: la dirección a la que vuelve el agente, con el código. */
 export const emitirCodigo = async (pedido: PedidoDeAutorizacion, usuarioId: string, secreto: string): Promise<string> => {
   const codigo = await sellar(
     'codigo',
-    { usuarioId, clientId: pedido.clientId, redirectUri: pedido.redirectUri, challenge: pedido.codeChallenge },
+    { usuarioId, clientId: pedido.clientId, redirectUri: pedido.redirectUri, challenge: pedido.codeChallenge, app: appDe(pedido.redirectUri) },
     secreto,
     CODIGO_TTL,
   )
@@ -232,14 +248,17 @@ export const emitirCodigo = async (pedido: PedidoDeAutorizacion, usuarioId: stri
 
 export const rechazar = (pedido: PedidoDeAutorizacion): string => conError(pedido.redirectUri, 'access_denied', pedido.state)
 
-const tokens = async (usuarioId: string, clientId: string, secreto: string): Promise<Response> =>
+const tokens = async (usuarioId: string, clientId: string, app: string | null, secreto: string): Promise<Response> =>
   json({
-    access_token: await sellar('acceso', { usuarioId }, secreto, ACCESO_TTL),
+    access_token: await sellar('acceso', { usuarioId, app }, secreto, ACCESO_TTL),
     token_type: 'Bearer',
     expires_in: ACCESO_TTL,
-    refresh_token: await sellar('renovacion', { usuarioId, clientId }, secreto, RENOVACION_TTL),
+    refresh_token: await sellar('renovacion', { usuarioId, clientId, app }, secreto, RENOVACION_TTL),
     scope: 'broker-os',
   })
+
+/** Un token emitido antes de V1.1 no dice qué aplicación es: queda `null` hasta que se vuelva a conectar. */
+const appGuardada = (datos: Readonly<Record<string, unknown>>): string | null => (typeof datos.app === 'string' ? datos.app : null)
 
 const leerFormulario = async (request: Request): Promise<URLSearchParams> => {
   const tipo = request.headers.get('content-type') ?? ''
@@ -291,24 +310,30 @@ export const canjear = async (request: Request, secreto: string): Promise<Respon
       ) {
         return errorOauth('invalid_grant', 'Código inválido o vencido')
       }
-      return tokens(codigo.usuarioId, cred.id, secreto)
+      return tokens(codigo.usuarioId, cred.id, appGuardada(codigo), secreto)
     }
     case 'refresh_token': {
       const renovacion = await abrir('renovacion', form.get('refresh_token') ?? '', secreto)
       if (renovacion === null || typeof renovacion.usuarioId !== 'string' || renovacion.clientId !== cred.id) {
         return errorOauth('invalid_grant', 'Token de renovación inválido o vencido')
       }
-      return tokens(renovacion.usuarioId, cred.id, secreto)
+      return tokens(renovacion.usuarioId, cred.id, appGuardada(renovacion), secreto)
     }
     default:
       return errorOauth('unsupported_grant_type', 'Sólo authorization_code y refresh_token')
   }
 }
 
-/** El usuario de un `Authorization: Bearer` válido, o null. Falta verificar que siga activo. */
-export const usuarioDelAcceso = async (request: Request, secreto: string): Promise<string | null> => {
+export interface Acceso {
+  readonly usuarioId: string
+  /** La aplicación conectada, o `null` si el token es anterior a guardarla. */
+  readonly app: string | null
+}
+
+/** El usuario y la aplicación de un `Authorization: Bearer` válido, o null. Falta verificar que la persona siga activa. */
+export const accesoDe = async (request: Request, secreto: string): Promise<Acceso | null> => {
   const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')
   if (bearer?.[1] === undefined) return null
   const acceso = await abrir('acceso', bearer[1], secreto)
-  return typeof acceso?.usuarioId === 'string' ? acceso.usuarioId : null
+  return typeof acceso?.usuarioId === 'string' ? { usuarioId: acceso.usuarioId, app: appGuardada(acceso) } : null
 }

@@ -5,16 +5,15 @@ import { automotoresDePoliza } from '../clientes/automotores.ts'
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
 import { comentariosDePoliza } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
-import type { Principal } from '../session/admission.ts'
 import { party, policy, search } from '../vs01/queries.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
+import type { ContextoDeEscritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
 
-export interface ContextoMcp {
+export interface ContextoMcp extends ContextoDeEscritura {
   readonly usuarioId: string
-  readonly principal: Principal
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -171,6 +170,7 @@ export const INSTRUCCIONES_MCP =
   'de la persona del equipo que conectó el agente. Los datos provienen del último lote importado de Zoho y pueden ' +
   'no estar al día. No inventar datos que las herramientas no devuelvan. crear_cliente, actualizar_cliente, crear_poliza, renovar_poliza, registrar_refacturacion y ' +
   'sumar_automotores y comentar_poliza cargan pólizas como lo haría la persona en la app: llamarlas sólo después de que la persona ' +
-  'aprobó los datos en la conversación. Las herramientas de riesgos guardan el ' +
+  'aprobó los datos en la conversación. En cada una declarar agente, skill, version_skill, documento_origen, aprobado_por y ejecucion_id: ' +
+  'la ficha muestra quién hizo la carga. Las herramientas de riesgos guardan el ' +
   'trabajo del agente firmado con su nombre y versión; lo que propone queda para que una persona del equipo lo revise ' +
   'en la ficha de la empresa. Guardar sólo lo que la persona aprobó en la conversación.'

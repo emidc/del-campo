@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 
 import {
+  accesoDe,
   canjear,
   credencialesManuales,
   emitirCodigo,
@@ -11,7 +12,6 @@ import {
   noAutorizado,
   rechazar,
   registrarCliente,
-  usuarioDelAcceso,
   validarAutorizacion,
 } from './oauth.ts'
 
@@ -90,7 +90,7 @@ describe('OAuth del MCP', () => {
     )
     assert.equal(r.status, 200)
     const t = (await r.json()) as Tokens
-    assert.equal(await usuarioDelAcceso(bearer(t.access_token), SECRETO), USUARIO)
+    assert.deepEqual(await accesoDe(bearer(t.access_token), SECRETO), { usuarioId: USUARIO, app: 'agente.example' })
 
     const renovado = await canjear(
       pedido('/api/oauth/token', formulario({ grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id })),
@@ -98,7 +98,7 @@ describe('OAuth del MCP', () => {
     )
     assert.equal(renovado.status, 200)
     const t2 = (await renovado.json()) as Tokens
-    assert.equal(await usuarioDelAcceso(bearer(t2.access_token), SECRETO), USUARIO)
+    assert.deepEqual(await accesoDe(bearer(t2.access_token), SECRETO), { usuarioId: USUARIO, app: 'agente.example' })
   })
 
   it('acepta el secreto del cliente por Basic y rechaza uno falso', async () => {
@@ -132,9 +132,9 @@ describe('OAuth del MCP', () => {
   it('no deja usar un token en lugar de otro ni un cliente inventado', async () => {
     const { client_id } = await registrar()
     const code = await codigoPara(client_id)
-    assert.equal(await usuarioDelAcceso(bearer(code), SECRETO), null)
-    assert.equal(await usuarioDelAcceso(bearer(client_id), SECRETO), null)
-    assert.equal(await usuarioDelAcceso(bearer('basura'), SECRETO), null)
+    assert.equal(await accesoDe(bearer(code), SECRETO), null)
+    assert.equal(await accesoDe(bearer(client_id), SECRETO), null)
+    assert.equal(await accesoDe(bearer('basura'), SECRETO), null)
     const otro = await validarAutorizacion(parametros('inventado'), SECRETO)
     assert.equal(otro.ok, false)
   })

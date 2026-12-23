@@ -30,29 +30,18 @@ import type { Dimension } from './estadisticas-polizas.ts'
 import { DIMENSIONES, estadisticasDePolizasCon } from './estadisticas-polizas.ts'
 import type { PolicyTerms } from '../polizas/edicion.ts'
 import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
-import type { Principal } from '../session/admission.ts'
+import type { Args } from './argumentos.ts'
+import { texto } from './argumentos.ts'
+import type { ContextoDeEscritura, Hecho } from './registro.ts'
+import { escritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
 
-export interface ContextoPolizas {
-  readonly principal: Principal
-  /** Sólo para tests: la conexión por la que corre `conDatos`. */
-  readonly conexion?: Conexion
-}
-
-type Args = Readonly<Record<string, unknown>>
+export type ContextoPolizas = ContextoDeEscritura
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const conexion = (c: ContextoPolizas): Conexion => c.conexion ?? sql()
-
-const texto = (a: Args, campo: string): string => {
-  const valor = a[campo]
-  if (valor === undefined || valor === null) return ''
-  if (typeof valor === 'number') return String(valor)
-  if (typeof valor !== 'string') throw new ErrorDeHerramienta(`"${campo}" tiene que ser texto.`)
-  return valor.trim()
-}
 
 const id = (a: Args, campo: string): string => {
   const valor = texto(a, campo)
@@ -98,13 +87,12 @@ const listarCompanias: Herramienta<ContextoPolizas> = {
   ejecutar: async (c) => ({ companias: await conDatos(conexion(c), c.principal, (tx) => listActiveInsurers(tx)) }),
 }
 
-const renovarPoliza: Herramienta<ContextoPolizas> = {
+const renovarPoliza = escritura<ContextoPolizas>({
   name: 'renovar_poliza',
   description:
     'Carga la póliza nueva que renueva a otra, como Renovar en la app: queda Vigente, con el mismo tomador, ' +
     'vinculada a la anterior, y la anterior pasa a Renovada. compania_id es la de la nueva póliza (la de la anterior ' +
     'si no cambió; si no, de listar_companias). No se deshace desde acá: llamarla sólo con los datos que la persona aprobó.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -125,20 +113,19 @@ const renovarPoliza: Herramienta<ContextoPolizas> = {
     })
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
-    return { poliza_id: r.policyId }
+    return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId }
   },
-}
+})
 
 /** El cliente se crea como en la app: alta de prospecto y conversión, que exige CUIT o DNI sin repetir. */
 class Rechazo extends Error {}
 
-const crearCliente: Herramienta<ContextoPolizas> = {
+const crearCliente = escritura<ContextoPolizas>({
   name: 'crear_cliente',
   description:
     'Da de alta al tomador de una póliza nueva cuando no está en Broker OS (buscarlo antes por CUIT o DNI con ' +
     'buscar_clientes). Empresa con razón social y CUIT; persona con nombre, apellido y DNI. Si ya hay un cliente con ' +
     'ese CUIT o DNI no crea nada y devuelve su id. Llamarla sólo con los datos que la persona aprobó.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -161,7 +148,7 @@ const crearCliente: Herramienta<ContextoPolizas> = {
     const identificador = texto(a, empresa ? 'cuit' : 'dni')
     if (identificador === '') throw new ErrorDeHerramienta(empresa ? 'Falta "cuit".' : 'Falta "dni".')
     try {
-      return await conDatos(conexion(c), c.principal, async (tx) => {
+      return await conDatos(conexion(c), c.principal, async (tx): Promise<Hecho> => {
         const alta = await createProspect(tx, {
           kind: empresa ? 'ORGANIZATION' : 'PERSON',
           origin: 'MANUAL',
@@ -177,14 +164,14 @@ const crearCliente: Herramienta<ContextoPolizas> = {
         if (r.kind === 'duplicate')
           throw new Rechazo(`Ya existe ${r.displayName} con ${r.field} ${r.value} (cliente_id ${r.partyId}). Usar ese cliente.`)
         if (r.kind !== 'ok') throw new Rechazo('No se pudo dar de alta al cliente.')
-        return { cliente_id: alta.partyId }
+        return { respuesta: { cliente_id: alta.partyId }, resultado: 'CREATED', clienteId: alta.partyId }
       })
     } catch (error) {
       if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
       throw error
     }
   },
-}
+})
 
 const soloDigitos = (valor: string): string => valor.replace(/[\s.-]/g, '')
 
@@ -196,14 +183,13 @@ interface Perfil {
   readonly cuit: string | null
 }
 
-const actualizarCliente: Herramienta<ContextoPolizas> = {
+const actualizarCliente = escritura<ContextoPolizas>({
   name: 'actualizar_cliente',
   description:
     'Completa datos que le faltan a un cliente que ya existe, para no crear un duplicado: DNI, CUIL y fecha de ' +
     'nacimiento de una persona; CUIT de una empresa. Sólo llena campos vacíos: si el cliente ya tiene otro valor, no lo ' +
     'cambia (eso se corrige en la app). Rechaza un DNI, CUIL o CUIT que ya tiene otro cliente. Llamarla sólo después de ' +
     'que la persona aprobó el dato.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -226,7 +212,7 @@ const actualizarCliente: Herramienta<ContextoPolizas> = {
     }
     if (Object.values(pedido).every((v) => v === '')) throw new ErrorDeHerramienta('No hay ningún dato para completar.')
     try {
-      return await conDatos(conexion(c), c.principal, async (tx) => {
+      return await conDatos(conexion(c), c.principal, async (tx): Promise<Hecho> => {
         const [perfil] = await tx<Perfil[]>`
           select p.kind, pp.dni, pp.cuil, pp.birth_date::text as nacimiento, o.cuit
           from party p
@@ -289,22 +275,25 @@ const actualizarCliente: Herramienta<ContextoPolizas> = {
           () => tx<{ id: string; nombre: string | null }[]>`select party_id as id, (select display_name_cache from party where id = party_id) as nombre from organization_profile where cuit = ${pedido.cuit} and party_id <> ${cliente}`,
           () => updateOrganizationCuit(tx, cliente, pedido.cuit),
         )
-        return { cliente_id: cliente, completados, sin_cambios: sinCambios }
+        return {
+          respuesta: { cliente_id: cliente, completados, sin_cambios: sinCambios },
+          resultado: completados.length > 0 ? 'CREATED' : 'EXISTING',
+          clienteId: cliente,
+        }
       })
     } catch (error) {
       if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
       throw error
     }
   },
-}
+})
 
-const crearPoliza: Herramienta<ContextoPolizas> = {
+const crearPoliza = escritura<ContextoPolizas>({
   name: 'crear_poliza',
   description:
     'Carga una póliza que no renueva a ninguna (cliente nuevo o riesgo nuevo): queda Vigente con el tomador ' +
     'cliente_id. Si la póliza renueva a otra del mismo tomador, usar renovar_poliza. No se deshace desde acá: ' +
     'llamarla sólo con los datos que la persona aprobó.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -325,17 +314,16 @@ const crearPoliza: Herramienta<ContextoPolizas> = {
     })
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe un cliente activo con ese id.')
-    return { poliza_id: r.policyId }
+    return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId, clienteId: id(a, 'cliente_id') }
   },
-}
+})
 
-const registrarRefacturacion: Herramienta<ContextoPolizas> = {
+const registrarRefacturacion = escritura<ContextoPolizas>({
   name: 'registrar_refacturacion',
   description:
     'Registra un endoso de refacturación en una póliza, como en la app: crea una versión nueva que rige desde ' +
     '"desde" y cierra la anterior ese día. Sin numero_endoso usa el siguiente libre. Llamarla sólo con los datos ' +
     'que la persona aprobó.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -357,9 +345,9 @@ const registrarRefacturacion: Herramienta<ContextoPolizas> = {
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe una póliza con ese id.')
     if (r.kind === 'taken') throw new ErrorDeHerramienta(`El endoso ${String(numero)} ya está en la póliza. El próximo libre es el ${String(r.next)}.`)
-    return { poliza_id: poliza, numero_endoso: r.endorsementNumber }
+    return { respuesta: { poliza_id: poliza, numero_endoso: r.endorsementNumber }, resultado: 'CREATED', polizaId: poliza }
   },
-}
+})
 
 const automotor = (valor: unknown): DatosDeAutomotor => {
   if (typeof valor !== 'object' || valor === null) throw new ErrorDeHerramienta('Cada automotor va con patente, marca, modelo y año.')
@@ -397,14 +385,13 @@ const buscarAutomotor: Herramienta<ContextoPolizas> = {
   },
 }
 
-const sumarAutomotores: Herramienta<ContextoPolizas> = {
+const sumarAutomotores = escritura<ContextoPolizas>({
   name: 'sumar_automotores',
   description:
     'Suma automotores a una póliza. Por cada patente devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
     'se vinculó), "vinculado" (ya era del tomador y se vinculó), "ya_vinculado" (ya estaba en la póliza), ' +
     '"conflicto_titularidad" (la patente es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
     '"error" (no se guardó; trae el motivo). Se puede volver a llamar sin duplicar nada.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -462,9 +449,14 @@ const sumarAutomotores: Herramienta<ContextoPolizas> = {
           : { patente, estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR[r] },
       )
     }
-    return { resultados }
+    const estados = resultados.map((r) => r.estado)
+    return {
+      respuesta: { resultados },
+      resultado: estados.some((e) => e === 'creado' || e === 'vinculado') ? 'CREATED' : estados.every((e) => e === 'ya_vinculado') ? 'EXISTING' : 'CONFLICT',
+      polizaId: poliza,
+    }
   },
-}
+})
 
 const esDimension = (v: unknown): v is Dimension => typeof v === 'string' && (DIMENSIONES as readonly string[]).includes(v)
 
@@ -506,13 +498,12 @@ const estadisticasPolizas: Herramienta<ContextoPolizas> = {
   },
 }
 
-const comentarPoliza: Herramienta<ContextoPolizas> = {
+const comentarPoliza = escritura<ContextoPolizas>({
   name: 'comentar_poliza',
   description:
     'Agrega un comentario del equipo a la ficha de una póliza, firmado con el usuario que conectó el agente y la fecha ' +
     'de hoy. Para dejar los pendientes administrativos que se detectaron al cargarla (inspecciones, datos a verificar, ' +
     'superposiciones). Hasta 5.000 caracteres. Llamarla sólo con el texto que la persona aprobó.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: { poliza_id: { type: 'string' }, texto: { type: 'string' } },
@@ -524,10 +515,11 @@ const comentarPoliza: Herramienta<ContextoPolizas> = {
     const limpio = cleanPolicyComment(texto(a, 'texto'))
     if (limpio === null) throw new ErrorDeHerramienta('El comentario va con texto, hasta 5.000 caracteres.')
     try {
-      return await conDatos(conexion(c), c.principal, async (tx) => {
+      return await conDatos(conexion(c), c.principal, async (tx): Promise<Hecho> => {
         const [existe] = await tx`select 1 from policy where id = ${poliza}`
         if (existe === undefined) throw new Rechazo('No existe una póliza con ese id.')
-        return { comentario_id: await addPolicyComment(tx, poliza, limpio) }
+        const comentario = await addPolicyComment(tx, poliza, limpio)
+        return { respuesta: { comentario_id: comentario }, resultado: 'CREATED', polizaId: poliza, comentarioId: comentario }
       })
     } catch (error) {
       if (error instanceof Rechazo) throw new ErrorDeHerramienta(error.message)
@@ -535,7 +527,7 @@ const comentarPoliza: Herramienta<ContextoPolizas> = {
       throw error
     }
   },
-}
+})
 
 export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
   listarCompanias,

@@ -7,6 +7,7 @@ import { after, describe, it } from 'node:test'
 import postgres from 'postgres'
 
 import type { Principal } from '../session/admission.ts'
+import { cargaDeAgenteCon } from '../polizas/carga-de-agente.ts'
 import type { ContextoPolizas } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
@@ -75,10 +76,12 @@ const sembrar = async (tx: postgres.TransactionSql): Promise<Mundo> => {
   return { empresa, aseguradora, poliza }
 }
 
+let aplicacion: ContextoPolizas['aplicacion'] = { connection: 'OAUTH', connectedApp: 'ChatGPT' }
+
 const llamar = async <T = Record<string, unknown>>(tx: postgres.TransactionSql, nombre: string, argumentos: Record<string, unknown>): Promise<T> => {
   const h = HERRAMIENTAS_POLIZAS.find((x) => x.name === nombre)
   if (h === undefined) throw new Error(`no existe ${nombre}`)
-  const contexto: ContextoPolizas = { principal: quien, conexion: tx }
+  const contexto: ContextoPolizas = { principal: quien, aplicacion, conexion: tx }
   return JSON.parse(JSON.stringify(await h.ejecutar(contexto, argumentos))) as T
 }
 
@@ -305,6 +308,55 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.deepEqual(fila, { body: 'Pendiente: inspección dentro de los 10 días.', email: 'sub-agente@sintetico.test' })
       await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: m.poliza, texto: '   ' }), /hasta 5.000/)
       await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: '00000000-0000-4000-8000-000000000000', texto: 'x' }), /No existe/)
+    })
+  })
+
+  it('registra qué agente cargó la póliza, con lo que declaró y la aplicación conectada', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-AG-1', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', {
+        ...datos, agente: 'Dot', skill: 'emision-polizas', version_skill: '1.1', documento_origen: alta.drive_url, aprobado_por: 'Manu', ejecucion_id: 'corrida-1',
+      })
+      const carga = await cargaDeAgenteCon(tx, quien, poliza_id)
+      assert.ok(carga !== null)
+      const { loadedAt, ...resto } = carga
+      assert.ok(loadedAt instanceof Date)
+      assert.deepEqual({ ...resto }, {
+        userName: 'Manu', connection: 'OAUTH', connectedApp: 'ChatGPT', agentName: 'Dot', skillName: 'emision-polizas', skillVersion: '1.1',
+        sourceDriveFileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345', approvedBy: 'Manu', executionId: 'corrida-1', executionMode: 'SUPERVISADA',
+      })
+      assert.equal(await cargaDeAgenteCon(tx, quien, m.poliza), null)
+
+      const { cliente_id } = await llamar<{ cliente_id: string }>(tx, 'crear_cliente', { tipo: 'persona', nombre: 'Ana', apellido: 'Pérez', dni: '30123456' })
+      await llamar(tx, 'comentar_poliza', { poliza_id, texto: 'Pendiente: inspección.' })
+      const filas = await tx<{ tool: string; outcome: string; policy_id: string | null; party_id: string | null }[]>`
+        select tool, outcome, policy_id, party_id from agent_operation order by created_at`
+      assert.deepEqual(filas.map((f) => ({ ...f })), [
+        { tool: 'crear_poliza', outcome: 'CREATED', policy_id: poliza_id, party_id: m.empresa },
+        { tool: 'crear_cliente', outcome: 'CREATED', policy_id: null, party_id: cliente_id },
+        { tool: 'comentar_poliza', outcome: 'CREATED', policy_id: poliza_id, party_id: null },
+      ])
+
+      await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-AG-2', modalidad: 'otra' }), /SUPERVISADA o AUTONOMA/)
+      await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-AG-2', documento_origen: 'https://drive.google.com/drive/folders/1AbC' }), /documento_origen/)
+    })
+  })
+
+  it('si falla el registro del agente, no queda la póliza', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const valida = aplicacion
+      aplicacion = { connection: 'OAUTH', connectedApp: 'x'.repeat(201) }
+      try {
+        await assert.rejects(
+          llamar(tx, 'crear_poliza', { ...alta, cliente_id: m.empresa, numero: 'SINT-AG-3', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }),
+          /agent_operation/,
+        )
+      } finally {
+        aplicacion = valida
+      }
+      assert.equal((await tx`select 1 from policy where policy_number = 'SINT-AG-3'`).length, 0)
     })
   })
 
