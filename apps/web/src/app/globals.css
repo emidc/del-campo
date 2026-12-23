@@ -2054,6 +2054,15 @@ button.accion-icono:hover {
   padding: 8px 0;
 }
 
+/* Qué agente cargó la póliza: una línea y, al abrirla, el detalle. */
+.carga-de-agente > summary {
+  cursor: pointer;
+}
+
+.carga-de-agente > .kv {
+  margin-top: 8px;
+}
+
 /* ── Notas de la ficha ─────────────────────────────────────────────────────── */
 
 .nota__titulo {

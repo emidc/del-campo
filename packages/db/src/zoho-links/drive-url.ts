@@ -57,3 +57,10 @@ export const classifyDriveUrl = (raw: string): DriveClassification => {
 
   return { ok: false, rejection: 'FORMA_DESCONOCIDA' }
 }
+
+/** El id del archivo de una URL de Drive, o `null` si no es la de un archivo. */
+export const driveFileId = (raw: string): string | null => {
+  const enlace = classifyDriveUrl(raw)
+  if (!enlace.ok || enlace.target !== 'FILE') return null
+  return new URL(enlace.url).pathname.split('/')[3] ?? null
+}

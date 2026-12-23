@@ -2,6 +2,7 @@ import {
   ENDORSEMENT_KINDS,
   automotoresDePoliza,
   cancelOption,
+  cargaDeAgente,
   comentariosDePoliza,
   cuotasDePoliza,
   effectiveStatus,
@@ -28,6 +29,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 import { anular, editarCampo, eliminar } from '../acciones'
 
 import { AgregarEndoso } from './AgregarEndoso'
+import { CargaDeAgente } from './CargaDeAgente'
 import { Comentarios } from './Comentarios'
 import { EditarEndoso } from './EditarEndoso'
 import { EstadoAnulable } from './EstadoAnulable'
@@ -51,7 +53,7 @@ export default async function PolizaPage({
   const asOf = fechaDeHoy()
   const desdeSiniestralidad = new Date(`${asOf}T12:00:00Z`)
   desdeSiniestralidad.setUTCFullYear(desdeSiniestralidad.getUTCFullYear() - ANIOS_DE_SINIESTRALIDAD)
-  const [lote, vista, automotores, cuotas, siguiente, registro, comentarios] = await consultar(
+  const [lote, vista, automotores, cuotas, siguiente, registro, comentarios, carga] = await consultar(
     Promise.all([
       latestBatch(principal),
       policy(principal, id, asOf),
@@ -60,6 +62,7 @@ export default async function PolizaPage({
       siguienteEndoso(principal, id),
       siniestralidad(principal, { policyId: id }, desdeSiniestralidad.toISOString().slice(0, 10)),
       comentariosDePoliza(principal, id),
+      cargaDeAgente(principal, id),
     ]),
   )
   if (vista === null) notFound()
@@ -294,6 +297,7 @@ export default async function PolizaPage({
         <p className="meta">
           <Link href={`/gestiones?poliza=${detail.policyId}`}>Gestiones de esta póliza</Link> · Los enlaces abren Drive con tu propia sesión de Google.
         </p>
+        {carga === null ? null : <CargaDeAgente carga={carga} />}
       </section>
 
       {actual !== undefined && cuotas !== null && tieneCuotas(actual.paymentMethod, actual.productReference) ? (

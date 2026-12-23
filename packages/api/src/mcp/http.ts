@@ -1,5 +1,7 @@
 // T-0062 — El borde HTTP del servidor MCP: token → persona → herramientas.
 
+import type { AgentConnection } from '@del-campo/db'
+
 import { auditar } from '../acceso/base.ts'
 import { sql } from '../db.ts'
 import type { ContextoMcp } from './herramientas.ts'
@@ -8,7 +10,7 @@ import { atenderMcp } from './servidor.ts'
 import type { Principal } from '../session/admission.ts'
 import { sessionConfig } from '../session/config.ts'
 import type { PedidoDeAutorizacion } from './oauth.ts'
-import { emitirCodigo, noAutorizado, usuarioDelAcceso } from './oauth.ts'
+import { accesoDe, emitirCodigo, noAutorizado } from './oauth.ts'
 import type { TitularDeToken } from './tokens.ts'
 import {
   crearTokenMcp,
@@ -23,22 +25,22 @@ import {
 export const mcpBrokerOs = async (request: Request, token: string): Promise<Response> => {
   const titular = await resolverTokenMcp(sql(), token)
   if (titular === null) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } })
-  return atender(request, titular)
+  return atender(request, titular, { connection: 'TOKEN', connectedApp: null })
 }
 
 /** Atiende `/api/mcp` con `Authorization: Bearer`, el token que entrega el inicio de sesión OAuth. */
 export const mcpBrokerOsOauth = async (request: Request): Promise<Response> => {
-  const usuarioId = await usuarioDelAcceso(request, sessionConfig().secret)
-  const titular = usuarioId === null ? null : await resolverUsuarioMcp(sql(), usuarioId)
-  if (titular === null) return noAutorizado(request)
-  return atender(request, titular)
+  const acceso = await accesoDe(request, sessionConfig().secret)
+  const titular = acceso === null ? null : await resolverUsuarioMcp(sql(), acceso.usuarioId)
+  if (acceso === null || titular === null) return noAutorizado(request)
+  return atender(request, titular, { connection: 'OAUTH', connectedApp: acceso.app })
 }
 
 /** La persona en sesión autorizó al agente: la dirección de vuelta, con el código. */
 export const autorizarAgente = async (principal: Principal, pedido: PedidoDeAutorizacion): Promise<string> =>
   emitirCodigo(pedido, await usuarioIdDe(sql(), principal), sessionConfig().secret)
 
-const atender = (request: Request, titular: TitularDeToken): Promise<Response> =>
+const atender = (request: Request, titular: TitularDeToken, aplicacion: AgentConnection): Promise<Response> =>
   atenderMcp<ContextoMcp>(
     {
       nombre: 'broker-os',
@@ -56,7 +58,7 @@ const atender = (request: Request, titular: TitularDeToken): Promise<Response> =
           motivo: null,
         }),
     },
-    titular,
+    { ...titular, aplicacion },
     request,
   )
 
