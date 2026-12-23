@@ -98,7 +98,16 @@ interface Est {
   readonly grupos: readonly { renovacion: string; origen: string; cantidad: number; porcentaje: number }[]
 }
 
+interface Conflicto {
+  readonly resultado: string
+  readonly ya_existia: boolean
+  readonly numero_endoso?: number
+  readonly diferencias: readonly { campo: string; existente: string | null; pedido: string | null }[]
+}
+
 interface Resultados {
+  readonly resultado: string
+  readonly advertencias: readonly { codigo: string; detalle: string }[]
   readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
 }
 
@@ -144,6 +153,12 @@ describe('herramientas MCP de alta de pólizas', () => {
         llamar(tx, 'renovar_poliza', { ...alta, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-3', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-01-01' }),
         /ya está renovada/,
       )
+      const pedido = { ...alta, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-2', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-01-01' }
+      const reintento = await llamar<{ resultado: string; poliza_id: string }>(tx, 'renovar_poliza', pedido)
+      assert.deepEqual([reintento.resultado, reintento.poliza_id], ['EXISTING', poliza_id])
+      const suelta = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', { ...pedido, cliente_id: m.empresa, numero: 'SINT-SUELTA' })
+      const sinVinculo = await llamar<Conflicto>(tx, 'renovar_poliza', { ...pedido, poliza_anterior_id: suelta.poliza_id })
+      assert.deepEqual(sinVinculo.diferencias, [{ campo: 'poliza_anterior_id', existente: m.poliza, pedido: suelta.poliza_id }])
     })
   })
 
@@ -165,7 +180,7 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
-  it('crea una póliza sin anterior, Vigente con el tomador indicado, y rechaza un número repetido', async () => {
+  it('crea una póliza sin anterior, Vigente con el tomador indicado, y repetirla no la duplica', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-AP-1', compania_id: m.aseguradora, tipo_riesgo: 'Accidentes personales', inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
@@ -177,11 +192,42 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.equal(nueva.holder_party_id, m.empresa)
       assert.equal(nueva.status, 'ACTIVE')
       assert.equal(nueva.product_reference, 'Accidentes personales')
-      await rechaza(llamar(tx, 'crear_poliza', datos), /Ya existe la póliza SINT-AP-1/)
+
+      const repetida = { ...datos, prima: '243731.030', premio: '$ 323.201,97', tipo_riesgo: 'accidentes PERSONALES', drive_url: `${alta.drive_url}?usp=sharing`, suma_asegurada: '' }
+      assert.deepEqual(await llamar(tx, 'crear_poliza', repetida), { resultado: 'EXISTING', ya_existia: true, poliza_id, advertencias: [] })
+
+      const otro = uno(await tx<{ id: string }[]>`insert into party (kind, display_name_cache) values ('ORGANIZATION', 'Otra Sintética SA') returning id`).id
+      const conflicto = await llamar<Conflicto>(tx, 'crear_poliza', { ...datos, cliente_id: otro, premio: '999' })
+      assert.equal(conflicto.resultado, 'CONFLICT')
+      assert.equal(conflicto.ya_existia, false)
+      assert.deepEqual(conflicto.diferencias, [
+        { campo: 'cliente_id', existente: m.empresa, pedido: otro },
+        { campo: 'premio', existente: '323201.97', pedido: '999' },
+      ])
+      const guardadas = await tx<{ total_premium: string }[]>`select v.total_premium::text from policy p join policy_version v on v.policy_id = p.id where p.policy_number = 'SINT-AP-1'`
+      assert.deepEqual(guardadas.map((g) => g.total_premium), ['323201.97'])
+      const registro = await tx<{ outcome: string }[]>`select outcome from agent_operation where policy_id = ${poliza_id} order by created_at`
+      assert.deepEqual(registro.map((r) => r.outcome), ['CREATED', 'EXISTING', 'CONFLICT'])
     })
   })
 
-  it('registra una refacturación con el siguiente endoso y rechaza un número usado', async () => {
+  it('repetir un alta con un texto largo no es un conflicto, y avisa si la póliza ya no rige', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-LARGA-1', compania_id: m.aseguradora, tipo_riesgo: `Riesgo ${'muy largo '.repeat(20)}`, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', datos)
+      const repetir = () => llamar<Resultados>(tx, 'crear_poliza', datos)
+      const igual = await repetir()
+      assert.deepEqual([igual.resultado, igual.advertencias], ['EXISTING', []])
+      for (const estado of ['CANCELLED', 'NOT_RENEWED']) {
+        await tx`update policy_version set status = ${estado} where policy_id = ${poliza_id}`
+        const r = await repetir()
+        assert.deepEqual([r.resultado, r.advertencias.map((x) => x.codigo)], ['EXISTING', ['POLICY_NOT_ACTIVE']])
+      }
+    })
+  })
+
+  it('registra una refacturación con el siguiente endoso y un reintento no crea otro', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const r = await llamar<{ numero_endoso: number }>(tx, 'registrar_refacturacion', {
@@ -190,10 +236,27 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.equal(r.numero_endoso, 1)
       const versiones = await tx<{ n: number }[]>`select count(*)::int as n from policy_version where policy_id = ${m.poliza}`
       assert.equal(uno(versiones).n, 2)
-      await rechaza(
-        llamar(tx, 'registrar_refacturacion', { ...alta, poliza_id: m.poliza, desde: '2026-08-01', numero_endoso: 1, inicio_vigencia: '2026-06-01', fin_vigencia: '2026-09-01' }),
-        /próximo libre es el 2/,
-      )
+      const datos = { ...alta, poliza_id: m.poliza, desde: '2026-07-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-08-01' }
+      for (const numero_endoso of [undefined, 1]) {
+        const otra = await llamar<{ resultado: string; numero_endoso: number }>(tx, 'registrar_refacturacion', { ...datos, numero_endoso })
+        assert.deepEqual([otra.resultado, otra.numero_endoso], ['EXISTING', 1])
+      }
+      const conflicto = await llamar<Conflicto>(tx, 'registrar_refacturacion', { ...datos, desde: '2026-08-01', numero_endoso: 1, fin_vigencia: '2026-09-01' })
+      assert.equal(conflicto.resultado, 'CONFLICT')
+      assert.deepEqual(conflicto.diferencias, [
+        { campo: 'desde', existente: '2026-07-01', pedido: '2026-08-01' },
+        { campo: 'fin_vigencia', existente: '2026-08-01', pedido: '2026-09-01' },
+      ])
+      await rechaza(llamar(tx, 'registrar_refacturacion', { ...datos, drive_url: '' }), /drive_url/)
+      assert.equal(uno(await tx<{ n: number }[]>`select count(*)::int as n from endorsement where policy_id = ${m.poliza}`).n, 1)
+
+      // Otro documento, sin número: es otro endoso.
+      const nuevo = await llamar<{ numero_endoso: number }>(tx, 'registrar_refacturacion', { ...datos, desde: '2026-08-01', drive_url: 'https://drive.google.com/file/d/2ZbCdEfGhIjKlMnOpQrStUvWxYz012345/view' })
+      assert.equal(nuevo.numero_endoso, 2)
+      await tx`update endorsement set effective_from = '2026-07-01', drive_url = ${alta.drive_url} where policy_id = ${m.poliza}`
+      const ambiguo = await llamar<Conflicto>(tx, 'registrar_refacturacion', datos)
+      assert.equal(ambiguo.resultado, 'CONFLICT')
+      assert.deepEqual(ambiguo.diferencias, [{ campo: 'numero_endoso', existente: '1, 2', pedido: null }])
     })
   })
 
@@ -204,6 +267,7 @@ describe('herramientas MCP de alta de pólizas', () => {
       const primera = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
       assert.deepEqual(primera.resultados, [{ patente: 'AB121WW', estado: 'creado' }])
       const segunda = await llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores: autos })
+      assert.deepEqual(segunda.advertencias, [])
       assert.deepEqual(segunda.resultados, [{ patente: 'AB121WW', estado: 'ya_vinculado' }])
 
       await tx`insert into vehicle (party_id, plate, brand, source) values (${m.empresa}, 'AC555XX', 'Ford', 'Zoho')`
@@ -221,6 +285,9 @@ describe('herramientas MCP de alta de pólizas', () => {
         tercera.resultados.map((r) => r.estado),
         ['vinculado', 'conflicto_titularidad'],
       )
+      assert.equal(tercera.resultado, 'CREATED')
+      assert.deepEqual(tercera.advertencias.map((x) => x.codigo), ['VEHICLES_NOT_ADDED'])
+      assert.match(tercera.advertencias[0]?.detalle ?? '', /: AG534BW\./)
       assert.deepEqual(tercera.resultados.find((r) => r.patente === 'AG534BW')?.titular, { cliente_id: otro, nombre: 'Otra Sintética SA' })
 
       const buscado = await llamar<{ encontrado: boolean; titular: { cliente_id: string }; polizas: { numero: string }[] }>(tx, 'buscar_automotor', {
@@ -306,6 +373,13 @@ describe('herramientas MCP de alta de pólizas', () => {
           select c.body, u.email from policy_comment c join app_user u on u.id = c.created_by_user_id where c.id = ${comentario_id}`,
       )
       assert.deepEqual(fila, { body: 'Pendiente: inspección dentro de los 10 días.', email: 'sub-agente@sintetico.test' })
+      const otraVez = await llamar(tx, 'comentar_poliza', { poliza_id: m.poliza, texto: 'Pendiente: inspección dentro de los 10 días.' })
+      assert.deepEqual(otraVez, { resultado: 'EXISTING', ya_existia: true, comentario_id, advertencias: [] })
+      // El mismo texto escrito desde la app no cuenta: el agente deja el suyo.
+      await tx`
+        insert into policy_comment (policy_id, body, created_by_user_id)
+        select ${m.poliza}, 'Llamar al cliente.', id from app_user where email = 'sub-agente@sintetico.test'`
+      assert.equal((await llamar(tx, 'comentar_poliza', { poliza_id: m.poliza, texto: 'Llamar al cliente.' })).resultado, 'CREATED')
       await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: m.poliza, texto: '   ' }), /hasta 5.000/)
       await rechaza(llamar(tx, 'comentar_poliza', { poliza_id: '00000000-0000-4000-8000-000000000000', texto: 'x' }), /No existe/)
     })
@@ -358,6 +432,39 @@ describe('herramientas MCP de alta de pólizas', () => {
       }
       assert.equal((await tx`select 1 from policy where policy_number = 'SINT-AG-3'`).length, 0)
     })
+  })
+
+  it('dos altas iguales a la vez dejan una sola póliza', async () => {
+    // Con dos sesiones de verdad, así que confirma los datos y al final los borra.
+    const sesiones = [postgres(databaseUrl, { max: 1, prepare: false }), postgres(databaseUrl, { max: 1, prepare: false })]
+    const m = await sql.begin((tx) => sembrar(tx))
+    try {
+      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-SIM-1', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const h = HERRAMIENTAS_POLIZAS.find((x) => x.name === 'crear_poliza')
+      assert.ok(h !== undefined)
+      const r = (await Promise.all(sesiones.map((conexion) => h.ejecutar({ principal: quien, aplicacion, conexion }, datos)))) as { resultado: string; poliza_id: string }[]
+      assert.deepEqual(r.map((x) => x.resultado).sort(), ['CREATED', 'EXISTING'])
+      assert.equal(r[0]?.poliza_id, r[1]?.poliza_id)
+    } finally {
+      await Promise.all(sesiones.map((s) => s.end()))
+      await sql.begin(async (tx) => {
+        // Sin disparadores: la auditoría y las versiones no admiten borrado común.
+        await tx`set local session_replication_role = replica`
+        const usuarios = tx`select id from app_user where email = 'sub-agente@sintetico.test'`
+        const polizas = tx`select id from policy where insurer_id = ${m.aseguradora}`
+        await tx`delete from agent_operation where user_id in (${usuarios})`
+        await tx`delete from audit_event where actor_user_id in (${usuarios})`
+        await tx`delete from policy_version where policy_id in (${polizas})`
+        const partes = tx`select id from party where id = ${m.empresa} or id in (select organization_party_id from insurer where id = ${m.aseguradora})`
+        await tx`delete from party_role where party_id in (${partes})`
+        await tx`delete from organization_profile where party_id in (${partes})`
+        await tx`delete from party where id in (${partes})`
+        await tx`delete from policy where insurer_id = ${m.aseguradora}`
+        await tx`delete from insurer where id = ${m.aseguradora}`
+        await tx`delete from user_credential where user_id in (${usuarios})`
+        await tx`delete from app_user where email = 'sub-agente@sintetico.test'`
+      })
+    }
   })
 
   it('rechaza un alta sin Drive válido o con ids inválidos', async () => {

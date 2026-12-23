@@ -3,17 +3,23 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import type { PartyEditResult, VehicleOwner } from '@del-campo/db'
+import type { Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, VehicleOwner } from '@del-campo/db'
 import {
   addPolicyComment,
   cleanPolicyComment,
   convertProspect,
   createProspect,
+  findAgentComment,
+  findEndorsementByNumber,
+  findEndorsementsByDocument,
+  findPolicyByNumber,
   findVehicleByPlate,
   listActiveInsurers,
   listPolicyVehicles,
   normalizePlate,
+  POLICY_STATUS,
   policyHolder,
+  termDifferences,
   todayInMendoza,
   updateOrganizationCuit,
   updatePersonBirthDate,
@@ -32,7 +38,7 @@ import type { PolicyTerms } from '../polizas/edicion.ts'
 import { crearPolizaCon, refacturarCon, renovarPolizaCon, siguienteEndosoCon } from '../polizas/edicion.ts'
 import type { Args } from './argumentos.ts'
 import { texto } from './argumentos.ts'
-import type { ContextoDeEscritura, Hecho } from './registro.ts'
+import type { Advertencia, ContextoDeEscritura, Hecho } from './registro.ts'
 import { escritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
@@ -63,6 +69,45 @@ const terminos = (a: Args): PolicyTerms => ({
   driveUrl: texto(a, 'drive_url'),
 })
 
+/** Lo que se compara con lo guardado: una modalidad que el agente no mandó no cuenta como diferencia. */
+const pedidos = (a: Args): PolicyTerms => ({ ...terminos(a), renewalMode: texto(a, 'renovacion') })
+
+const SIN_CAMBIOS = 'Ya existe con otros datos. No se cambió nada: revisar las diferencias con una persona del equipo.'
+
+const YA_NO_RIGE: Readonly<Record<string, string>> = {
+  [POLICY_STATUS.anulada]: 'La póliza ya estaba cargada, pero hoy está anulada.',
+  [POLICY_STATUS.noSeRenueva]: 'La póliza ya estaba cargada, pero hoy está marcada como que no se renueva.',
+}
+
+const avisoDeEstado = (existente: ExistingPolicy): Advertencia[] => {
+  const detalle = YA_NO_RIGE[existente.status ?? '']
+  return detalle === undefined ? [] : [{ codigo: 'POLICY_NOT_ACTIVE', detalle }]
+}
+
+/** Repetir un alta: si lo guardado coincide con lo pedido, es la misma; si no, un conflicto. */
+const polizaRepetida = (existente: ExistingPolicy, diferencias: readonly Difference[]): Hecho =>
+  diferencias.length === 0
+    ? { respuesta: { poliza_id: existente.policyId }, resultado: 'EXISTING', polizaId: existente.policyId, advertencias: avisoDeEstado(existente) }
+    : {
+        respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS },
+        resultado: 'CONFLICT',
+        polizaId: existente.policyId,
+        advertencias: avisoDeEstado(existente),
+        diferencias,
+      }
+
+const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args): Hecho => {
+  const diferencias: Difference[] = [
+    ...(existente.kind === 'REFACTURACION' ? [] : [{ field: 'tipo_endoso', existing: existente.kind, requested: 'REFACTURACION' }]),
+    ...(existente.effectiveFrom === texto(a, 'desde') ? [] : [{ field: 'desde', existing: existente.effectiveFrom, requested: texto(a, 'desde') }]),
+    ...termDifferences(existente, pedidos(a)),
+  ]
+  const respuesta = { poliza_id: poliza, numero_endoso: existente.number === null ? null : Number(existente.number) }
+  return diferencias.length === 0
+    ? { respuesta, resultado: 'EXISTING', polizaId: poliza }
+    : { respuesta: { ...respuesta, mensaje: SIN_CAMBIOS }, resultado: 'CONFLICT', polizaId: poliza, diferencias }
+}
+
 const PROPIEDADES_DEL_ALTA = {
   inicio_vigencia: { type: 'string', description: 'AAAA-MM-DD' },
   fin_vigencia: { type: 'string', description: 'AAAA-MM-DD, posterior al inicio' },
@@ -76,6 +121,10 @@ const PROPIEDADES_DEL_ALTA = {
   renovacion: { type: 'string', enum: ['MANUAL', 'AUTOMATIC'] },
   drive_url: { type: 'string', description: 'URL del PDF en Drive: https://drive.google.com/file/d/…' },
 } as const
+
+const REPETIBLE =
+  'Se puede reintentar: "resultado" es CREATED si la cargó, EXISTING si ya estaba con los mismos datos o CONFLICT si ' +
+  'está con otros (no cambia nada y trae "diferencias"). '
 
 const CAMPOS_DEL_ALTA = ['inicio_vigencia', 'fin_vigencia', 'prima', 'premio', 'moneda', 'tipo_riesgo', 'drive_url'] as const
 
@@ -92,7 +141,9 @@ const renovarPoliza = escritura<ContextoPolizas>({
   description:
     'Carga la póliza nueva que renueva a otra, como Renovar en la app: queda Vigente, con el mismo tomador, ' +
     'vinculada a la anterior, y la anterior pasa a Renovada. compania_id es la de la nueva póliza (la de la anterior ' +
-    'si no cambió; si no, de listar_companias). No se deshace desde acá: llamarla sólo con los datos que la persona aprobó.',
+    'si no cambió; si no, de listar_companias). ' +
+    REPETIBLE +
+    'No se deshace desde acá: llamarla sólo con los datos que la persona aprobó.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -111,7 +162,15 @@ const renovarPoliza = escritura<ContextoPolizas>({
       policyNumber: texto(a, 'numero'),
       insurerId: id(a, 'compania_id'),
     })
-    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind === 'invalid') {
+      const existente = r.repeated === true ? await conDatos(conexion(c), c.principal, (tx) => findPolicyByNumber(tx, id(a, 'compania_id'), texto(a, 'numero'))) : null
+      if (existente === null) throw new ErrorDeHerramienta(r.message)
+      const anterior = id(a, 'poliza_anterior_id').toLowerCase()
+      return polizaRepetida(existente, [
+        ...(existente.renewedFromPolicyId === anterior ? [] : [{ field: 'poliza_anterior_id', existing: existente.renewedFromPolicyId, requested: anterior }]),
+        ...termDifferences(existente, pedidos(a)),
+      ])
+    }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
     return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId }
   },
@@ -292,7 +351,9 @@ const crearPoliza = escritura<ContextoPolizas>({
   name: 'crear_poliza',
   description:
     'Carga una póliza que no renueva a ninguna (cliente nuevo o riesgo nuevo): queda Vigente con el tomador ' +
-    'cliente_id. Si la póliza renueva a otra del mismo tomador, usar renovar_poliza. No se deshace desde acá: ' +
+    'cliente_id. Si la póliza renueva a otra del mismo tomador, usar renovar_poliza. ' +
+    REPETIBLE +
+    'No se deshace desde acá: ' +
     'llamarla sólo con los datos que la persona aprobó.',
   inputSchema: {
     type: 'object',
@@ -312,7 +373,15 @@ const crearPoliza = escritura<ContextoPolizas>({
       policyNumber: texto(a, 'numero'),
       insurerId: id(a, 'compania_id'),
     })
-    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind === 'invalid') {
+      const existente = r.repeated === true ? await conDatos(conexion(c), c.principal, (tx) => findPolicyByNumber(tx, id(a, 'compania_id'), texto(a, 'numero'))) : null
+      if (existente === null) throw new ErrorDeHerramienta(r.message)
+      const tomador = id(a, 'cliente_id').toLowerCase()
+      return polizaRepetida(existente, [
+        ...(existente.holderPartyId === tomador ? [] : [{ field: 'cliente_id', existing: existente.holderPartyId, requested: tomador }]),
+        ...termDifferences(existente, pedidos(a)),
+      ])
+    }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe un cliente activo con ese id.')
     return { respuesta: { poliza_id: r.policyId }, resultado: 'CREATED', polizaId: r.policyId, clienteId: id(a, 'cliente_id') }
   },
@@ -322,7 +391,9 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
   name: 'registrar_refacturacion',
   description:
     'Registra un endoso de refacturación en una póliza, como en la app: crea una versión nueva que rige desde ' +
-    '"desde" y cierra la anterior ese día. Sin numero_endoso usa el siguiente libre. Llamarla sólo con los datos ' +
+    '"desde" y cierra la anterior ese día. Mandar numero_endoso si figura en el documento; sin número usa el siguiente libre. ' +
+    REPETIBLE +
+    'Llamarla sólo con los datos ' +
     'que la persona aprobó.',
   inputSchema: {
     type: 'object',
@@ -340,11 +411,29 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
     const pedido = a.numero_endoso
     if (pedido !== undefined && pedido !== null && (typeof pedido !== 'number' || !Number.isInteger(pedido) || pedido < 1))
       throw new ErrorDeHerramienta('"numero_endoso" es un entero mayor que cero.')
+    if (typeof pedido !== 'number') {
+      // Sin número, un reintento tomaría el siguiente libre: primero se busca el mismo documento.
+      if (texto(a, 'drive_url') === '') throw new ErrorDeHerramienta('Falta "drive_url": sin número de endoso, el documento es lo que evita cargarlo dos veces.')
+      const iguales = await conDatos(conexion(c), c.principal, (tx) => findEndorsementsByDocument(tx, poliza, texto(a, 'desde'), texto(a, 'drive_url')))
+      const [igual] = iguales
+      if (igual !== undefined && iguales.length === 1) return endosoRepetido(poliza, igual, a)
+      if (igual !== undefined)
+        return {
+          respuesta: { poliza_id: poliza, mensaje: 'Hay más de un endoso con esa fecha y ese documento. No se cargó nada: revisarlo con una persona del equipo.' },
+          resultado: 'CONFLICT',
+          polizaId: poliza,
+          diferencias: [{ field: 'numero_endoso', existing: iguales.map((e) => e.number ?? 'sin número').join(', '), requested: null }],
+        }
+    }
     const numero = typeof pedido === 'number' ? pedido : await siguienteEndosoCon(conexion(c), c.principal, poliza)
     const r = await refacturarCon(conexion(c), c.principal, { ...terminos(a), policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe una póliza con ese id.')
-    if (r.kind === 'taken') throw new ErrorDeHerramienta(`El endoso ${String(numero)} ya está en la póliza. El próximo libre es el ${String(r.next)}.`)
+    if (r.kind === 'taken') {
+      const existente = await conDatos(conexion(c), c.principal, (tx) => findEndorsementByNumber(tx, poliza, numero))
+      if (existente === null) throw new ErrorDeHerramienta(`El endoso ${String(numero)} ya está en la póliza. El próximo libre es el ${String(r.next)}.`)
+      return endosoRepetido(poliza, existente, a)
+    }
     return { respuesta: { poliza_id: poliza, numero_endoso: r.endorsementNumber }, resultado: 'CREATED', polizaId: poliza }
   },
 })
@@ -391,7 +480,7 @@ const sumarAutomotores = escritura<ContextoPolizas>({
     'Suma automotores a una póliza. Por cada patente devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
     'se vinculó), "vinculado" (ya era del tomador y se vinculó), "ya_vinculado" (ya estaba en la póliza), ' +
     '"conflicto_titularidad" (la patente es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
-    '"error" (no se guardó; trae el motivo). Se puede volver a llamar sin duplicar nada.',
+    '"error" (no se guardó; trae el motivo). Si alguna no se sumó, también lo dice en "advertencias". Se puede volver a llamar sin duplicar nada.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -450,10 +539,12 @@ const sumarAutomotores = escritura<ContextoPolizas>({
       )
     }
     const estados = resultados.map((r) => r.estado)
+    const sinSumar = resultados.filter((r) => r.estado === 'conflicto_titularidad' || r.estado === 'error').map((r) => r.patente)
     return {
       respuesta: { resultados },
       resultado: estados.some((e) => e === 'creado' || e === 'vinculado') ? 'CREATED' : estados.every((e) => e === 'ya_vinculado') ? 'EXISTING' : 'CONFLICT',
       polizaId: poliza,
+      advertencias: sinSumar.length === 0 ? [] : [{ codigo: 'VEHICLES_NOT_ADDED', detalle: `No se sumaron a la póliza: ${sinSumar.join(', ')}. El motivo está en "resultados".` }],
     }
   },
 })
@@ -503,7 +594,7 @@ const comentarPoliza = escritura<ContextoPolizas>({
   description:
     'Agrega un comentario del equipo a la ficha de una póliza, firmado con el usuario que conectó el agente y la fecha ' +
     'de hoy. Para dejar los pendientes administrativos que se detectaron al cargarla (inspecciones, datos a verificar, ' +
-    'superposiciones). Hasta 5.000 caracteres. Llamarla sólo con el texto que la persona aprobó.',
+    'superposiciones). No repite un comentario idéntico que ya dejaste en esa póliza. Hasta 5.000 caracteres. Llamarla sólo con el texto que la persona aprobó.',
   inputSchema: {
     type: 'object',
     properties: { poliza_id: { type: 'string' }, texto: { type: 'string' } },
@@ -518,6 +609,8 @@ const comentarPoliza = escritura<ContextoPolizas>({
       return await conDatos(conexion(c), c.principal, async (tx): Promise<Hecho> => {
         const [existe] = await tx`select 1 from policy where id = ${poliza}`
         if (existe === undefined) throw new Rechazo('No existe una póliza con ese id.')
+        const repetido = await findAgentComment(tx, poliza, limpio)
+        if (repetido !== null) return { respuesta: { comentario_id: repetido }, resultado: 'EXISTING', polizaId: poliza, comentarioId: repetido }
         const comentario = await addPolicyComment(tx, poliza, limpio)
         return { respuesta: { comentario_id: comentario }, resultado: 'CREATED', polizaId: poliza, comentarioId: comentario }
       })

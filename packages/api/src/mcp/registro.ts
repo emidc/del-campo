@@ -1,7 +1,7 @@
 // Toda escritura del MCP deja registrado qué agente la hizo, en la misma transacción que la
 // escritura: si falla el registro, no queda la carga, y al revés (0064).
 
-import type { AgentConnection, AgentDeclaration, AgentOutcome } from '@del-campo/db'
+import type { AgentConnection, AgentDeclaration, AgentOutcome, Difference } from '@del-campo/db'
 import { driveFileId, recordAgentOperation } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
@@ -61,6 +61,12 @@ export const declaracionDelAgente = (a: Args): AgentDeclaration => {
   }
 }
 
+/** Algo que se guardó distinto de lo pedido o que conviene revisar. */
+export interface Advertencia {
+  readonly codigo: string
+  readonly detalle: string
+}
+
 /** Lo que hizo una escritura: qué se le responde al agente y qué queda en el registro. */
 export interface Hecho {
   readonly respuesta: Readonly<Record<string, unknown>>
@@ -68,6 +74,9 @@ export interface Hecho {
   readonly polizaId?: string
   readonly clienteId?: string
   readonly comentarioId?: string
+  readonly advertencias?: readonly Advertencia[]
+  /** Sólo en un conflicto: en qué difiere lo pedido de lo que ya está guardado. */
+  readonly diferencias?: readonly Difference[]
 }
 
 interface Escritura<C extends ContextoDeEscritura> {
@@ -99,7 +108,15 @@ export const escritura = <C extends ContextoDeEscritura>(h: Escritura<C>): Herra
           commentId: hecho.comentarioId ?? null,
         }),
       )
-      return hecho.respuesta
+      return {
+        resultado: hecho.resultado,
+        ya_existia: hecho.resultado === 'EXISTING',
+        ...hecho.respuesta,
+        advertencias: hecho.advertencias ?? [],
+        ...(hecho.diferencias === undefined
+          ? {}
+          : { diferencias: hecho.diferencias.map((d) => ({ campo: d.field, existente: d.existing, pedido: d.requested })) }),
+      }
     })
   },
 })
