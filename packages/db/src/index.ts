@@ -300,7 +300,7 @@ export {
   POLICY_FIELDS,
   ENDORSEMENT_KINDS,
   POLICY_STATUS,
-  currentRenewalMode,
+  currentTerms,
   cancelOption,
   cleanDriveFileUrl,
   deletePolicy,
@@ -324,6 +324,7 @@ export {
   updatePolicyField,
 } from './policy-edit.ts'
 export type {
+  CurrentTerms,
   DeleteBlocker,
   EditResult,
   RenewalOutcome,

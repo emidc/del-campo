@@ -3,13 +3,13 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import type { Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, RequestedRenewalMode, VehicleOwner } from '@del-campo/db'
+import type { CurrentTerms, Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, RequestedRenewalMode, VehicleOwner } from '@del-campo/db'
 import {
   addPolicyComment,
   cleanPolicyComment,
   convertProspect,
   createProspect,
-  currentRenewalMode,
+  currentTerms,
   findAgentComment,
   findEndorsementByNumber,
   findEndorsementsByDocument,
@@ -107,6 +107,24 @@ const pedidos = (a: Args): PolicyTerms => {
   return terminos(a, pedida === null || pedida === 'SIN_CONFIRMAR' ? '' : pedida)
 }
 
+/** Los datos opcionales que el agente no mandó y la póliza sí tiene. */
+const omitidos = (a: Args, vigentes: CurrentTerms | null): readonly { campo: string; valor: string }[] =>
+  [
+    { campo: 'productor', valor: vigentes?.producer },
+    { campo: 'suma_asegurada', valor: vigentes?.sumInsured },
+    { campo: 'forma_pago', valor: vigentes?.paymentMethod },
+  ].flatMap(({ campo, valor }) => (texto(a, campo) === '' && valor !== null && valor !== undefined && valor !== '' ? [{ campo, valor }] : []))
+
+/** Renovar no hereda estos datos: avisa cuáles tenía la anterior y quedaron vacíos en la nueva. */
+const avisoDeOmitidos = (a: Args, anterior: CurrentTerms | null): Advertencia[] => {
+  const faltan = omitidos(a, anterior)
+  if (faltan.length === 0) return []
+  const detalle = `Quedaron vacíos y la póliza anterior los tenía: ${faltan.map((f) => `${f.campo} (${f.valor})`).join(', ')}.`
+  return [{ codigo: 'FIELDS_LEFT_EMPTY', detalle }]
+}
+
+const mismaMoneda = (a: Args, vigentes: CurrentTerms | null): boolean => texto(a, 'moneda').toUpperCase() === (vigentes?.currency ?? '').trim().toUpperCase()
+
 const SIN_CAMBIOS = 'Ya existe con otros datos. No se cambió nada: revisar las diferencias con una persona del equipo.'
 
 const YA_NO_RIGE: Readonly<Record<string, string>> = {
@@ -188,7 +206,8 @@ const renovarPoliza = escritura<ContextoPolizas>({
   description:
     'Carga la póliza nueva que renueva a otra, como Renovar en la app: queda Vigente, con el mismo tomador, ' +
     'vinculada a la anterior, y la anterior pasa a Renovada. compania_id es la de la nueva póliza (la de la anterior ' +
-    'si no cambió; si no, de listar_companias). ' +
+    'si no cambió; si no, de listar_companias). productor, suma_asegurada y forma_pago no se heredan: si faltan, quedan ' +
+    'vacíos y lo avisa en "advertencias". ' +
     REPETIBLE +
     'No se deshace desde acá: llamarla sólo con los datos que la persona aprobó.',
   inputSchema: {
@@ -206,8 +225,8 @@ const renovarPoliza = escritura<ContextoPolizas>({
   ejecutar: async (c, a) => {
     const previa = id(a, 'poliza_anterior_id')
     const pedida = modalidadPedida(a)
-    const modalidad =
-      pedida === null ? ((await conDatos(conexion(c), c.principal, (tx) => currentRenewalMode(tx, previa))) ?? 'MANUAL') : modalidadConfirmable(pedida)
+    const anteriores = await conDatos(conexion(c), c.principal, (tx) => currentTerms(tx, previa))
+    const modalidad = pedida === null ? (anteriores?.renewalMode ?? 'MANUAL') : modalidadConfirmable(pedida)
     const r = await renovarPolizaCon(conexion(c), c.principal, {
       ...terminos(a, modalidad),
       previousPolicyId: previa,
@@ -224,7 +243,8 @@ const renovarPoliza = escritura<ContextoPolizas>({
       ])
     }
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe la póliza a renovar.')
-    return polizaCargada(c, a, r.policyId, modalidad)
+    const hecho = await polizaCargada(c, a, r.policyId, modalidad)
+    return { ...hecho, advertencias: [...(hecho.advertencias ?? []), ...avisoDeOmitidos(a, anteriores)] }
   },
 })
 
@@ -448,6 +468,7 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
   description:
     'Registra un endoso de refacturación en una póliza, como en la app: crea una versión nueva que rige desde ' +
     '"desde" y cierra la anterior ese día. Mandar numero_endoso si figura en el documento; sin número usa el siguiente libre. ' +
+    'productor, suma_asegurada y forma_pago conservan los vigentes si no se mandan. ' +
     REPETIBLE +
     'Llamarla sólo con los datos ' +
     'que la persona aprobó.',
@@ -485,8 +506,18 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
         }
     }
     const numero = typeof pedido === 'number' ? pedido : await siguienteEndosoCon(conexion(c), c.principal, poliza)
-    const modalidad = pedida ?? (await conDatos(conexion(c), c.principal, (tx) => currentRenewalMode(tx, poliza))) ?? 'MANUAL'
-    const r = await refacturarCon(conexion(c), c.principal, { ...terminos(a, modalidad), policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
+    const vigentes = await conDatos(conexion(c), c.principal, (tx) => currentTerms(tx, poliza))
+    const modalidad = pedida ?? vigentes?.renewalMode ?? 'MANUAL'
+    const pedidas = terminos(a, modalidad)
+    // La suma vigente está en su moneda: si el endoso la cambia, no se arrastra.
+    const conservaSuma = pedidas.sumInsured === '' && mismaMoneda(a, vigentes)
+    const condiciones: PolicyTerms = {
+      ...pedidas,
+      producer: pedidas.producer || (vigentes?.producer ?? ''),
+      sumInsured: conservaSuma ? (vigentes?.sumInsured ?? '') : pedidas.sumInsured,
+      paymentMethod: pedidas.paymentMethod || (vigentes?.paymentMethod ?? ''),
+    }
+    const r = await refacturarCon(conexion(c), c.principal, { ...condiciones, policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero })
     if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
     if (r.kind === 'not_found') throw new ErrorDeHerramienta('No existe una póliza con ese id.')
     if (r.kind === 'taken') {
@@ -499,6 +530,10 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
       resultado: 'CREATED',
       polizaId: poliza,
       renovacion: { pedida, guardada: modalidad },
+      advertencias:
+        pedidas.sumInsured === '' && !conservaSuma && (vigentes?.sumInsured ?? null) !== null
+          ? [{ codigo: 'SUM_INSURED_NOT_KEPT', detalle: `Cambió la moneda y no vino la suma asegurada: quedó vacía (era ${vigentes?.currency ?? 'sin moneda'} ${vigentes?.sumInsured ?? ''}).` }]
+          : [],
     }
   },
 })

@@ -473,6 +473,34 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
+  it('una refacturación no borra lo que no se mandó; una renovación avisa lo que quedó vacío', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const vigente = async () =>
+        uno(await tx<{ p: string | null; s: string | null; f: string | null }[]>`
+          select producer as p, sum_insured::float8::text as s, payment_method as f from policy_version where policy_id = ${m.poliza} and effective_to is null`)
+      // 12.500 con tres decimales: no se puede releer como doce mil quinientos.
+      await tx`update policy_version set producer = 'Jimena Gonzalez', sum_insured = 12.500, currency = 'ARS', payment_method = 'Efectivo' where policy_id = ${m.poliza}`
+      const { productor: _p, suma_asegurada: _s, forma_pago: _f, ...sinOpcionales } = alta
+      const endoso = { ...sinOpcionales, poliza_id: m.poliza, desde: '2026-07-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-12-01' }
+      const r = await llamar<Resultados>(tx, 'registrar_refacturacion', endoso)
+      assert.deepEqual([r.resultado, r.advertencias], ['CREATED', []])
+      assert.deepEqual(await vigente(), { p: 'Jimena Gonzalez', s: '12.5', f: 'Efectivo' })
+      assert.equal((await llamar<Resultados>(tx, 'registrar_refacturacion', endoso)).resultado, 'EXISTING')
+
+      const renovada = await llamar<Resultados & { poliza_id: string }>(tx, 'renovar_poliza', {
+        ...sinOpcionales, forma_pago: 'Debito', poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-2', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-06-01',
+      })
+      assert.deepEqual(renovada.advertencias, [
+        { codigo: 'FIELDS_LEFT_EMPTY', detalle: 'Quedaron vacíos y la póliza anterior los tenía: productor (Jimena Gonzalez), suma_asegurada (12.50).' },
+      ])
+
+      const enDolares = await llamar<Resultados>(tx, 'registrar_refacturacion', { ...endoso, desde: '2026-08-01', moneda: 'USD' })
+      assert.deepEqual(enDolares.advertencias.map((x) => x.codigo), ['SUM_INSURED_NOT_KEPT'])
+      assert.deepEqual(await vigente(), { p: 'Jimena Gonzalez', s: null, f: 'Efectivo' })
+    })
+  })
+
   it('dos altas iguales a la vez dejan una sola póliza', async () => {
     // Con dos sesiones de verdad, así que confirma los datos y al final los borra.
     const sesiones = [postgres(databaseUrl, { max: 1, prepare: false }), postgres(databaseUrl, { max: 1, prepare: false })]
