@@ -1,8 +1,8 @@
 // El próximo paso de un siniestro y el mail que lo mueve, para que el responsable lo revise,
 // lo corrija y lo envíe desde la ficha (pedido de Emiliano, 24/12/2026). Funciones puras: el
 // paso sale del primer requisito pendiente de la etapa actual y del plazo de la compañía.
-// Los textos son la primera versión: se ajustan con el análisis de los mails de Manuel y de
-// Pilar.
+// Los textos siguen los mails reales de Pilar y Manuel, leídos en las notas de siniestros de
+// Zoho (dic. 2024 a dic. 2026).
 
 import type { ClaimDetail, ClaimStage } from '@del-campo/db'
 import { CLAIM_EVENT_TYPE_LABELS, CLAIM_STAGE_LABELS, DOCUMENTATION_DELIVERED_REQUIREMENT, INSURER_RESPONSE_REQUIREMENT } from '@del-campo/db'
@@ -32,6 +32,8 @@ export interface ProximoPaso {
   readonly requisito: { readonly id: string; readonly nombre: string } | null
   /** Enviar el mail cumple el requisito (por ejemplo, «Pedido de documentación enviado»): el modal ofrece tildarlo. */
   readonly cumpleAlEnviar: boolean
+  /** Se resuelve adentro de Del Campo: la ficha lo muestra sin ofrecer un mail. */
+  readonly interno: boolean
   /** Venció el plazo de la compañía para pronunciarse (art. 56, Ley 17.418). */
   readonly plazoVencido: boolean
 }
@@ -48,6 +50,7 @@ type Siniestro = Pick<
   | 'partyName'
   | 'partyFirstName'
   | 'eventType'
+  | 'risk'
   | 'occurredOn'
   | 'location'
   | 'narrative'
@@ -59,19 +62,20 @@ interface Plantilla {
   readonly que: string
   readonly para: DestinatarioDeSiniestro | 'LIQUIDADOR_O_GESTOR'
   readonly cumpleAlEnviar: boolean
+  readonly interno?: boolean
 }
 
 const PASOS: Readonly<Record<string, Plantilla>> = {
-  'Contacto del asegurado verificado': { que: 'Confirmarle al asegurado que recibimos el aviso', para: 'ASEGURADO', cumpleAlEnviar: false },
-  'Cobertura financiera verificada': { que: 'Confirmar con la compañía que la póliza está al día', para: 'GESTOR', cumpleAlEnviar: false },
-  'Denuncia presentada a la compañía': { que: 'Presentar la denuncia a la compañía', para: 'GESTOR', cumpleAlEnviar: true },
+  'Contacto del asegurado verificado': { que: 'Pedirle al asegurado los datos para la denuncia', para: 'ASEGURADO', cumpleAlEnviar: false },
+  'Cobertura financiera verificada': { que: 'Verificar que la póliza esté al día', para: 'GESTOR', cumpleAlEnviar: false, interno: true },
+  'Denuncia presentada a la compañía': { que: 'Cargar la denuncia en la web de la compañía y escribirle al gestor', para: 'GESTOR', cumpleAlEnviar: true },
   'Pedido de documentación enviado al asegurado': { que: 'Pedirle la documentación al asegurado', para: 'ASEGURADO', cumpleAlEnviar: true },
   'Fotos o constancias del daño': { que: 'Pedirle al asegurado las fotos del daño', para: 'ASEGURADO', cumpleAlEnviar: false },
   'Presupuesto o detalle de daños': { que: 'Pedirle al asegurado el presupuesto', para: 'ASEGURADO', cumpleAlEnviar: false },
   [DOCUMENTATION_DELIVERED_REQUIREMENT]: { que: 'Entregar la documentación completa', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: true },
   'Inspección o peritaje realizado': { que: 'Coordinar la inspección', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: false },
   [INSURER_RESPONSE_REQUIREMENT]: { que: 'Pedir la liquidación', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: false },
-  'Liquidación aceptada por el asegurado': { que: 'Pasarle la liquidación al asegurado', para: 'ASEGURADO', cumpleAlEnviar: false },
+  'Liquidación aceptada por el asegurado': { que: 'Pasarle la liquidación al asegurado para que la acepte', para: 'ASEGURADO', cumpleAlEnviar: false },
   'Indemnización transferida por la compañía': { que: 'Pedir la fecha de pago', para: 'GESTOR', cumpleAlEnviar: false },
   'Asegurado recibió la indemnización': { que: 'Confirmar con el asegurado que cobró', para: 'ASEGURADO', cumpleAlEnviar: false },
 }
@@ -104,24 +108,25 @@ export const proximoPaso = (s: Siniestro, hoy: string, liquidador: boolean): Pro
       para: aLaCompania,
       requisito: respuesta === undefined ? null : { id: respuesta.id, nombre: respuesta.name },
       cumpleAlEnviar: false,
+      interno: false,
       plazoVencido: true,
     }
   }
   if (primero === undefined)
-    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: false, plazoVencido: false }
+    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: false, interno: false, plazoVencido: false }
   const plantilla = PASOS[primero.name]
   return {
     que: plantilla?.que ?? `Pedirle al asegurado: ${primero.name}`,
     para: plantilla === undefined ? 'ASEGURADO' : plantilla.para === 'LIQUIDADOR_O_GESTOR' ? aLaCompania : plantilla.para,
     requisito: { id: primero.id, nombre: primero.name },
     cumpleAlEnviar: plantilla?.cumpleAlEnviar ?? false,
+    interno: plantilla?.interno ?? false,
     plazoVencido: false,
   }
 }
 
 /** Lo que el mail necesita además del siniestro. */
 export interface DatosDelMail {
-  readonly hoy: string
   /** El nombre del interlocutor al que se le escribe (gestor o liquidador); `null` si no se sabe. */
   readonly nombre: string | null
   /** Lo que va después de «Saludos,»: el nombre de quien envía y Del Campo Broker, o nada si abajo va su firma de Gmail. */
@@ -130,38 +135,82 @@ export interface DatosDelMail {
 
 const pila = (nombre: string | null): string => (nombre ?? '').trim().split(/\s+/)[0] ?? ''
 
-/** «siniestro de choque», o sólo «siniestro» si no tiene tipo. */
-const evento = (s: Siniestro): string =>
-  s.eventType === null || s.eventType === 'OTROS' ? 'siniestro' : `siniestro de ${CLAIM_EVENT_TYPE_LABELS[s.eventType].toLocaleLowerCase('es')}`
+/** «choque», «robo»; vacío si no tiene tipo. */
+const tipo = (s: Siniestro): string =>
+  s.eventType === null || s.eventType === 'OTROS' ? '' : CLAIM_EVENT_TYPE_LABELS[s.eventType].toLocaleLowerCase('es')
 
-/** Los datos que la compañía necesita para ubicar el siniestro, uno por línea. */
+const esDeAuto = (s: Siniestro): boolean => /auto|flota|moto|cami[oó]n/i.test(s.risk ?? '')
+
+/** «SINIESTRO 4-355 ANA PÉREZ (choque) / PÓLIZA LA SEGUNDA 123», el mismo para todos, como los escribe Pilar. */
+const asuntoDe = (s: Siniestro): string => {
+  const siniestro = ['SINIESTRO', s.claimNumber, (s.partyName ?? '').toLocaleUpperCase('es'), tipo(s) === '' ? null : `(${tipo(s)})`]
+  const poliza = ['PÓLIZA', (s.insurerName ?? '').toLocaleUpperCase('es'), s.policyNumber]
+  const unir = (partes: readonly (string | null)[]): string => partes.filter((p) => p !== null && p !== '').join(' ')
+  return (s.policyNumber === null ? unir(siniestro) : `${unir(siniestro)} / ${unir(poliza)}`).replace(/\s+/g, ' ').slice(0, 200)
+}
+
+/** Los datos para ubicar el siniestro, uno por línea. */
 const referencia = (s: Siniestro): string[] =>
   [
-    `• Asegurado: ${s.partyName ?? 'sin nombre'}`,
-    s.policyNumber === null ? null : `• Póliza: ${s.policyNumber}`,
-    s.claimNumber === null ? null : `• Siniestro n.º: ${s.claimNumber}`,
-    s.occurredOn === null ? null : `• Fecha del hecho: ${fechaCorta(s.occurredOn)}`,
-    s.location === null ? null : `• Lugar: ${s.location}`,
+    `- Asegurado: ${s.partyName ?? 'sin nombre'}`,
+    s.policyNumber === null ? null : `- Póliza: ${s.policyNumber}`,
+    s.claimNumber === null ? null : `- Siniestro n.º: ${s.claimNumber}`,
+    s.occurredOn === null ? null : `- Fecha del hecho: ${fechaCorta(s.occurredOn)}`,
+    s.location === null ? null : `- Lugar: ${s.location}`,
   ].filter((l) => l !== null)
 
-/** «Siniestro 12345 · Póliza 678 · Pérez»: el asunto con el que la compañía lo encuentra. */
-const asuntoDeCompania = (s: Siniestro, que: string): string =>
-  [
-    s.claimNumber === null ? 'Siniestro' : `Siniestro ${s.claimNumber}`,
-    s.policyNumber === null ? null : `Póliza ${s.policyNumber}`,
-    s.partyName,
-  ]
-    .filter((p) => p !== null && p !== '')
-    .join(' · ') + ` — ${que}`
+const numerada = (lista: readonly string[]): string[] => lista.map((l, i) => `${String(i + 1)}) ${l}`)
 
-const conCierre = (lineas: readonly string[], cierre: readonly string[]): string => [...lineas, '', 'Saludos,', ...cierre].join('\n')
+/** Lo que hace falta para cargar la denuncia, según el tipo de siniestro. */
+const datosParaDenunciar = (s: Siniestro): string[] => {
+  const comunes = ['Día y hora en que ocurrió', 'Lugar, con dirección detallada y código postal']
+  const contacto = 'Celular y correo de la persona de contacto'
+  if (s.eventType === 'CRISTALES')
+    return numerada([...comunes, esDeAuto(s) ? 'Foto del cristal dañado, donde se vea la patente' : 'Foto del cristal dañado', 'Dónde querés hacer el cambio', contacto])
+  if (esDeAuto(s) && s.eventType !== 'ROBO')
+    return [
+      ...numerada([
+        ...comunes,
+        'Relato de cómo ocurrió',
+        'Patente, y descripción y fotos de los daños de tu vehículo',
+        'Foto del carnet de conducir y celular de quien manejaba',
+      ]),
+      '',
+      'Si participó otro vehículo:',
+      ...numerada([
+        'Compañía de seguro y n.º de póliza',
+        'Marca, modelo y patente',
+        'Descripción y foto de los daños',
+        'Foto del carnet de conducir y del DNI, y celular del conductor',
+      ]),
+    ]
+  return numerada([
+    ...comunes,
+    'Relato breve de lo que ocurrió',
+    ...(s.eventType === 'ROBO' ? ['Denuncia policial o de fiscalía', 'Detalle de lo robado'] : ['Fotos donde se vea el daño']),
+    contacto,
+  ])
+}
 
-/** El texto de un pedido de documentación: lo que falta de Documentación, como lista. */
-const loQueFalta = (s: Siniestro): string[] => {
+const PEDIDO = 'Pedido de documentación enviado al asegurado'
+
+/** Lo que falta de Documentación. En el primer pedido de un robo en un local o vivienda, la lista que piden los liquidadores. */
+const loQueFalta = (s: Siniestro, primerPedido: boolean): string[] => {
+  const cbu = 'Constancia de CBU a nombre del titular de la póliza, descargada del Home Banking'
+  if (primerPedido && s.eventType === 'ROBO' && !esDeAuto(s))
+    return numerada([
+      'Presupuestos de reparación de los daños, con materiales y mano de obra por separado',
+      'Presupuestos de reposición de lo robado',
+      'Facturas de compra de lo robado',
+      'Fotos del lugar por donde entraron y de los daños',
+      'Fotos del lugar donde estaban los bienes',
+      'Detalle firmado de los bienes, con el monto de cada uno y el total',
+      cbu,
+    ])
   const docs = pendientes(s, 'DOCUMENTACION')
     .map((r) => r.name)
-    .filter((n) => n !== DOCUMENTATION_DELIVERED_REQUIREMENT && n !== 'Pedido de documentación enviado al asegurado')
-  return (docs.length === 0 ? ['Fotos o constancias del daño', 'Presupuesto o detalle de daños'] : docs).map((n) => `• ${n}`)
+    .filter((n) => n !== DOCUMENTATION_DELIVERED_REQUIREMENT && n !== PEDIDO)
+  return numerada([...docs, ...(primerPedido && !esDeAuto(s) ? [cbu] : [])])
 }
 
 /**
@@ -174,152 +223,121 @@ export const mailDelPaso = (
   para: DestinatarioDeSiniestro,
   d: DatosDelMail,
 ): { readonly asunto: string; readonly cuerpo: string } => {
-  const requisito = paso.requisito?.nombre ?? null
-  const etapa = CLAIM_STAGE_LABELS[s.stage]
-  if (para === 'ASEGURADO') {
-    const saludo = saludoDe(s.partyFirstName, s.partyName)
-    const hola = saludo === '' ? 'Hola:' : `Hola, ${saludo}:`
-    const tu = `tu ${evento(s)}${s.insurerName === null ? '' : ` con ${s.insurerName}`}`
-    const asunto = (que: string) => `Tu siniestro${s.claimNumber === null ? '' : ` n.º ${s.claimNumber}`}: ${que}`
-    const propio = paso.para === 'ASEGURADO' && !paso.plazoVencido
-    if (propio && requisito === 'Contacto del asegurado verificado')
-      return {
-        asunto: asunto('recibimos el aviso'),
-        cuerpo: conCierre(
-          [
-            hola,
-            '',
-            `Recibimos el aviso de ${tu}${s.occurredOn === null ? '' : ` del ${fechaCorta(s.occurredOn)}`} y ya lo estamos gestionando.`,
-            '',
-            '¿Me confirmás un teléfono para comunicarnos y me contás brevemente qué pasó? Con eso hacemos la denuncia a la compañía.',
-          ],
-          d.cierre,
-        ),
+  const nombre = para === 'ASEGURADO' ? saludoDe(s.partyFirstName, s.partyName) : pila(d.nombre)
+  const mail = (...lineas: readonly string[]) => ({
+    asunto: asuntoDe(s),
+    cuerpo: [nombre === '' ? 'Buen día.' : `Hola, ${nombre}.`, '', ...lineas, '', 'Saludos,', ...d.cierre].join('\n'),
+  })
+  const alAsegurado = para === 'ASEGURADO'
+  const propio = (paso.para === 'ASEGURADO') === alAsegurado
+  const requisito = propio ? (paso.requisito?.nombre ?? null) : null
+  const elSiniestro = `${alAsegurado ? 'tu' : 'el'} siniestro${s.claimNumber === null ? '' : ` n.º ${s.claimNumber}`}`
+
+  if (alAsegurado) {
+    const compania = s.insurerName ?? 'la compañía'
+    switch (requisito) {
+      case 'Contacto del asegurado verificado':
+        return mail(
+          `Para hacer la denuncia en ${compania}, necesito que me envíes lo siguiente:`,
+          '',
+          ...datosParaDenunciar(s),
+          '',
+          'Podés contestar acá mismo, punto por punto. Cualquier consulta, no dudes en llamarme.',
+        )
+      case PEDIDO:
+      case 'Fotos o constancias del daño':
+      case 'Presupuesto o detalle de daños':
+        return mail(
+          requisito === PEDIDO ? `Para avanzar con ${elSiniestro}, ${compania} necesita:` : `Para poder avanzar con ${elSiniestro}, nos está faltando:`,
+          '',
+          ...loQueFalta(s, requisito === PEDIDO),
+          '',
+          'Si no tenés alguno, avisame y vemos con la compañía qué alternativa acepta. Quedo a la espera de tu respuesta.',
+        )
+      case 'Liquidación aceptada por el asegurado':
+        return mail(
+          `${compania} nos envió la liquidación de ${elSiniestro} y te la adjunto. Revisala y, si estás de acuerdo, respondeme con:`,
+          '',
+          ...numerada([
+            'Tu aceptación de la liquidación',
+            'El correo donde querés recibir el código (token) para firmar, si la compañía lo pide',
+            'Constancia de CBU a nombre del titular, descargada del Home Banking',
+          ]),
+          '',
+          'Si algo no te cierra, lo vemos juntos antes de responderle a la compañía.',
+        )
+      case 'Asegurado recibió la indemnización':
+        return mail(
+          `${compania} nos informó que ya hizo la transferencia por ${elSiniestro}.`,
+          '',
+          '¿Me confirmás si se acreditó? Así damos por cerrada la gestión.',
+        )
+      case null: {
+        const espera =
+          s.status === 'ESPERANDO_COMPANIA'
+            ? `Estamos a la espera de la respuesta de ${compania}.`
+            : s.status === 'ESPERANDO_CLIENTE'
+              ? 'Para avanzar necesitamos lo que te pedimos.'
+              : 'Lo estamos gestionando nosotros.'
+        return mail(
+          `Te cuento cómo va ${elSiniestro}: está en la etapa de ${CLAIM_STAGE_LABELS[s.stage]}. ${espera}`,
+          '',
+          'Te tendré al tanto de las novedades. Si alguien de la compañía se comunica con vos, te pido que me avises.',
+        )
       }
-    if (propio && (requisito === 'Pedido de documentación enviado al asegurado' || requisito === 'Fotos o constancias del daño' || requisito === 'Presupuesto o detalle de daños'))
-      return {
-        asunto: asunto(requisito === 'Pedido de documentación enviado al asegurado' ? 'documentación que necesitamos' : 'nos falta documentación'),
-        cuerpo: conCierre(
-          [
-            hola,
-            '',
-            `Para seguir con ${tu}, la compañía necesita:`,
-            '',
-            ...loQueFalta(s),
-            '',
-            'Podés responder este mail con los archivos adjuntos. Cuando los tengamos, se los presentamos a la compañía.',
-          ],
-          d.cierre,
-        ),
-      }
-    if (propio && requisito === 'Liquidación aceptada por el asegurado')
-      return {
-        asunto: asunto('propuesta de liquidación'),
-        cuerpo: conCierre(
-          [
-            hola,
-            '',
-            `La compañía nos envió la propuesta de liquidación de ${tu}. Te la paso para que la revises.`,
-            '',
-            'Si estás de acuerdo, respondeme este mail y avanzamos con el pago. Si algo no te cierra, lo vemos juntos antes de responderle a la compañía.',
-          ],
-          d.cierre,
-        ),
-      }
-    if (propio && requisito === 'Asegurado recibió la indemnización')
-      return {
-        asunto: asunto('¿te llegó el pago?'),
-        cuerpo: conCierre(
-          [hola, '', `La compañía nos informó que transfirió la indemnización de ${tu}. ¿Me confirmás si ya te llegó?`],
-          d.cierre,
-        ),
-      }
-    if (propio && requisito !== null)
-      return {
-        asunto: asunto('nos falta un dato'),
-        cuerpo: conCierre([hola, '', `Para seguir con ${tu}, necesitamos: ${requisito}.`, '', '¿Nos lo podés enviar respondiendo este mail?'], d.cierre),
-      }
-    const espera =
-      s.status === 'ESPERANDO_COMPANIA'
-        ? 'Estamos esperando la respuesta de la compañía y te avisamos apenas la tengamos.'
-        : s.status === 'ESPERANDO_CLIENTE'
-          ? 'Para seguir, necesitamos lo que te pedimos.'
-          : 'Lo estamos gestionando nosotros.'
-    return {
-      asunto: asunto('cómo va'),
-      cuerpo: conCierre([hola, '', `Te cuento cómo va ${tu}: está en la etapa de ${etapa}. ${espera}`, '', 'Cualquier duda, escribime.'], d.cierre),
+      default:
+        return mail(`Para poder avanzar con ${elSiniestro}, nos está faltando: ${requisito}.`, '', 'Quedo a la espera de tu respuesta.')
     }
   }
 
-  const nombre = pila(d.nombre)
-  const hola = nombre === '' ? 'Hola, ¿cómo estás?' : `Hola, ${nombre}, ¿cómo estás?`
-  // Un paso de la compañía vale igual para el gestor o el liquidador.
-  const propio = paso.para !== 'ASEGURADO'
-  const datos = ['', ...referencia(s)]
+  const datos = referencia(s)
   if (paso.plazoVencido && s.documentationCompleteAt !== null)
-    return {
-      asunto: asuntoDeCompania(s, 'pedido de pronunciamiento'),
-      cuerpo: conCierre(
-        [
-          hola,
-          '',
-          `Te escribo por el siguiente siniestro, cuya documentación completa entregamos el ${fechaCorta(s.documentationCompleteAt)}:`,
-          ...datos,
-          '',
-          `Ya pasaron los 30 días que tiene la compañía para pronunciarse (art. 56, Ley 17.418) y todavía no tenemos respuesta. ¿Me podés informar el estado y cuándo tendremos la liquidación?`,
-        ],
-        d.cierre,
-      ),
-    }
-  if (propio && requisito === 'Cobertura financiera verificada')
-    return {
-      asunto: asuntoDeCompania(s, 'consulta de cobertura'),
-      cuerpo: conCierre([hola, '', '¿Me confirmás que la siguiente póliza estaba vigente y al día con los pagos a la fecha del hecho?', ...datos], d.cierre),
-    }
-  if (propio && requisito === 'Denuncia presentada a la compañía')
-    return {
-      asunto: asuntoDeCompania(s, 'denuncia de siniestro'),
-      cuerpo: conCierre(
-        [
-          hola,
-          '',
-          'Te paso la denuncia del siguiente siniestro:',
-          ...datos,
-          ...(s.narrative === null ? [] : ['', `Qué pasó: ${s.narrative}`]),
-          '',
-          '¿Me confirmás el número de siniestro y quién lo va a gestionar?',
-        ],
-        d.cierre,
-      ),
-    }
-  if (propio && requisito === DOCUMENTATION_DELIVERED_REQUIREMENT)
-    return {
-      asunto: asuntoDeCompania(s, 'documentación completa'),
-      cuerpo: conCierre(
-        [hola, '', 'Te adjunto la documentación completa del siguiente siniestro:', ...datos, '', '¿Me confirmás que la recibiste y que no falta nada?'],
-        d.cierre,
-      ),
-    }
-  if (propio && requisito === 'Inspección o peritaje realizado')
-    return {
-      asunto: asuntoDeCompania(s, 'inspección'),
-      cuerpo: conCierre(
-        [hola, '', 'Para el siguiente siniestro, ¿me pasás cuándo y quién hace la inspección, así lo coordinamos con el asegurado?', ...datos],
-        d.cierre,
-      ),
-    }
-  if (propio && requisito === INSURER_RESPONSE_REQUIREMENT)
-    return {
-      asunto: asuntoDeCompania(s, 'estado de la liquidación'),
-      cuerpo: conCierre([hola, '', '¿Me contás cómo viene la liquidación del siguiente siniestro?', ...datos], d.cierre),
-    }
-  if (propio && requisito === 'Indemnización transferida por la compañía')
-    return {
-      asunto: asuntoDeCompania(s, 'fecha de pago'),
-      cuerpo: conCierre([hola, '', 'El asegurado aceptó la liquidación del siguiente siniestro. ¿Me confirmás la fecha de pago?', ...datos], d.cierre),
-    }
-  return {
-    asunto: asuntoDeCompania(s, 'novedades'),
-    cuerpo: conCierre([hola, '', `¿Me contás si hay novedades del siguiente siniestro? Lo tenemos en la etapa de ${etapa}.`, ...datos], d.cierre),
+    return mail(
+      `Te escribo por este siniestro. La documentación completa se entregó el ${fechaCorta(s.documentationCompleteAt)}:`,
+      '',
+      ...datos,
+      '',
+      'Ya pasaron los 30 días que tiene la compañía para pronunciarse (art. 56, Ley 17.418) y no tenemos respuesta. Te pido que nos informes el estado y la fecha en que vamos a tener la resolución.',
+      '',
+      'Quedamos a la espera de tu respuesta. Desde ya, gracias.',
+    )
+  switch (requisito) {
+    case 'Denuncia presentada a la compañía':
+      return mail(
+        'Te adjunto la denuncia que realizamos por este siniestro:',
+        '',
+        ...datos,
+        ...(s.narrative === null ? [] : ['', `Qué pasó: ${s.narrative}`]),
+        '',
+        'Quedamos a la espera de que nos indiques los pasos a seguir. Desde ya, gracias.',
+      )
+    case DOCUMENTATION_DELIVERED_REQUIREMENT:
+      return mail(
+        'Te adjunto la documentación completa de este siniestro:',
+        '',
+        ...datos,
+        '',
+        'Agradezco que me confirmes la recepción y si falta algo. Desde ya, gracias por tu gestión.',
+      )
+    case 'Inspección o peritaje realizado':
+      return mail(
+        '¿Nos confirmás si hay que coordinar una inspección por este siniestro y para cuándo sería?',
+        '',
+        ...datos,
+        '',
+        'Quedamos a la espera de tu respuesta. Desde ya, gracias.',
+      )
+    case INSURER_RESPONSE_REQUIREMENT:
+      return mail('¿Pudieron avanzar con la liquidación de este siniestro?', '', ...datos, '', 'Quedamos a la espera de tu respuesta. Desde ya, gracias.')
+    case 'Indemnización transferida por la compañía':
+      return mail(
+        'El asegurado aceptó la liquidación de este siniestro:',
+        '',
+        ...datos,
+        '',
+        'Agradezco si pudieras darme la fecha de pago, para avisarle al asegurado. Desde ya, gracias.',
+      )
+    default:
+      return mail('¿Tenés novedades de este siniestro?', '', ...datos, '', 'Quedamos a la espera de tu respuesta. Desde ya, gracias.')
   }
 }

@@ -41,6 +41,7 @@ const siniestro = (cambios: Partial<S> = {}): S =>
     partyName: 'Ana Sintética',
     partyFirstName: 'Ana',
     eventType: 'CHOQUE',
+    risk: 'Automotor',
     occurredOn: '2026-12-10',
     location: 'Mendoza',
     narrative: 'Choque en un semáforo.',
@@ -48,12 +49,12 @@ const siniestro = (cambios: Partial<S> = {}): S =>
     ...cambios,
   })
 
-const DATOS = { hoy: '2026-12-24', nombre: 'Laura Gestora', cierre: ['Pilar Sintética', 'Del Campo Broker'] }
+const DATOS = { nombre: 'Laura Gestora', cierre: ['Pilar Sintética', 'Del Campo Broker'] }
 
 describe('El próximo paso del siniestro', () => {
   it('sale del primer requisito pendiente de la etapa actual', () => {
     const paso = proximoPaso(siniestro(), '2026-12-24', false)
-    assert.equal(paso?.que, 'Confirmarle al asegurado que recibimos el aviso')
+    assert.equal(paso?.que, 'Pedirle al asegurado los datos para la denuncia')
     assert.equal(paso.para, 'ASEGURADO')
     assert.equal(paso.requisito?.id, 'r0')
 
@@ -76,8 +77,7 @@ describe('El próximo paso del siniestro', () => {
     assert.equal(paso?.plazoVencido, true)
     assert.equal(paso.para, 'LIQUIDADOR')
     const mail = mailDelPaso(s, paso, 'LIQUIDADOR', DATOS)
-    assert.match(mail.asunto, /pronunciamiento/)
-    assert.match(mail.cuerpo, /^Hola, Laura, ¿cómo estás\?/)
+    assert.match(mail.cuerpo, /^Hola, Laura\./)
     assert.match(mail.cuerpo, /art\. 56, Ley 17\.418/)
     assert.match(mail.cuerpo, /01\/11\/2026/)
   })
@@ -90,38 +90,45 @@ describe('El próximo paso del siniestro', () => {
   })
 })
 
+const con = (hechos: number, cambios: Partial<S> = {}): S => siniestro({ case: { requirements: FABRICA(hechos) } as unknown as ClaimDetail['case'], ...cambios })
+const mailDe = (s: S, para: Parameters<typeof mailDelPaso>[2], cierre = DATOS.cierre) => {
+  const paso = proximoPaso(s, '2026-12-24', false)
+  assert.ok(paso !== null)
+  return mailDelPaso(s, paso, para, { ...DATOS, cierre })
+}
+
 describe('El mail del paso', () => {
-  it('le pide al asegurado la documentación que falta, por su nombre y con el cierre', () => {
-    const s = siniestro({ stage: 'DOCUMENTACION', case: { requirements: FABRICA(4) } as unknown as ClaimDetail['case'] })
-    const paso = proximoPaso(s, '2026-12-24', false)
-    assert.ok(paso !== null)
-    const mail = mailDelPaso(s, paso, 'ASEGURADO', DATOS)
-    assert.equal(mail.asunto, 'Tu siniestro: nos falta documentación')
-    assert.match(mail.cuerpo, /^Hola, Ana:/)
-    assert.match(mail.cuerpo, /tu siniestro de choque con Aseguradora Sintética/)
-    assert.match(mail.cuerpo, /• Fotos o constancias del daño\n• Presupuesto o detalle de daños/)
-    assert.doesNotMatch(mail.cuerpo, /Pedido de documentación/)
-    assert.match(mail.cuerpo, /Saludos,\nPilar Sintética\nDel Campo Broker$/)
+  it('pide los datos de la denuncia según el tipo de siniestro', () => {
+    const auto = mailDe(con(0), 'ASEGURADO')
+    assert.equal(auto.asunto, 'SINIESTRO ANA SINTÉTICA (choque) / PÓLIZA ASEGURADORA SINTÉTICA 123-456')
+    assert.match(auto.cuerpo, /^Hola, Ana\./)
+    assert.match(auto.cuerpo, /Si participó otro vehículo:\n1\) Compañía de seguro/)
+    assert.match(auto.cuerpo, /Saludos,\nPilar Sintética\nDel Campo Broker$/)
+    const robo = mailDe(con(0, { eventType: 'ROBO', risk: 'Combinado familiar' }), 'ASEGURADO')
+    assert.match(robo.cuerpo, /Denuncia policial o de fiscalía/)
+    assert.doesNotMatch(robo.cuerpo, /vehículo/)
   })
 
-  it('presenta la denuncia al gestor con los datos para ubicarlo', () => {
-    const s = siniestro({ case: { requirements: FABRICA(2) } as unknown as ClaimDetail['case'] })
-    const paso = proximoPaso(s, '2026-12-24', false)
-    assert.ok(paso !== null)
-    const mail = mailDelPaso(s, paso, 'GESTOR', { ...DATOS, cierre: [] })
-    assert.equal(mail.asunto, 'Siniestro · Póliza 123-456 · Ana Sintética — denuncia de siniestro')
-    assert.match(mail.cuerpo, /• Asegurado: Ana Sintética\n• Póliza: 123-456\n• Fecha del hecho: 10\/12\/2026\n• Lugar: Mendoza/)
+  it('verificar la cobertura es interno: no ofrece mail', () => {
+    assert.equal(proximoPaso(con(1), '2026-12-24', false)?.interno, true)
+    assert.equal(proximoPaso(con(2), '2026-12-24', false)?.interno, false)
+  })
+
+  it('el primer pedido de un robo lleva la lista del liquidador; el recordatorio, sólo lo que falta', () => {
+    const robo = { stage: 'DOCUMENTACION', eventType: 'ROBO', risk: 'Integral de comercio' } as const
+    assert.match(mailDe(con(3, robo), 'ASEGURADO').cuerpo, /Facturas de compra de lo robado/)
+    assert.match(mailDe(con(5, robo), 'ASEGURADO').cuerpo, /nos está faltando:\n\n1\) Presupuesto o detalle de daños\n\n/)
+  })
+
+  it('le manda la denuncia al gestor con los datos para ubicarla', () => {
+    const mail = mailDe(con(2), 'GESTOR', [])
+    assert.match(mail.cuerpo, /- Asegurado: Ana Sintética\n- Póliza: 123-456\n- Fecha del hecho: 10\/12\/2026\n- Lugar: Mendoza/)
     assert.match(mail.cuerpo, /Qué pasó: Choque en un semáforo\./)
     assert.match(mail.cuerpo, /Saludos,$/, 'con firma de Gmail, termina en «Saludos,»')
   })
 
   it('a otro destinatario que el del paso le pide novedades o le cuenta cómo va', () => {
-    const s = siniestro({ case: { requirements: FABRICA(2) } as unknown as ClaimDetail['case'] })
-    const paso = proximoPaso(s, '2026-12-24', false)
-    assert.ok(paso !== null)
-    assert.match(mailDelPaso(s, paso, 'ASEGURADO', DATOS).cuerpo, /está en la etapa de Denuncia/)
-    const aseg = proximoPaso(siniestro(), '2026-12-24', false)
-    assert.ok(aseg !== null)
-    assert.match(mailDelPaso(siniestro(), aseg, 'LIQUIDADOR', DATOS).asunto, /novedades$/)
+    assert.match(mailDe(con(2), 'ASEGURADO').cuerpo, /está en la etapa de Denuncia/)
+    assert.match(mailDe(con(0), 'LIQUIDADOR').cuerpo, /¿Tenés novedades de este siniestro\?/)
   })
 })

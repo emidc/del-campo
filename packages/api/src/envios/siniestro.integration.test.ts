@@ -99,12 +99,12 @@ const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): Depend
 })
 
 describe('El mail del próximo paso del siniestro', () => {
-  it('propone presentar la denuncia al liquidador, con los mails de cada destinatario', async () => {
+  it('propone escribirle al gestor por la denuncia, con los mails de cada destinatario', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const mail = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, null, '2026-12-24')
       assert.equal(mail.estado, 'LISTO')
-      assert.equal(mail.paso.que, 'Presentar la denuncia a la compañía')
+      assert.equal(mail.paso.que, 'Cargar la denuncia en la web de la compañía y escribirle al gestor')
       assert.equal(mail.paso.requisito?.id, m.denuncia)
       assert.deepEqual(
         mail.opciones.map((o) => [o.destinatario, o.mails]),
@@ -115,13 +115,13 @@ describe('El mail del próximo paso del siniestro', () => {
         ],
       )
       assert.equal(mail.para, 'GESTOR', 'la denuncia va al gestor')
-      assert.match(mail.asunto, /denuncia de siniestro$/)
-      assert.match(mail.cuerpo, /^Hola, Laura, ¿cómo estás\?/)
+      assert.equal(mail.asunto, 'SINIESTRO ANA SINTÉTICA (choque)')
+      assert.match(mail.cuerpo, /^Hola, Laura\./)
       assert.match(mail.cuerpo, /Saludos,\nPilar Sintética\nDel Campo Broker$/)
 
       const alAsegurado = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, 'ASEGURADO', '2026-12-24')
       assert.equal(alAsegurado.estado, 'LISTO')
-      assert.match(alAsegurado.cuerpo, /^Hola, Ana:/)
+      assert.match(alAsegurado.cuerpo, /^Hola, Ana\./)
 
       assert.deepEqual(await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(MJC), m.caso, null), { estado: 'SIN_CONECTAR' })
     })
@@ -138,9 +138,10 @@ describe('El mail del próximo paso del siniestro', () => {
         asunto: 'Denuncia de siniestro',
         cuerpo: 'Hola, Laura.\r\nTe paso la denuncia.',
         cumplir: m.denuncia,
+        adjuntos: [{ nombre: 'denuncia.pdf', tipo: 'application/pdf', contenido: Buffer.from('pdf') }],
       })
       assert.equal(resultado.estado, 'ENVIADO')
-      assert.deepEqual(gmail.enviados, [{ para: 'laura@aseguradora.test', asunto: 'Denuncia de siniestro', cuerpo: 'Hola, Laura.\r\nTe paso la denuncia.' }])
+      assert.deepEqual(gmail.enviados, [{ para: 'laura@aseguradora.test', asunto: 'Denuncia de siniestro', cuerpo: 'Hola, Laura.\r\nTe paso la denuncia.', adjuntos: [{ nombre: 'denuncia.pdf', tipo: 'application/pdf', contenido: 'pdf' }] }])
 
       const [hilo] = await tx<{ party_id: string; service_case_id: string }[]>`
         select party_id, service_case_id from communication.email_thread where id = ${resultado.hiloId}`
@@ -149,7 +150,7 @@ describe('El mail del próximo paso del siniestro', () => {
 
       const eventos = await tx<{ kind: string; body: string }[]>`
         select kind, body from service_case_event where service_case_id = ${m.caso} order by created_at, id`
-      assert.ok(eventos.some((e) => e.kind === 'NOTA' && e.body === 'Mail a gestor de la compañía (laura@aseguradora.test): «Denuncia de siniestro»'))
+      assert.ok(eventos.some((e) => e.kind === 'NOTA' && e.body === 'Mail a gestor de la compañía (laura@aseguradora.test): «Denuncia de siniestro» · Adjuntos: denuncia.pdf'))
       assert.ok(eventos.some((e) => e.kind === 'REQUISITO' && e.body === 'Cumplido: Denuncia presentada a la compañía'))
       const [k] = await tx<{ hoy: boolean }[]>`select last_contact_on = current_date as hoy from service_case_contact where id = ${m.gestora}`
       assert.equal(k?.hoy, true, 'el último contacto de la gestora es hoy')
@@ -162,6 +163,8 @@ describe('El mail del próximo paso del siniestro', () => {
       const gmail = new GmailDePrueba(PILAR)
       const pedido = { siniestroId: m.caso, destinatario: 'ASEGURADO' as const, para: ['no-es-un-mail'], asunto: 'Hola', cuerpo: 'Texto' }
       assert.deepEqual(await enviarMailDeSiniestroCon(dependencias(tx, gmail), principal(PILAR), pedido), { estado: 'DESTINATARIO' })
+      const grande = { nombre: 'fotos.zip', tipo: 'application/zip', contenido: Buffer.alloc(4 * 1024 * 1024 + 1) }
+      assert.deepEqual(await enviarMailDeSiniestroCon(dependencias(tx, gmail), principal(PILAR), { ...pedido, para: ['ana@test.com'], adjuntos: [grande] }), { estado: 'ADJUNTOS' })
       await tx`update service_case set status = 'CERRADA', closed_at = now() where id = ${m.caso}`
       assert.deepEqual(await enviarMailDeSiniestroCon(dependencias(tx, gmail), principal(PILAR), { ...pedido, para: ['ana@test.com'] }), { estado: 'CERRADO' })
       assert.deepEqual(gmail.enviados, [])

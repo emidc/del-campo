@@ -8,9 +8,8 @@
 import type { DestinatarioDeSiniestro } from '@del-campo/api'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
 
-import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { CabeceraDeDialogo } from '@/app/_componentes/CabeceraDeDialogo'
 import { IconoCorreo, IconoCruz, IconoMas } from '@/app/_componentes/Iconos'
 
@@ -21,6 +20,7 @@ import { enviarMailDelPaso, prepararMailDelPaso } from './mail-acciones'
 const ASUNTO_MAXIMO = 200
 const CUERPO_MAXIMO = 10_000
 const DESTINATARIOS_MAXIMO = 10
+const ADJUNTOS_MAXIMO = 4 * 1024 * 1024
 
 const IMPEDIMENTOS: Readonly<Record<Exclude<MailDeSiniestroPreparado['estado'], 'LISTO'>, string>> = {
   SIN_CONFIGURAR: 'El envío por mail no está disponible.',
@@ -37,11 +37,12 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
   const [abierto, setAbierto] = useState(false)
   const [elegido, setElegido] = useState<DestinatarioDeSiniestro | null>(null)
   const [mail, setMail] = useState<MailDeSiniestroPreparado | null>(null)
-  // Controlados: React vacía los campos no controlados al terminar cada envío, también uno fallido.
   const [texto, setTexto] = useState({ de: '', asunto: '', cuerpo: '' })
   const [para, setPara] = useState<readonly string[]>([])
   const [cumplir, setCumplir] = useState(true)
-  const [estado, enviar] = useActionState<ResultadoDelMailDelPaso, FormData>(enviarMailDelPaso, null)
+  // En el estado, para poder sumar de a varios y quitar uno.
+  const [adjuntos, setAdjuntos] = useState<readonly File[]>([])
+  const [estado, enviar, enviando] = useActionState<ResultadoDelMailDelPaso, FormData>(enviarMailDelPaso, null)
   const ultimo = useRef<ResultadoDelMailDelPaso>(null)
 
   const cerrar = () => {
@@ -53,6 +54,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
       dialogo.current?.close()
       return
     }
+    setAdjuntos([])
     if (dialogo.current?.open !== true) dialogo.current?.showModal()
     let vigente = true
     setMail(null)
@@ -89,6 +91,10 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
   const opcion = listo?.opciones.find((o) => o.destinatario === listo.para)
   const ofreceCumplir = listo !== null && listo.paso.cumpleAlEnviar && listo.paso.requisito !== null && listo.para === listo.paso.para
 
+  const pasado = adjuntos.reduce((n, a) => n + a.size, 0) > ADJUNTOS_MAXIMO
+  // El texto dice que va algo adjunto y no se eligió ningún archivo.
+  const faltaAdjuntar = adjuntos.length === 0 && /\badjunt/i.test(texto.cuerpo)
+
   return (
     <>
       <button
@@ -104,7 +110,19 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
       </button>
       <dialog ref={dialogo} className="dialogo dialogo--ancho" onClose={cerrar} aria-label="Mail del próximo paso">
         {abierto ? (
-          <form action={enviar}>
+          <form
+            // Con `onSubmit` y no con `action`: React reinicia el formulario después de una acción,
+            // y tras un envío fallido «A quién» mostraba otro destinatario.
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (enviando) return
+              const form = new FormData(e.currentTarget)
+              for (const a of adjuntos) form.append('adjuntos', a)
+              startTransition(() => {
+                enviar(form)
+              })
+            }}
+          >
             <CabeceraDeDialogo titulo={listo === null ? 'Mail del próximo paso' : listo.paso.que} onCerrar={cerrar} />
             {mail === null ? (
               <p className="meta" role="status">
@@ -245,6 +263,42 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
                       required
                     />
                   </label>
+                  <div className="campo campo--ancho">
+                    <label htmlFor="adjuntos-del-paso">Adjuntos (hasta 4 MB en total)</label>
+                    <input
+                      id="adjuntos-del-paso"
+                      type="file"
+                      multiple
+                      onChange={(e) => {
+                        const nuevos = [...(e.target.files ?? [])]
+                        e.target.value = ''
+                        setAdjuntos((lista) => [...lista, ...nuevos])
+                      }}
+                    />
+                    {adjuntos.map((a, i) => (
+                      <span key={i} className="destinatario">
+                        {a.name}
+                        <button
+                          type="button"
+                          className="boton-icono"
+                          aria-label={`Quitar ${a.name}`}
+                          title="Quitar"
+                          onClick={() => {
+                            setAdjuntos((lista) => lista.filter((_, j) => j !== i))
+                          }}
+                        >
+                          <IconoCruz />
+                        </button>
+                      </span>
+                    ))}
+                    {pasado ? (
+                      <p className="estado estado--aviso" role="alert">
+                        Los adjuntos suman más de 4 MB. Sacá alguno o pasá un enlace de Drive en el texto.
+                      </p>
+                    ) : faltaAdjuntar ? (
+                      <p className="estado estado--aviso">El texto dice que va algo adjunto y todavía no elegiste ningún archivo.</p>
+                    ) : null}
+                  </div>
                   {remitente?.firma == null ? null : (
                     <div className="campo campo--ancho">
                       <span>Firma (la de {remitente.direccion} en tu Gmail, va debajo del mensaje)</span>
@@ -284,7 +338,11 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
               <button type="button" className="boton boton--secundario" onClick={cerrar}>
                 Cancelar
               </button>
-              {listo === null ? null : <BotonEnviar className="boton">Enviar</BotonEnviar>}
+              {listo === null ? null : (
+                <button type="submit" className="boton" disabled={pasado || enviando} aria-busy={enviando}>
+                  {enviando ? 'Enviando…' : 'Enviar'}
+                </button>
+              )}
             </div>
           </form>
         ) : null}

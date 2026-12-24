@@ -12,7 +12,7 @@ import { descifrar } from '../correo/cifrado.ts'
 import { puedeEtiquetar } from '../correo/config.ts'
 import { ErrorDeGoogle, PermisoRevocado, type Gmail } from '../correo/gmail.ts'
 import { casillaDeUsuario, estadoDe } from '../correo/recientes.ts'
-import { esDireccion, mensajeMime } from '../correo/redactar.ts'
+import { esDireccion, mensajeMime, type Adjunto } from '../correo/redactar.ts'
 import { pedirReconexion } from '../correo/sincronizar.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
@@ -79,12 +79,17 @@ export interface PedidoDeMailDeSiniestro {
   readonly conFirma?: boolean
   /** El requisito que el envío cumple, si quien envía dejó tildado «Marcar cumplido». */
   readonly cumplir?: string | null
+  /** Los archivos que eligió quien envía. */
+  readonly adjuntos?: readonly Adjunto[]
 }
+
+/** Lo que suman los adjuntos: Vercel no recibe pedidos de más de 4,5 MB. */
+export const ADJUNTOS_DE_SINIESTRO_MAXIMO = 4 * 1024 * 1024
 
 export type ResultadoDeMailDeSiniestro =
   | { readonly estado: 'ENVIADO'; readonly hiloId: string | null }
   | {
-      readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' | 'REMITENTE'
+      readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' | 'REMITENTE' | 'ADJUNTOS'
     }
 
 interface Leido {
@@ -177,7 +182,6 @@ export const prepararMailDeSiniestroCon = async (
   // Con firma de Gmail, el texto termina en «Saludos,» y la firma va abajo.
   const conFirma = (de[0]?.firma ?? null) !== null
   const texto = mailDelPaso(siniestro, paso, elegido, {
-    hoy,
     nombre: opcion?.nombre ?? null,
     cierre: conFirma ? [] : cierre(firmaDe(leido.perfil)),
   })
@@ -215,6 +219,8 @@ export const enviarMailDeSiniestroCon = async (
     return { estado: 'TEXTO' }
   const para = destinatariosDe(pedido.para)
   if (para === null) return { estado: 'DESTINATARIO' }
+  const adjuntos = pedido.adjuntos ?? []
+  if (adjuntos.reduce((n, a) => n + a.contenido.length, 0) > ADJUNTOS_DE_SINIESTRO_MAXIMO) return { estado: 'ADJUNTOS' }
 
   const leido = await leer(deps.sql, principal, pedido.siniestroId)
   if (leido === null) return { estado: 'INEXISTENTE' }
@@ -254,7 +260,7 @@ export const enviarMailDeSiniestroCon = async (
   const nombre = remitente.nombre || firmaDe(perfil) || 'Del Campo Broker'
   let raw: string
   try {
-    raw = mensajeMime({ de: { nombre, direccion: remitente.direccion }, para, asunto, cuerpo: texto, firma, adjuntos: [] })
+    raw = mensajeMime({ de: { nombre, direccion: remitente.direccion }, para, asunto, cuerpo: texto, firma, adjuntos })
   } catch {
     return { estado: 'DESTINATARIO' }
   }
@@ -278,7 +284,7 @@ export const enviarMailDeSiniestroCon = async (
     await tx`
       insert into service_case_event (service_case_id, kind, body, author_user_id)
       values (${siniestro.id}, 'NOTA',
-        ${`Mail a ${NOMBRES_DE_DESTINATARIO[pedido.destinatario].toLocaleLowerCase('es')} (${para.join(', ')}): «${unaLinea(asunto, 200)}»`},
+        ${`Mail a ${NOMBRES_DE_DESTINATARIO[pedido.destinatario].toLocaleLowerCase('es')} (${para.join(', ')}): «${unaLinea(asunto, 200)}»${adjuntos.length === 0 ? '' : ` · Adjuntos: ${adjuntos.map((a) => a.nombre).join(', ')}`}`},
         authz.usuario())`
     if (contactos.length > 0)
       await tx`

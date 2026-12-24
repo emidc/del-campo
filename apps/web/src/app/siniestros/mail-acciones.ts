@@ -30,6 +30,7 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeMailDeSiniestro['estado'], 'ENV
   CERRADO: 'El siniestro está cerrado.',
   DESTINATARIO: 'Revisá los destinatarios: hace falta al menos uno, hasta 10, y cada uno con la forma nombre@dominio.com.',
   TEXTO: 'Revisá el asunto (una línea, hasta 200 caracteres) y el texto.',
+  ADJUNTOS: 'Los adjuntos suman más de 4 MB. Sacá alguno o pasá un enlace de Drive en el texto.',
   ERROR: 'Gmail no aceptó el mail y no salió. Probá de nuevo.',
   INCIERTO: 'Gmail no confirmó el envío y puede haber salido. Antes de volver a enviarlo, fijate en tus Enviados de Gmail.',
   REMITENTE: 'La dirección elegida en «De» ya no está en tu Gmail. Cerrá y volvé a abrir el envío.',
@@ -46,7 +47,11 @@ export async function enviarMailDelPaso(_previo: ResultadoDelMailDelPaso, form: 
   const destinatario = texto('destinatario')
   if (!esDestinatarioDeSiniestro(destinatario)) return { ok: false, error: AVISOS.DESTINATARIO }
   const siniestroId = texto('siniestro')
+  const archivos = form.getAll('adjuntos').filter((a): a is File => a instanceof File && a.size > 0)
   try {
+    const adjuntos = await Promise.all(
+      archivos.map(async (a) => ({ nombre: a.name, tipo: a.type, contenido: Buffer.from(await a.arrayBuffer()) })),
+    )
     const resultado = await consultar(
       enviarMailDeSiniestro(principal, {
         siniestroId,
@@ -56,6 +61,7 @@ export async function enviarMailDelPaso(_previo: ResultadoDelMailDelPaso, form: 
         cuerpo: texto('cuerpo'),
         de: texto('de'),
         conFirma: texto('firma') === 'gmail',
+        adjuntos,
         cumplir: texto('cumplir') === '' ? null : texto('cumplir'),
       }),
     )

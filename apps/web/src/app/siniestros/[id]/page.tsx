@@ -378,11 +378,11 @@ export default async function SiniestroPage({
                 </h2>
                 <p className="proximo-paso__que">{paso.que}</p>
                 <p className="meta">
-                  Mail a {NOMBRES_DE_DESTINATARIO[paso.para].toLocaleLowerCase('es')}
+                  {paso.interno ? 'Se resuelve en Del Campo, sin mail' : `Mail a ${NOMBRES_DE_DESTINATARIO[paso.para].toLocaleLowerCase('es')}`}
                   {paso.requisito === null ? null : ` · por «${paso.requisito.nombre}»`}
                 </p>
               </div>
-              <MailDelPaso siniestro={s.id} boton="Revisar y enviar el mail" />
+              {paso.interno ? null : <MailDelPaso siniestro={s.id} boton="Revisar y enviar el mail" />}
             </section>
           )}
           <section className="tarjeta" aria-labelledby="etapas">

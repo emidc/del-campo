@@ -6948,6 +6948,10 @@ button.valor-oculto__boton {
   border-left: 4px solid var(--acento);
 }
 
+.proximo-paso .boton--chico {
+  gap: 6px;
+}
+
 .proximo-paso--urgente {
   border-left-color: #b84a4a;
 }
