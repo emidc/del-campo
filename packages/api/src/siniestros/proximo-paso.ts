@@ -138,10 +138,10 @@ export const limiteDePago = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>): s
 
 /**
  * Los mails que se ofrecen además del próximo paso, con la compañía ya pronunciada y sin que el
- * asegurado haya aceptado: revisar la liquidación o reconsiderar el rechazo.
+ * asegurado haya aceptado: revisar la liquidación o reconsiderar el rechazo. En juicio, ninguno.
  */
-export const mailsAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>): MailAparte[] => {
-  if (s.status === 'CERRADA' || (s.stage !== 'LIQUIDACION' && s.stage !== 'PAGO')) return []
+export const mailsAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'litigation' | 'case'>): MailAparte[] => {
+  if (s.status === 'CERRADA' || s.litigation !== null || (s.stage !== 'LIQUIDACION' && s.stage !== 'PAGO')) return []
   if (cumplidoEl(s, INSURER_RESPONSE_REQUIREMENT) === null || cumplidoEl(s, ACEPTADA) !== null) return []
   // En Pago, sin aceptación, la compañía rechazó: ya no hay liquidación que revisar.
   return s.stage === 'LIQUIDACION' ? ['REVISION', 'RECONSIDERACION'] : ['RECONSIDERACION']
@@ -153,7 +153,7 @@ export const NOMBRES_DE_MAIL_APARTE: Readonly<Record<MailAparte, string>> = {
 }
 
 /** El paso de un mail aparte; `null` si no corresponde ahora. El rechazo se discute con la compañía, no con el liquidador. */
-export const pasoAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>, tema: MailAparte, liquidador: boolean): ProximoPaso | null =>
+export const pasoAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'litigation' | 'case'>, tema: MailAparte, liquidador: boolean): ProximoPaso | null =>
   mailsAparte(s).includes(tema)
     ? {
         que: NOMBRES_DE_MAIL_APARTE[tema],

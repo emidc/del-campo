@@ -167,6 +167,8 @@ describe('El mail del paso', () => {
     assert.deepEqual(mailsAparte(s), ['REVISION', 'RECONSIDERACION'])
     assert.deepEqual(mailsAparte(con(10, { stage: 'LIQUIDACION' })), [], 'el asegurado ya aceptó')
     assert.equal(pasoAparte(con(10, { stage: 'PAGO' }), 'REVISION', true), null)
+    const juicio = { since: '2026-12-10', lawyer: null, fileNumber: null, nextDate: null }
+    assert.deepEqual(mailsAparte(con(9, { stage: 'LIQUIDACION', litigation: juicio })), [], 'en juicio, lo mueve el estudio')
 
     const revision = pasoAparte(s, 'REVISION', true)
     assert.equal(revision?.para, 'LIQUIDADOR')
