@@ -37,11 +37,12 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeMailDeSiniestro['estado'], 'ENV
 }
 
 /** El mail salió y algo no quedó registrado: qué falta anotar, sin invitar a enviarlo otra vez. */
-const avisoDeRegistro = (falta: readonly ('CORREO' | 'ACTIVIDAD')[]): string | null => {
+const avisoDeRegistro = (falta: readonly ('CORREO' | 'SEGUIMIENTO')[]): string | null => {
   if (falta.length === 0) return null
-  const que = falta.includes('ACTIVIDAD')
-    ? 'no quedó anotado en la actividad ni se marcó ningún requisito: anotalo a mano'
-    : 'no quedó en los correos del siniestro; el envío sí figura en la actividad'
+  const que = [
+    ...(falta.includes('CORREO') ? ['no quedó en los correos del siniestro'] : []),
+    ...(falta.includes('SEGUIMIENTO') ? ['no se actualizó el último contacto ni se marcó ningún requisito'] : []),
+  ].join(' y ')
   return `El mail salió: no lo envíes de nuevo. En Broker OS ${que}. Lo encontrás en tus Enviados de Gmail.`
 }
 

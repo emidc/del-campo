@@ -1,7 +1,7 @@
 // El mail del próximo paso de un siniestro (pedido de Emiliano, 24/12/2026): al asegurado, al
 // gestor que asignó la compañía o al liquidador. Sale del Gmail de quien está en sesión, con
 // un texto que la persona revisa y corrige antes de enviar. El mail enviado queda como hilo
-// del siniestro, en la ficha del cliente, y en la actividad del siniestro.
+// del siniestro y en la ficha del cliente, no como nota (Emiliano, 24/12/2026).
 
 import type { ClaimContact, ClaimDetail } from '@del-campo/db'
 import { getClaim, getOwnProfile, listClaimContacts, setClaimRequirementDone } from '@del-campo/db'
@@ -90,8 +90,8 @@ export type ResultadoDeMailDeSiniestro =
   | {
       readonly estado: 'ENVIADO'
       readonly hiloId: string | null
-      /** Lo que no se pudo registrar aunque el mail salió: el correo en el siniestro, o la actividad con el requisito. */
-      readonly sinRegistrar: readonly ('CORREO' | 'ACTIVIDAD')[]
+      /** Lo que no se pudo registrar aunque el mail salió: el correo en el siniestro, o el último contacto y el requisito. */
+      readonly sinRegistrar: readonly ('CORREO' | 'SEGUIMIENTO')[]
     }
   | {
       readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' | 'REMITENTE' | 'ADJUNTOS'
@@ -202,14 +202,9 @@ export const prepararMailDeSiniestroCon = async (
   }
 }
 
-const unaLinea = (texto: string, largo: number): string => {
-  const t = texto.replace(/\s+/g, ' ').trim()
-  return t.length <= largo ? t : `${t.slice(0, largo - 1)}…`
-}
-
 /**
  * Envía el mail desde el Gmail de quien está en sesión. Después, lo mejor posible: lo guarda
- * como hilo del siniestro, lo anota en la actividad, marca el último contacto de los
+ * como hilo del siniestro, marca el último contacto de los
  * interlocutores a los que fue y, si se pidió, cumple el requisito.
  */
 export const enviarMailDeSiniestroCon = async (
@@ -286,11 +281,6 @@ export const enviarMailDeSiniestroCon = async (
   const contactos = leido.contactos.filter((k) => ROLES[pedido.destinatario].includes(k.role) && mailsDe(k).some((m) => para.includes(m)))
   const requisito = siniestro.case.requirements.find((r) => r.id === pedido.cumplir && r.doneAt === null)
   const anotado = await conDatos(deps.sql, principal, async (tx) => {
-    await tx`
-      insert into service_case_event (service_case_id, kind, body, author_user_id)
-      values (${siniestro.id}, 'NOTA',
-        ${`Mail a ${NOMBRES_DE_DESTINATARIO[pedido.destinatario].toLocaleLowerCase('es')} (${para.join(', ')}): «${unaLinea(asunto, 200)}»${adjuntos.length === 0 ? '' : ` · Adjuntos: ${adjuntos.map((a) => a.nombre).join(', ')}`}`},
-        authz.usuario())`
     if (contactos.length > 0)
       await tx`
         update service_case_contact set last_contact_on = current_date, updated_at = now()
@@ -304,5 +294,5 @@ export const enviarMailDeSiniestroCon = async (
       return false
     },
   )
-  return { estado: 'ENVIADO', hiloId, sinRegistrar: [...(hiloId === null ? (['CORREO'] as const) : []), ...(anotado ? [] : (['ACTIVIDAD'] as const))] }
+  return { estado: 'ENVIADO', hiloId, sinRegistrar: [...(hiloId === null ? (['CORREO'] as const) : []), ...(anotado ? [] : (['SEGUIMIENTO'] as const))] }
 }

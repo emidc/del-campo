@@ -334,7 +334,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
                   </label>
                 ) : null}
                 <p className="meta">
-                  Cambiar «A quién» vuelve a cargar el texto. El mail sale de tu Gmail y queda en los correos del siniestro y en su actividad.
+                  Cambiar «A quién» vuelve a cargar el texto. El mail sale de tu Gmail y queda en los correos del siniestro.
                 </p>
               </>
             )}
