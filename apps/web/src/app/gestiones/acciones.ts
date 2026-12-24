@@ -15,6 +15,7 @@ import {
   esTipoDeGestion,
   esUuid,
   leerPrima,
+  marcarRequisitoDeRenovacion,
   noCotiza,
   pedirCotizacion,
   registrarCotizacion,
@@ -211,4 +212,26 @@ export async function editarVencimiento(_previo: Resultado, form: FormData): Pro
   }
   refrescar(id)
   return { ok: true }
+}
+
+/** La casilla de un requisito de renovación: se guarda al tildar y la etapa avanza sola. */
+export async function tildarRequisitoDeRenovacion(id: string, requisito: string, cumplido: boolean): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  if (!esUuid(id) || !esUuid(requisito)) return { ok: false, error: 'No se encontró el requisito.' }
+  try {
+    await consultar(marcarRequisitoDeRenovacion(principal, id, requisito, cumplido ? 'CUMPLIDO' : 'PENDIENTE'))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error // redirect y notFound de Next
+    console.error('renovación: no se pudo marcar el requisito', error)
+    return { ok: false, error: 'No se pudo guardar. Probá de nuevo.' }
+  }
+  refrescar(id)
+  return { ok: true }
+}
+
+export async function requisitoNoAplica(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  await consultar(marcarRequisitoDeRenovacion(principal, id, texto(form, 'requisito'), texto(form, 'valor') === '1' ? 'NO_APLICA' : 'PENDIENTE'))
+  refrescar(id)
 }

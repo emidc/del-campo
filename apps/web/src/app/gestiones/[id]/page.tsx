@@ -44,6 +44,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { ESPERAS, cuandoFue, esperaDe } from '../../siniestros/senales'
 import { masBaratas, vencimientoDe } from '../senales'
+import { EtapasDeRenovacion } from './EtapasDeRenovacion'
 
 export const dynamic = 'force-dynamic'
 
@@ -92,7 +93,7 @@ export default async function GestionPage({
 }) {
   const principal = await requireAdmitted()
   const { id } = await params
-  const avisoPedido = (await searchParams).aviso
+  const { aviso: avisoPedido, etapa: etapaPedida } = await searchParams
   const aviso = typeof avisoPedido === 'string' ? avisoPedido.slice(0, 300) : null
   const [lote, g, asignables, equipo, companias, tareasDeLaGestion, correos] = await consultar(
     Promise.all([
@@ -322,6 +323,13 @@ export default async function GestionPage({
 
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
+          {g.kind === 'RENOVACION' && g.requirements.length > 0 ? (
+            <EtapasDeRenovacion
+              g={g}
+              pedida={typeof etapaPedida === 'string' ? etapaPedida : undefined}
+              quien={(r) => `${nombreDe(r.doneByEmail)}${r.doneAt === null ? '' : ` · ${cuandoFue(r.doneAt, hoy)}`}`}
+            />
+          ) : null}
           {g.quote === null ? null : (
             <section className="tarjeta" id="propuestas" aria-labelledby="titulo-propuestas">
               <h2 id="titulo-propuestas">Propuestas de las compañías</h2>

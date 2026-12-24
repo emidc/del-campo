@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import type { RenewalItem } from '@del-campo/api'
 
+import { avisoDe, textoDeAviso } from './avisos.ts'
 import {
   conjuntos,
   enlace,
@@ -42,6 +43,9 @@ const item = (n: number, cambios: Partial<RenewalItem> = {}): RenewalItem => ({
   caseId: null,
   caseStatus: null,
   caseAssignedEmail: null,
+  caseStage: null,
+  caseNextStep: null,
+  caseOrderPlaced: false,
   comment: null,
   policyStatus: 'ACTIVE',
   ...cambios,
@@ -85,7 +89,7 @@ describe('filtros y páginas', () => {
       item(6, { paymentMethod: 'Efectivo', renewalMode: 'MANUAL' }),
     ]
     const f = leerFiltros({ riesgo: ['Automotor', 'Motovehículo'], pago: 'efectivo', estado: 'PENDIENTE', modo: 'AUTOMATIC' }, HOY)
-    assert.deepEqual(filtrar(items, f).map((r) => r.policyNumber), ['2', '1'])
+    assert.deepEqual(filtrar(items, f, HOY).map((r) => r.policyNumber), ['2', '1'])
   })
 
   it('pagina de a 100', () => {
@@ -131,7 +135,7 @@ describe('conjuntos de filtros', () => {
   })
 
   it('sin La Segunda entre las compañías, ese conjunto no se ofrece', () => {
-    assert.deepEqual(conjuntos(HOY, [{ id: 'otra', name: 'Sancor' }]).map((c) => c.nombre), ['Pago en efectivo'])
+    assert.deepEqual(conjuntos(HOY, [{ id: 'otra', name: 'Sancor' }]).map((c) => c.nombre), ['Para empezar', 'Por vencer sin orden', 'Pago en efectivo'])
   })
 })
 
@@ -144,9 +148,48 @@ describe('filtro por tomador', () => {
     ]
     const f = leerFiltros({ tomador: '  maria eug ' }, HOY)
     assert.equal(f.tomador, 'maria eug')
-    assert.deepEqual(filtrar(items, f).map((r) => r.policyNumber), ['2'])
+    assert.deepEqual(filtrar(items, f, HOY).map((r) => r.policyNumber), ['2'])
     assert.equal(enlace(f, {}, HOY), '/renovaciones?tomador=maria+eug')
     assert.equal(enlace(f, { tomador: undefined }, HOY), '/renovaciones')
     assert.equal(leerFiltros({ tomador: '   ' }, HOY).tomador, undefined)
+  })
+})
+
+describe('avisos por anticipación', () => {
+  const manual = (cambios: Partial<RenewalItem>) => item(1, { renewalMode: 'MANUAL', ...cambios })
+  const aviso = (cambios: Partial<RenewalItem>) => avisoDe(manual(cambios), HOY)
+
+  it('se empieza 60 días antes en TRO, incendio, RC y transporte; 30 en autos; 45 en el resto', () => {
+    // HOY + 60 = 2027-01-23, + 45 = 2027-01-08, + 30 = 2026-12-24
+    for (const [ramo, justo, antes] of [
+      ['Todo riesgo operativo', '2027-01-23', '2027-01-24'],
+      ['Responsabilidad civil - D&O', '2027-01-23', '2027-01-24'],
+      ['Integral de comercio', '2027-01-08', '2027-01-09'],
+      ['Motovehículo', '2026-12-24', '2026-12-25'],
+    ] as const) {
+      assert.equal(aviso({ productReference: ramo, termEndDate: justo }), 'EMPEZAR', ramo)
+      assert.equal(aviso({ productReference: ramo, termEndDate: antes }), null, ramo)
+    }
+  })
+
+  it('con gestión ya no pide empezar; a 7 días sin orden cargada es urgente', () => {
+    assert.equal(aviso({ state: 'CON_GESTION' }), null)
+    assert.equal(aviso({ state: 'CON_GESTION', termEndDate: '2026-12-01' }), 'URGENTE')
+    assert.equal(aviso({ state: 'CON_GESTION', termEndDate: '2026-12-01', caseOrderPlaced: true }), null)
+    assert.equal(textoDeAviso('URGENTE', '2026-12-01', HOY).corto, '7 días sin orden')
+    assert.equal(textoDeAviso('URGENTE', '2026-11-20', HOY).corto, 'Venció sin orden')
+  })
+
+  it('automáticas, cauciones y las ya resueltas no llevan aviso', () => {
+    assert.equal(aviso({ renewalMode: 'AUTOMATIC' }), null)
+    assert.equal(aviso({ productReference: 'Caución' }), null)
+    assert.equal(aviso({ state: 'RENOVADA' }), null)
+    assert.equal(aviso({ state: 'NO_SE_RENUEVA' }), null)
+  })
+
+  it('el filtro queda en el enlace y deja sólo las que tienen ese aviso', () => {
+    const f = leerFiltros({ mes: 'actuales', aviso: 'EMPEZAR' }, HOY)
+    assert.equal(enlace(f, {}, HOY), '/renovaciones?mes=actuales&aviso=EMPEZAR')
+    assert.deepEqual(filtrar([manual({}), item(2)], f, HOY).map((r) => r.policyNumber), ['1'])
   })
 })

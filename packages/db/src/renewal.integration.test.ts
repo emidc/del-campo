@@ -12,7 +12,8 @@ import postgres from 'postgres'
 
 import { setRenewalOutcome } from './policy-edit.ts'
 import { listRenewals, saveRenewalComment } from './renewal.ts'
-import { createServiceCase } from './service-case.ts'
+import { setRenewalRequirement } from './renewal-case.ts'
+import { createServiceCase, getServiceCase } from './service-case.ts'
 
 const RAIZ = resolve(import.meta.dirname, '..', '..', '..')
 
@@ -247,6 +248,81 @@ describe('renovaciones (C6-02b)', () => {
       const [auditoria] = await tx<{ n: number }[]>`
         select count(*)::int as n from audit_event where object_id = ${m.manual} and actor_user_id = ${m.op}`
       assert.equal(auditoria?.n, 3)
+    })
+  })
+
+  it('una renovación avanza sola de etapa al cumplir los requisitos, y dice a quién se espera', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update policy_version set product_reference = 'Transporte' where policy_id = ${m.manual}`
+      await como(tx, m.op)
+      const v = await ventana(tx)
+      const id = await createServiceCase(tx, {
+        kind: 'RENOVACION', title: 'Renovación', partyId: m.cliente, policyId: m.manual, dueDate: null, note: null,
+      })
+      const ver = async () => {
+        const g = await getServiceCase(tx, id)
+        assert.ok(g)
+        return g
+      }
+      const fila = async () => {
+        const r = (await listRenewals(tx, v)).find((x) => x.caseId === id)
+        assert.ok(r)
+        return [r.caseStage, r.caseStatus, r.caseOrderPlaced]
+      }
+      const cumplir = async (etapa: string) => {
+        for (const r of (await ver()).requirements.filter((x) => x.stage === etapa && x.doneAt === null))
+          await setRenewalRequirement(tx, id, r.id, 'CUMPLIDO')
+      }
+      const inicial = await ver()
+      assert.equal(inicial.claimStage, null)
+      assert.ok(inicial.requirements.some((r) => r.name === 'MAE, MRV y cláusulas de seguridad actualizados'))
+      assert.deepEqual(await fila(), ['AVISO', 'ABIERTA', false])
+
+      await cumplir('AVISO')
+      assert.deepEqual(await fila(), ['RELEVAMIENTO', 'ABIERTA', false], 'revisar la póliza nos toca')
+      await cumplir('RELEVAMIENTO')
+      assert.deepEqual(await fila(), ['COTIZACION', 'ESPERANDO_COMPANIA', false])
+      const alternativas = (await ver()).requirements.find((r) => r.name.startsWith('Alternativas'))
+      assert.ok(alternativas)
+      await setRenewalRequirement(tx, id, alternativas.id, 'NO_APLICA')
+      await cumplir('COTIZACION')
+      assert.deepEqual(await fila(), ['ESTRATEGIA', 'EN_CURSO', false])
+
+      // Destildar vuelve a la etapa que quedó incompleta.
+      await setRenewalRequirement(tx, id, alternativas.id, 'PENDIENTE')
+      assert.deepEqual(await fila(), ['COTIZACION', 'ESPERANDO_COMPANIA', false])
+      for (const e of ['COTIZACION', 'ESTRATEGIA', 'DECISION', 'EMISION']) await cumplir(e)
+      assert.deepEqual(await fila(), [null, 'EN_CURSO', true])
+      assert.deepEqual((await ver()).events.filter((e) => e.kind === 'ETAPA').map((e) => e.body), [
+        'Aviso → Relevamiento',
+        'Relevamiento → Cotización',
+        'Cotización → Estrategia',
+        'Estrategia → Cotización',
+        'Cotización → Estrategia',
+        'Estrategia → Decisión',
+        'Decisión → Emisión y entrega',
+        'Emisión y entrega → Lista para cerrar',
+      ])
+    })
+  })
+
+  it('autos tiene las seis etapas con menos requisitos; un siniestro no recibe los de renovación', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update policy_version set product_reference = 'Automotor' where policy_id = ${m.manual}`
+      await como(tx, m.op)
+      const crear = async (kind: 'RENOVACION' | 'SINIESTRO') => {
+        const id = await createServiceCase(tx, { kind, title: 'x', partyId: m.cliente, policyId: m.manual, dueDate: null, note: null })
+        const g = await getServiceCase(tx, id)
+        assert.ok(g)
+        return { id, etapas: g.requirements.map((r) => r.stage), primero: g.requirements[0]?.id ?? '' }
+      }
+      const auto = await crear('RENOVACION')
+      assert.deepEqual(auto.etapas, ['AVISO', 'RELEVAMIENTO', 'COTIZACION', 'ESTRATEGIA', 'DECISION', 'EMISION', 'EMISION', 'EMISION'])
+      const siniestro = await crear('SINIESTRO')
+      assert.ok(!siniestro.etapas.includes('AVISO'))
+      await assert.rejects(setRenewalRequirement(tx, auto.id, siniestro.primero, 'CUMPLIDO'), /inexistente/)
     })
   })
 

@@ -31,9 +31,13 @@ export type ServiceCaseStatus = (typeof SERVICE_CASE_STATUSES)[number]
 export const CLAIM_STAGES = ['DENUNCIA', 'DOCUMENTACION', 'INSPECCION', 'LIQUIDACION', 'PAGO', 'CIERRE'] as const
 export type ClaimStage = (typeof CLAIM_STAGES)[number]
 
+/** Etapas de una renovación, en orden (0065_renovacion_etapas.sql). */
+export const RENEWAL_STAGES = ['AVISO', 'RELEVAMIENTO', 'COTIZACION', 'ESTRATEGIA', 'DECISION', 'EMISION'] as const
+export type RenewalStage = (typeof RENEWAL_STAGES)[number]
+
 export interface ServiceCaseRequirement {
   readonly id: string
-  readonly stage: ClaimStage
+  readonly stage: ClaimStage | RenewalStage
   readonly name: string
   readonly doneAt: string | null
   readonly doneByEmail: string | null
@@ -109,7 +113,7 @@ export interface ServiceCaseEvent {
 
 export interface ServiceCaseDetail extends ServiceCaseSummary {
   readonly events: readonly ServiceCaseEvent[]
-  /** Requisitos de todas las etapas, en orden; vacío si no es un siniestro. */
+  /** Requisitos de todas las etapas, en orden; vacío si no es un siniestro ni una renovación. */
   readonly requirements: readonly ServiceCaseRequirement[]
   /** Propuestas de las compañías; vacío si no es una cotización. */
   readonly quoteOptions: readonly QuoteOption[]
@@ -286,13 +290,13 @@ export const getServiceCase = async (sql: QueryExecutor, id: string): Promise<Se
     order by e.created_at, e.id
   `
   const requirements = await sql<
-    { id: string; stage: ClaimStage; name: string; done_at: string | null; done_by_email: string | null; not_applicable: boolean }[]
+    { id: string; stage: ClaimStage | RenewalStage; name: string; done_at: string | null; done_by_email: string | null; not_applicable: boolean }[]
   >`
     select r.id, r.stage, r.name, r.done_at::text as done_at,
       authz.correo_integrante(r.done_by_user_id) as done_by_email, r.not_applicable
     from service_case_requirement r
     where r.service_case_id = ${id}
-    order by array_position(${CLAIM_STAGES}::text[], r.stage), r.position, r.created_at
+    order by array_position(${[...CLAIM_STAGES, ...RENEWAL_STAGES]}::text[], r.stage), r.position, r.created_at
   `
   const quoteOptions = await sql<
     {

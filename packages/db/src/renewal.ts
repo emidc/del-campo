@@ -7,7 +7,9 @@
 
 import type postgres from 'postgres'
 
-import type { ServiceCaseStatus } from './service-case.ts'
+import { RENEWAL_ORDER_REQUIREMENT } from './renewal-case.ts'
+import type { RenewalStage, ServiceCaseStatus } from './service-case.ts'
+import { RENEWAL_STAGES } from './service-case.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -59,6 +61,12 @@ export interface RenewalItem {
   readonly caseId: string | null
   readonly caseStatus: ServiceCaseStatus | null
   readonly caseAssignedEmail: string | null
+  /** La etapa del primer requisito pendiente; `null` sin gestión o con todo cumplido (0065). */
+  readonly caseStage: RenewalStage | null
+  /** El primer requisito pendiente. */
+  readonly caseNextStep: string | null
+  /** La renovación ya se pidió a la compañía. */
+  readonly caseOrderPlaced: boolean
   /** El comentario de renovación que escribe el equipo en la tabla (0033). */
   readonly comment: string | null
   /** El estado de la póliza (Vigente, Vencida, Anulada, No se renueva…), como se guarda. */
@@ -121,6 +129,9 @@ interface Row {
   readonly case_id: string | null
   readonly case_status: ServiceCaseStatus | null
   readonly case_assigned_email: string | null
+  readonly case_stage: RenewalStage | null
+  readonly case_next_step: string | null
+  readonly case_order_placed: boolean
   readonly comment: string | null
   readonly policy_status: string | null
 }
@@ -203,6 +214,12 @@ export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): P
       gestion.id as case_id,
       gestion.status as case_status,
       authz.correo_integrante(gestion.assigned_user_id) as case_assigned_email,
+      paso.stage as case_stage,
+      paso.name as case_next_step,
+      exists (
+        select 1 from service_case_requirement r
+        where r.service_case_id = gestion.id and r.name = ${RENEWAL_ORDER_REQUIREMENT} and r.done_at is not null
+      ) as case_order_placed,
       comentario.body as comment,
       pv.status as policy_status
     from policy p
@@ -237,6 +254,12 @@ export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): P
       order by c.created_at desc, c.id
       limit 1
     ) gestion on true
+    left join lateral (
+      select r.stage, r.name from service_case_requirement r
+      where r.service_case_id = gestion.id and r.done_at is null
+      order by array_position(${RENEWAL_STAGES}::text[], r.stage), r.position, r.created_at
+      limit 1
+    ) paso on true
     left join policy_renewal_comment comentario on comentario.policy_id = p.id
     where pv.term_end_date between ${filter.from}::date and ${filter.to}::date
       and (${filter.mode ?? null}::text is null or pv.renewal_mode = ${filter.mode ?? null}::text)
@@ -271,6 +294,9 @@ export const listRenewals = async (sql: QueryExecutor, filter: RenewalFilter): P
       caseId: row.case_id,
       caseStatus: row.case_status,
       caseAssignedEmail: row.case_assigned_email,
+      caseStage: row.case_stage,
+      caseNextStep: row.case_next_step,
+      caseOrderPlaced: row.case_order_placed,
       comment: row.comment,
       policyStatus: row.policy_status,
     }),

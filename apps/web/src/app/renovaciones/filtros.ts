@@ -4,6 +4,9 @@
 
 import type { RenewalItem, RenewalMode, RenewalState } from '@del-campo/api'
 
+import type { Aviso } from './avisos.ts'
+import { avisoDe, normalizar } from './avisos.ts'
+
 export const POR_PAGINA = 100
 /** El selector de mes va desde dos meses atrás (las vencidas recientes) hasta seis meses adelante. */
 const MESES_ATRAS = 2
@@ -21,9 +24,7 @@ const NOMBRES_DE_MES = [
 
 const ESTADOS: readonly RenewalState[] = ['PENDIENTE', 'CON_GESTION', 'RENOVADA', 'ANULADA', 'NO_SE_RENUEVA']
 
-/** Sin mayúsculas ni tildes, para comparar «Motovehículo» con «Motovehiculo». */
-export const normalizar = (texto: string): string =>
-  texto.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase()
+export { normalizar }
 
 const MES = /^(\d{4})-(\d{2})$/
 
@@ -71,6 +72,8 @@ export interface Filtros {
   readonly mes: string
   readonly modo?: RenewalMode | undefined
   readonly estado?: RenewalState | undefined
+  /** Las que hay que empezar o las que vencen sin la orden cargada. */
+  readonly aviso?: Aviso | undefined
   readonly compania?: string | undefined
   readonly productor?: string | undefined
   readonly riesgos: readonly string[]
@@ -98,11 +101,13 @@ export const leerFiltros = (parametros: Parametros, hoy: string): Filtros => {
   const mes = mesPedido === TODOS || mesPedido === ACTUALES || (mesPedido !== undefined && meses.includes(mesPedido)) ? mesPedido : mesPorDefecto(hoy)
   const estadoPedido = uno(parametros.estado)
   const modoPedido = uno(parametros.modo)
+  const avisoPedido = uno(parametros.aviso)
   const pagina = Number(uno(parametros.pagina) ?? '1')
   return {
     mes,
     modo: modoPedido === 'MANUAL' || modoPedido === 'AUTOMATIC' ? modoPedido : undefined,
     estado: ESTADOS.find((e) => e === estadoPedido),
+    aviso: avisoPedido === 'EMPEZAR' || avisoPedido === 'URGENTE' ? avisoPedido : undefined,
     compania: uno(parametros.compania)?.slice(0, 40),
     productor: uno(parametros.productor)?.slice(0, 120),
     riesgos: varios(parametros.riesgo),
@@ -122,6 +127,7 @@ export const enlace = (filtros: Filtros, cambios: Partial<Filtros>, hoy: string)
   if (f.mes !== mesPorDefecto(hoy)) q.set('mes', f.mes)
   if (f.modo !== undefined) q.set('modo', f.modo)
   if (f.estado !== undefined) q.set('estado', f.estado)
+  if (f.aviso !== undefined) q.set('aviso', f.aviso)
   if (f.compania !== undefined) q.set('compania', f.compania)
   if (f.productor !== undefined) q.set('productor', f.productor)
   for (const r of f.riesgos) q.append('riesgo', r)
@@ -133,7 +139,7 @@ export const enlace = (filtros: Filtros, cambios: Partial<Filtros>, hoy: string)
 }
 
 /** Las renovaciones que pasan los filtros, por fin de vigencia ascendente. El mes lo aplica la consulta. */
-export const filtrar = (items: readonly RenewalItem[], f: Filtros): RenewalItem[] => {
+export const filtrar = (items: readonly RenewalItem[], f: Filtros, hoy: string): RenewalItem[] => {
   const riesgos = new Set(f.riesgos.map(normalizar))
   const pago = f.pago === undefined ? undefined : normalizar(f.pago)
   const tomador = f.tomador === undefined ? undefined : normalizar(f.tomador)
@@ -142,6 +148,7 @@ export const filtrar = (items: readonly RenewalItem[], f: Filtros): RenewalItem[
       (r) =>
         (f.modo === undefined || r.renewalMode === f.modo) &&
         (f.estado === undefined || r.state === f.estado) &&
+        (f.aviso === undefined || avisoDe(r, hoy) === f.aviso) &&
         (f.compania === undefined || r.insurerId === f.compania) &&
         (f.productor === undefined || r.producer === f.productor) &&
         (riesgos.size === 0 || (r.productReference !== null && riesgos.has(normalizar(r.productReference)))) &&
@@ -203,7 +210,10 @@ const VACIOS: Omit<Filtros, 'mes'> = { riesgos: [], pagina: 1 }
  */
 export const conjuntos = (hoy: string, companias: readonly Compania[]): Conjunto[] => {
   const laSegunda = companias.find((c) => normalizar(c.name) === 'la segunda') ?? companias.find((c) => normalizar(c.name).includes('la segunda'))
-  const lista: Conjunto[] = []
+  const lista: Conjunto[] = [
+    { nombre: 'Para empezar', filtros: { ...VACIOS, mes: ACTUALES, aviso: 'EMPEZAR' } },
+    { nombre: 'Por vencer sin orden', filtros: { ...VACIOS, mes: ACTUALES, aviso: 'URGENTE' } },
+  ]
   if (laSegunda !== undefined)
     lista.push({
       nombre: 'La Segunda Autos',
@@ -229,6 +239,7 @@ export const esConjuntoActivo = (f: Filtros, c: Conjunto): boolean =>
   f.mes === c.filtros.mes &&
   f.modo === c.filtros.modo &&
   f.estado === c.filtros.estado &&
+  f.aviso === c.filtros.aviso &&
   f.compania === c.filtros.compania &&
   f.productor === c.filtros.productor &&
   mismos(f.riesgos, c.filtros.riesgos) &&
@@ -240,6 +251,7 @@ export const hayFiltros = (f: Filtros, hoy: string): boolean =>
   f.mes !== mesPorDefecto(hoy) ||
   f.modo !== undefined ||
   f.estado !== undefined ||
+  f.aviso !== undefined ||
   f.compania !== undefined ||
   f.productor !== undefined ||
   f.riesgos.length > 0 ||

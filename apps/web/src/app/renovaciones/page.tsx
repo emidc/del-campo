@@ -1,5 +1,5 @@
 import type { RenewalItem, RenewalMode, RenewalState } from '@del-campo/api'
-import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, companiasActivas, enviosDePolizas, latestBatch, renovaciones } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, ETAPAS_DE_RENOVACION, companiasActivas, enviosDePolizas, latestBatch, renovaciones } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -7,6 +7,7 @@ import { fechaDeHoy } from '@/lib/criterios'
 import { fecha } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
+import { avisoDe, textoDeAviso } from './avisos'
 import { Comentario } from './Comentario'
 import { Filtro } from './Filtro'
 import type { Filtros } from './filtros'
@@ -30,6 +31,20 @@ import { Seguimiento } from './Seguimiento'
 
 export const dynamic = 'force-dynamic'
 
+/** Bajo el fin de vigencia: cuándo empezar o que vence sin la orden cargada. */
+function ChipDeAviso({ r, hoy }: { readonly r: RenewalItem; readonly hoy: string }) {
+  const aviso = avisoDe(r, hoy)
+  if (aviso === null) return null
+  const texto = textoDeAviso(aviso, r.termEndDate, hoy)
+  return (
+    <div>
+      <span className={`chip chip--plazo ${aviso === 'URGENTE' ? 'chip--vencido' : 'chip--por-vencer'}`} title={texto.detalle}>
+        {texto.corto}
+      </span>
+    </div>
+  )
+}
+
 export default async function RenovacionesPage({
   searchParams,
 }: {
@@ -44,7 +59,7 @@ export default async function RenovacionesPage({
     Promise.all([latestBatch(principal), renovaciones(principal, { from: desde, to: hasta }), companiasActivas(principal)]),
   )
   const enlace = (cambios: Partial<Filtros>) => enlaceCon(f, cambios, hoy)
-  const lista = filtrar(delMes, f)
+  const lista = filtrar(delMes, f, hoy)
   const pagina = paginar(lista, f.pagina)
   const envios = await consultar(
     enviosDePolizas(
@@ -54,7 +69,7 @@ export default async function RenovacionesPage({
   )
 
   // Cada desplegable cuenta cuántas quedarían al elegir una opción, con los demás filtros puestos.
-  const sin = (cambios: Partial<Filtros>) => filtrar(delMes, { ...f, ...cambios })
+  const sin = (cambios: Partial<Filtros>) => filtrar(delMes, { ...f, ...cambios }, hoy)
   const nombreDeCompania = new Map(delMes.map((r) => [r.insurerId, r.insurerName]))
   const companiasDelMes = opcionesDe(sin({ compania: undefined }), (r) => r.insurerId)
     .map((o) => ({ ...o, nombre: nombreDeCompania.get(o.valor) ?? o.valor }))
@@ -267,6 +282,7 @@ export default async function RenovacionesPage({
                   <tr key={r.policyId}>
                     <td className={r.termEndDate < hoy && r.state === 'PENDIENTE' ? 'pendiente' : undefined}>
                       {fecha(r.termEndDate)}
+                      <ChipDeAviso r={r} hoy={hoy} />
                     </td>
                     <td>
                       <Link href={`/poliza/${r.policyId}`}>{r.policyNumber}</Link> · {r.insurerName}
@@ -289,7 +305,14 @@ export default async function RenovacionesPage({
                         gestion={
                           r.caseId !== null && r.successorPolicyId === null ? (
                             <Link href={`/gestiones/${r.caseId}`}>
-                              {r.caseStatus === null ? 'Gestión' : ESTADOS_DE_GESTION[r.caseStatus]}
+                              {r.caseStage === null ? null : (
+                                <span title={`Próximo paso: ${r.caseNextStep ?? ''}`}>{ETAPAS_DE_RENOVACION[r.caseStage]} · </span>
+                              )}
+                              {r.caseStage === null && r.caseOrderPlaced
+                                ? 'Lista para cerrar'
+                                : r.caseStatus === null
+                                  ? 'Gestión'
+                                  : ESTADOS_DE_GESTION[r.caseStatus]}
                               {r.caseAssignedEmail === null ? ' · sin responsable' : ` · ${r.caseAssignedEmail}`}
                             </Link>
                           ) : null

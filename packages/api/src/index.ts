@@ -133,11 +133,14 @@ export type {
 // T-0048: renovaciones.
 export {
   ESTADOS_DE_RENOVACION,
+  ETAPAS_DE_RENOVACION,
+  RENEWAL_STAGES,
   comentarRenovacion,
   comentarRenovacionCon,
+  marcarRequisitoDeRenovacion,
   renovaciones,
 } from './renovaciones/renovaciones.ts'
-export type { RenewalFilter, RenewalItem, RenewalMode, RenewalState, ResultadoDeComentario } from './renovaciones/renovaciones.ts'
+export type { RenewalFilter, RenewalItem, RenewalMode, RenewalStage, RenewalState, ResultadoDeComentario } from './renovaciones/renovaciones.ts'
 
 // T-0052: tareas.
 export {
