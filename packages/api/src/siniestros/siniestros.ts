@@ -7,6 +7,7 @@ import type {
   ClaimDetail,
   ClaimEventType,
   ClaimFilter,
+  ClaimLitigation,
   ClaimPage,
   ClaimRecord,
   ClaimScope,
@@ -25,6 +26,7 @@ import {
   isClaimEventType,
   listClaimRisks,
   listClaims,
+  setClaimLitigation,
   setClaimRequirementNotApplicable,
   updateClaim,
 } from '@del-campo/db'
@@ -39,6 +41,7 @@ export type {
   ClaimDetail,
   ClaimEventType,
   ClaimFilter,
+  ClaimLitigation,
   ClaimPage,
   ClaimRecord,
   ClaimScope,
@@ -67,6 +70,10 @@ export const denunciarSiniestro = async (principal: Principal, nuevo: NewClaim):
 
 export const guardarDatosDeSiniestro = async (principal: Principal, id: string, datos: ClaimData): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => updateClaim(ejecutor, id, datos))
+
+/** Pasa el siniestro a juicio o mediación, corrige sus datos o, con `null`, lo saca. */
+export const guardarJuicio = async (principal: Principal, id: string, juicio: ClaimLitigation | null): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => setClaimLitigation(ejecutor, id, juicio))
 
 export const marcarNoAplica = async (principal: Principal, requisito: string, noAplica: boolean): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => setClaimRequirementNotApplicable(ejecutor, requisito, noAplica))
