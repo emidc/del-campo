@@ -20,6 +20,7 @@ import {
   esTipoDeSiniestro,
   esUuid,
   guardarDatosDeSiniestro,
+  guardarJuicio,
   leerPrima,
   marcarNoAplica,
   marcarRequisito,
@@ -58,7 +59,7 @@ const conAviso = (id: string, aviso: string, ancla = ''): never =>
   redirect(`${ficha(id)}?aviso=${encodeURIComponent(aviso)}${ancla}`)
 
 /** Los motivos que la base o la API dan para una persona: se muestran tal cual. */
-const AVISABLES = /no se puede avanzar|de a una etapa|última etapa|primera etapa|Pago o rechazo/
+const AVISABLES = /no se puede avanzar|de a una etapa|última etapa|primera etapa|tiene que estar en Pago/
 
 const refrescar = (id: string): void => {
   revalidatePath(ficha(id))
@@ -182,6 +183,33 @@ export async function reabrir(form: FormData): Promise<void> {
   const id = texto(form, 'id')
   await consultar(cambiarEstadoGestion(principal, id, 'EN_CURSO', opcional(form, 'motivo')))
   refrescar(id)
+}
+
+/** Pasa el siniestro a juicio o mediación, o corrige sus datos. Uno cerrado se reabre. */
+export async function pasarAJuicio(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const desde = opcional(form, 'desde')
+  const proxima = opcional(form, 'proxima')
+  if (desde === null || !FECHA.test(desde) || (proxima !== null && !FECHA.test(proxima))) return conAviso(id, 'elegí una fecha válida para el juicio')
+  await consultar(
+    guardarJuicio(principal, id, {
+      since: desde,
+      lawyer: opcional(form, 'estudio')?.slice(0, 200) ?? null,
+      fileNumber: opcional(form, 'expediente')?.slice(0, 100) ?? null,
+      nextDate: proxima,
+    }),
+  )
+  refrescar(id)
+  redirect(ficha(id))
+}
+
+export async function sacarDeJuicio(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  await consultar(guardarJuicio(principal, id, null))
+  refrescar(id)
+  redirect(ficha(id))
 }
 
 /** Quién tiene que mover: nos toca, esperando a la compañía o al cliente. */

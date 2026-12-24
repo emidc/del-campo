@@ -37,6 +37,7 @@ const siniestro = (cambios: Partial<S> = {}): S =>
     status: 'EN_CURSO',
     documentationCompleteAt: null,
     insurerResponded: false,
+    litigation: null,
     claimNumber: null,
     policyNumber: '123-456',
     insurerName: 'Aseguradora Sintética',
@@ -89,6 +90,8 @@ describe('El próximo paso del siniestro', () => {
     assert.equal(proximoPaso(propio, '2026-12-24', false)?.que, 'Pedirle al asegurado: Copia de la denuncia policial')
     assert.equal(proximoPaso(siniestro({ case: { requirements: [] } as unknown as ClaimDetail['case'] }), '2026-12-24', false)?.que, 'Contarle al asegurado cómo va el siniestro')
     assert.equal(proximoPaso(siniestro({ status: 'CERRADA' }), '2026-12-24', false), null)
+    const enJuicio = { since: '2026-12-01', lawyer: null, fileNumber: null, nextDate: null }
+    assert.equal(proximoPaso(siniestro({ litigation: enJuicio }), '2026-12-24', false), null, 'en juicio no propone mails')
   })
 })
 
