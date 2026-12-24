@@ -6937,3 +6937,36 @@ button.valor-oculto__boton {
   cursor: pointer;
   font-weight: 600;
 }
+
+/* El próximo paso del siniestro, con su mail listo para revisar y enviar. */
+.proximo-paso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  border-left: 4px solid var(--acento);
+}
+
+.proximo-paso .boton--chico {
+  gap: 6px;
+}
+
+.proximo-paso--urgente {
+  border-left-color: #b84a4a;
+}
+
+.proximo-paso__rotulo {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--acento);
+}
+
+.proximo-paso__que {
+  margin: 2px 0;
+  font-size: 17px;
+  font-weight: 600;
+}

@@ -10,6 +10,10 @@ const config: NextConfig = {
   // del servidor.
   serverExternalPackages: ['postgres'],
 
+  // El mail de un siniestro sube sus adjuntos por una server action (el tope de Next es 1 MB
+  // y el de Vercel, 4,5 MB).
+  experimental: { serverActions: { bodySizeLimit: '4.5mb' } },
+
   // El build sí falla ante un error de tipos. El lint autoritativo, en cambio, es
   // `pnpm lint` en la raíz, que es donde viven los límites de módulo de R-25; Next 16 ya
   // no corre ESLint durante el build, así que no hay una segunda opinión que conciliar.

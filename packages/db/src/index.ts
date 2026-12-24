@@ -226,6 +226,8 @@ export type {
 export {
   CLAIM_EVENT_TYPES,
   CLAIM_EVENT_TYPE_LABELS,
+  DOCUMENTATION_DELIVERED_REQUIREMENT,
+  INSURER_RESPONSE_REQUIREMENT,
   claimTitle,
   cleanClaimDriveFolder,
   closeClaim,
