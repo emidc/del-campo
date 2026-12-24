@@ -6972,6 +6972,16 @@ button.valor-oculto__boton {
   gap: 6px;
 }
 
+.proximo-paso__aparte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--borde);
+}
+
 .proximo-paso--urgente {
   border-left-color: #b84a4a;
 }

@@ -16,7 +16,7 @@ import {
   type PedidoDeMailDeSiniestro,
   type ResultadoDeMailDeSiniestro,
 } from '../envios/siniestro.ts'
-import type { DestinatarioDeSiniestro } from '../siniestros/proximo-paso.ts'
+import type { DestinatarioDeSiniestro, MailAparte } from '../siniestros/proximo-paso.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { admissionConfig, sessionConfig } from '../session/config.ts'
@@ -304,11 +304,12 @@ export const prepararMailDeSiniestro = (
   principal: Principal,
   siniestroId: string,
   para: DestinatarioDeSiniestro | null,
+  aparte: MailAparte | null = null,
   env: Env = process.env,
 ): Promise<MailDeSiniestro> => {
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
-  return prepararMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, siniestroId, para)
+  return prepararMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, siniestroId, para, aparte)
 }
 
 /** Envía el mail de un siniestro desde el Gmail de quien está en sesión. */
