@@ -105,7 +105,11 @@ describe('El mail del paso', () => {
     assert.match(auto.cuerpo, /Si participó otro vehículo:\n1\) Compañía de seguro/)
     assert.match(auto.cuerpo, /Saludos,\nPilar Sintética\nDel Campo Broker$/)
     const robo = mailDe(con(0, { eventType: 'ROBO', risk: 'Combinado familiar' }), 'ASEGURADO')
-    assert.match(robo.cuerpo, /Denuncia policial o de fiscalía/)
+    assert.match(robo.cuerpo, /Denuncia policial o de fiscalía, con la misma dirección exacta/)
+    assert.match(robo.cuerpo, /persona de contacto, para coordinar la inspección/)
+    const cristal = mailDe(con(0, { eventType: 'CRISTALES' }), 'ASEGURADO')
+    assert.match(cristal.cuerpo, /qué cristal se rompió/)
+    assert.match(cristal.cuerpo, /Foto del carnet de conducir/)
     assert.doesNotMatch(robo.cuerpo, /vehículo/)
   })
 
@@ -117,6 +121,7 @@ describe('El mail del paso', () => {
   it('el primer pedido de un robo lleva la lista del liquidador; el recordatorio, sólo lo que falta', () => {
     const robo = { stage: 'DOCUMENTACION', eventType: 'ROBO', risk: 'Integral de comercio' } as const
     assert.match(mailDe(con(3, robo), 'ASEGURADO').cuerpo, /Facturas de compra de lo robado/)
+    assert.match(mailDe(con(3, robo), 'ASEGURADO').cuerpo, /CBU de una cuenta en pesos/)
     assert.match(mailDe(con(5, robo), 'ASEGURADO').cuerpo, /nos está faltando:\n\n1\) Presupuesto o detalle de daños\n\n/)
   })
 

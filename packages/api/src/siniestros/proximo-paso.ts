@@ -170,9 +170,15 @@ const numerada = (lista: readonly string[]): string[] => lista.map((l, i) => `${
 /** Lo que hace falta para cargar la denuncia, según el tipo de siniestro. */
 const datosParaDenunciar = (s: Siniestro): string[] => {
   const comunes = ['Día y hora en que ocurrió', 'Lugar, con dirección detallada y código postal']
-  const contacto = 'Celular y correo de la persona de contacto'
+  const contacto = 'Nombre, celular y correo de la persona de contacto'
   if (s.eventType === 'CRISTALES')
-    return numerada([...comunes, esDeAuto(s) ? 'Foto del cristal dañado, donde se vea la patente' : 'Foto del cristal dañado', 'Dónde querés hacer el cambio', contacto])
+    return numerada([
+      ...comunes,
+      'Cómo ocurrió y qué cristal se rompió (si es una ventanilla, de qué lado)',
+      ...(esDeAuto(s) ? ['Foto del cristal dañado, donde se vea la patente', 'Foto del carnet de conducir'] : ['Foto del cristal dañado']),
+      'Dónde querés hacer el cambio',
+      contacto,
+    ])
   if (esDeAuto(s) && s.eventType !== 'ROBO')
     return [
       ...numerada([
@@ -193,8 +199,8 @@ const datosParaDenunciar = (s: Siniestro): string[] => {
   return numerada([
     ...comunes,
     'Relato breve de lo que ocurrió',
-    ...(s.eventType === 'ROBO' ? ['Denuncia policial o de fiscalía', 'Detalle de lo robado'] : ['Fotos donde se vea el daño']),
-    contacto,
+    ...(s.eventType === 'ROBO' ? ['Denuncia policial o de fiscalía, con la misma dirección exacta que nos pasás a nosotros', 'Detalle de lo robado'] : ['Fotos donde se vea el daño']),
+    `${contacto}, para coordinar la inspección`,
   ])
 }
 
@@ -202,7 +208,7 @@ const PEDIDO = 'Pedido de documentación enviado al asegurado'
 
 /** Lo que falta de Documentación. En el primer pedido de un robo en un local o vivienda, la lista que piden los liquidadores. */
 const loQueFalta = (s: Siniestro, primerPedido: boolean): string[] => {
-  const cbu = 'Constancia de CBU a nombre del titular de la póliza, descargada del Home Banking'
+  const cbu = 'Constancia de CBU de una cuenta en pesos a nombre del titular de la póliza, descargada del Home Banking'
   if (primerPedido && s.eventType === 'ROBO' && !esDeAuto(s))
     return numerada([
       'Presupuestos de reparación de los daños, con materiales y mano de obra por separado',
@@ -267,7 +273,7 @@ export const mailDelPaso = (
           ...numerada([
             'Tu aceptación de la liquidación',
             'El correo donde querés recibir el código (token) para firmar, si la compañía lo pide',
-            'Constancia de CBU a nombre del titular, descargada del Home Banking',
+            'Constancia de CBU de una cuenta en pesos a nombre del titular, descargada del Home Banking',
           ]),
           '',
           'Si algo no te cierra, lo vemos juntos antes de responderle a la compañía.',
