@@ -192,6 +192,32 @@ export {
   updatePortalAccess,
 } from './portal-access.ts'
 export type { CleanPortalAccessResult, PortalAccess, PortalAccessData, PortalAccessInput, PortalAccessProblem } from './portal-access.ts'
+// Gestores de cada compañía (0067).
+export {
+  FREE_MAIL_DOMAINS,
+  addInsurerHandler,
+  cleanInsurerHandler,
+  deleteInsurerHandler,
+  listHandlersOfClaim,
+  listInsurerHandlers,
+  mergeHandlerSuggestions,
+  nameFromAddress,
+  splitContact,
+  suggestInsurerHandlers,
+  updateInsurerHandler,
+} from './insurer-handler.ts'
+export type {
+  CleanInsurerHandlerResult,
+  HandlerFromClaimContact,
+  HandlerFromEmail,
+  HandlersOfClaim,
+  InsurerHandler,
+  InsurerHandlerData,
+  InsurerHandlerInput,
+  InsurerHandlerProblem,
+  InsurerHandlerSuggestion,
+  SaveInsurerHandlerResult,
+} from './insurer-handler.ts'
 
 // Medios de pago de los clientes (0057).
 export {

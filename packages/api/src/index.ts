@@ -400,6 +400,9 @@ export {
   revelarContrasena,
 } from './clientes/portales.ts'
 export type { AccesosDeCompania, DatosDeAcceso, PortalAccess, ResultadoDeAcceso, Revelacion } from './clientes/portales.ts'
+// Gestores de cada compañía (0067).
+export { MENSAJE_DE_GESTOR, eliminarGestor, gestoresDeCompania, gestoresDelSiniestro, guardarGestor } from './clientes/gestores.ts'
+export type { DatosDeGestor, GestoresDeCompania, HandlersOfClaim, InsurerHandler, InsurerHandlerSuggestion, ResultadoDeGestor } from './clientes/gestores.ts'
 
 // Medios de pago de los clientes (0057).
 export {

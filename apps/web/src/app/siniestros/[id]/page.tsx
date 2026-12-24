@@ -12,6 +12,7 @@ import {
   ROLES_DE_INTERLOCUTOR,
   TIPOS_DE_SINIESTRO,
   candidatosAInterlocutor,
+  gestoresDelSiniestro,
   companiasActivas,
   correosDeGestion,
   integrantesAsignables,
@@ -124,7 +125,7 @@ export default async function SiniestroPage({
   const pedidos = await searchParams
   const aviso = typeof pedidos.aviso === 'string' ? pedidos.aviso.slice(0, 300) : null
   const etapaPedida = typeof pedidos.etapa === 'string' ? pedidos.etapa : undefined
-  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos, riesgos, candidatos] = await consultar(
+  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos, riesgos, candidatos, deLaCompania] = await consultar(
     Promise.all([
       latestBatch(principal),
       siniestro(principal, id),
@@ -136,6 +137,7 @@ export default async function SiniestroPage({
       correosDeGestion(principal, id),
       riesgosDeSiniestro(principal),
       candidatosAInterlocutor(principal, id),
+      gestoresDelSiniestro(principal, id),
     ]),
   )
   if (s === null) notFound()
@@ -1010,6 +1012,8 @@ export default async function SiniestroPage({
                   candidatos={candidatos}
                   grupos={{ CLIENTE: 'Del cliente', ...CATEGORIAS_DE_PROVEEDOR }}
                   integrantes={integrantes}
+                  compania={deLaCompania.company === null ? null : { partyId: deLaCompania.company.partyId, nombre: deLaCompania.company.name }}
+                  gestores={deLaCompania.handlers.map((g) => ({ id: g.id, nombre: g.name, telefono: g.phone, mail: g.email }))}
                 />
               </details>
             ) : null}

@@ -30,6 +30,7 @@ import {
   automotoresDeCliente,
   ubicacionesDeCliente,
   accesosDeCompania,
+  gestoresDeCompania,
   portalesConClave,
   CARD_BRAND_LABELS,
   CARD_BRANDS,
@@ -72,6 +73,7 @@ import {
 import type { NotaDeFicha } from './Notas'
 import { NuevaNota, TarjetaDeNota } from './Notas'
 import { TarjetaDePortal } from './PortalDeCompania'
+import { TarjetaDeGestores } from './GestoresDeCompania'
 import { TarjetaDeMediosDePago } from './MediosDePago'
 import { FilaDeAutomotor, NuevoAutomotor } from '@/app/_automotores/Automotores'
 import { DireccionEditable, FilaDeUbicacion, NuevaUbicacion } from './Direccion'
@@ -467,6 +469,18 @@ export default async function PartePage({
                 <AccesosAlPortal principal={principal} parte={vista.partyId} />
               </Suspense>
             ) : null}
+            {proveedor?.category === 'COMPANIA' ? (
+              <Suspense
+                fallback={
+                  <section className="tarjeta">
+                    <h2>Gestores</h2>
+                    <p className="meta">Cargando…</p>
+                  </section>
+                }
+              >
+                <GestoresDeLaCompania principal={principal} parte={vista.partyId} />
+              </Suspense>
+            ) : null}
             {esEmpresa || vista.contacts.length > 0 ? (
               <section className="tarjeta">
                 <div className="encabezado-tarjeta">
@@ -809,6 +823,26 @@ async function AccesosAlPortal({ principal, parte }: { readonly principal: Princ
           a.passwordChangedAt === null
             ? null
             : `Contraseña cambiada el ${instante(a.passwordChangedAt)}${a.passwordChangedBy === null ? '' : ` por ${a.passwordChangedBy}`}`,
+      }))}
+    />
+  )
+}
+
+/** «Gestores» de una compañía, con los que aparecen en sus siniestros y todavía no están cargados. */
+async function GestoresDeLaCompania({ principal, parte }: { readonly principal: Principal; readonly parte: string }) {
+  const { gestores, sugeridos } = await consultar(gestoresDeCompania(principal, parte))
+  return (
+    <TarjetaDeGestores
+      parte={parte}
+      gestores={gestores.map((g) => ({ id: g.id, nombre: g.name, telefono: g.phone, mail: g.email }))}
+      sugeridos={sugeridos.map((s) => ({
+        nombre: s.name,
+        telefono: s.phone,
+        mail: s.email,
+        detalle: [
+          s.claims === 1 ? 'En 1 siniestro' : `En ${String(s.claims)} siniestros`,
+          `último el ${fecha(s.lastSeen.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Mendoza' }))}`,
+        ].join(' · '),
       }))}
     />
   )
