@@ -18,6 +18,8 @@ import {
   integrantesDelEquipo,
   interlocutores,
   latestBatch,
+  NOMBRES_DE_DESTINATARIO,
+  proximoPaso,
   riesgosDeSiniestro,
   siniestro,
   tareas,
@@ -54,6 +56,7 @@ import {
 } from '../acciones'
 import { CasillaDeRequisito } from '../CasillaDeRequisito'
 import { CopiarTexto } from '../CopiarTexto'
+import { MailDelPaso } from '../MailDelPaso'
 import {
   DIAS_POR_VENCER,
   ESPERAS,
@@ -143,6 +146,7 @@ export default async function SiniestroPage({
   const anterior = CLAIM_STAGES[actual - 1]
   const plazo = plazoDeLaCompania(s, hoy)
   const espera = esperaDe(s.status)
+  const paso = proximoPaso(s, hoy, contactos.some((k) => k.role === 'LIQUIDADOR'))
   const evento = s.eventType === null ? 'Siniestro' : TIPOS_DE_SINIESTRO[s.eventType]
   // Un siniestro traído de Zoho que nadie tocó todavía: su etapa salió de los tildes de Zoho.
   // Las notas traídas de Zoho tienen su fecha de Zoho, anterior a la importación.
@@ -366,6 +370,21 @@ export default async function SiniestroPage({
 
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
+          {paso === null ? null : (
+            <section className={paso.plazoVencido ? 'tarjeta proximo-paso proximo-paso--urgente' : 'tarjeta proximo-paso'} aria-labelledby="titulo-paso">
+              <div>
+                <h2 id="titulo-paso" className="proximo-paso__rotulo">
+                  Próximo paso
+                </h2>
+                <p className="proximo-paso__que">{paso.que}</p>
+                <p className="meta">
+                  Mail a {NOMBRES_DE_DESTINATARIO[paso.para].toLocaleLowerCase('es')}
+                  {paso.requisito === null ? null : ` · por «${paso.requisito.nombre}»`}
+                </p>
+              </div>
+              <MailDelPaso siniestro={s.id} boton="Revisar y enviar el mail" />
+            </section>
+          )}
           <section className="tarjeta" aria-labelledby="etapas">
             <h2 id="etapas">Etapas</h2>
 

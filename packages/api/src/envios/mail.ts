@@ -347,13 +347,13 @@ export type Redaccion =
   | { readonly estado: Impedimento }
   | { readonly asunto: string; readonly cuerpo: string; readonly cuota: CuotaAvisada | null }
 
-const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
+export const motivoDe = (error: unknown): string => (error instanceof Error ? `${error.name}: ${error.message}` : 'error')
 
 /**
  * Las direcciones del Gmail de la casilla, la predeterminada primero, cada una con su firma;
  * `null` si no se pudieron leer.
  */
-const remitentesDe = async (gmail: Gmail): Promise<readonly Remitente[] | null> => {
+export const remitentesDe = async (gmail: Gmail): Promise<readonly Remitente[] | null> => {
   try {
     const alias = await gmail.alias()
     return [...alias.filter((a) => a.predeterminado), ...alias.filter((a) => !a.predeterminado)].map((a) => {
@@ -367,9 +367,9 @@ const remitentesDe = async (gmail: Gmail): Promise<readonly Remitente[] | null> 
 }
 
 /** Sin los alias, el mail sale de la casilla y sin firma: el texto lleva el nombre. */
-const soloLaCasilla = (direccion: string): readonly Remitente[] => [{ direccion, nombre: '', firma: null }]
+export const soloLaCasilla = (direccion: string): readonly Remitente[] => [{ direccion, nombre: '', firma: null }]
 
-const mismaDireccion = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+export const mismaDireccion = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 type MotivoDeDrive = 'RECONECTAR' | 'NO_ES_ARCHIVO' | 'SIN_ACCESO'
 
@@ -553,12 +553,14 @@ export const compartirPoliza = async (
  * Lo mejor posible: el mail ya salió. La etiqueta va primero, así, si guardar falla, la
  * próxima copia de la casilla lo trae igual.
  */
-const guardarEnviado = async (
+export const guardarEnviado = async (
   deps: Dependencias,
   gmail: Gmail,
   casilla: Casilla,
   gmailThreadId: string,
   clienteId: string,
+  /** La gestión o el siniestro al que va el hilo, si sale desde su ficha. */
+  gestionId: string | null = null,
 ): Promise<string | null> => {
   await gmail.etiquetarHilo(gmailThreadId, [casilla.labelId], []).catch((error: unknown) => {
     console.error(`[envios] no se puso la etiqueta: ${motivoDe(error)}`)
@@ -572,8 +574,10 @@ const guardarEnviado = async (
   // direcciones lleven a otro cliente (el mail de una persona lleva a su empresa) o a ninguno.
   await deps.sql`
     update communication.email_thread
-    set party_id = ${clienteId}, linked_at = now(), linked_by_user_id = ${casilla.userId}
-    where id = ${fuente.hilo} and (party_id is distinct from ${clienteId} or linked_by_user_id is null)`
+    set party_id = ${clienteId}, linked_at = now(), linked_by_user_id = ${casilla.userId},
+        service_case_id = coalesce(${gestionId}::uuid, service_case_id)
+    where id = ${fuente.hilo}
+      and (party_id is distinct from ${clienteId} or linked_by_user_id is null or ${gestionId}::uuid is not null)`
   return fuente.hilo
 }
 

@@ -232,6 +232,9 @@ export type {
   ClaimSummary,
   NewClaim,
 } from './siniestros/siniestros.ts'
+export { DESTINATARIOS_DE_SINIESTRO, NOMBRES_DE_DESTINATARIO, esDestinatarioDeSiniestro, proximoPaso } from './siniestros/proximo-paso.ts'
+export type { DestinatarioDeSiniestro, ProximoPaso } from './siniestros/proximo-paso.ts'
+export type { MailDeSiniestro, OpcionDeDestinatario, ResultadoDeMailDeSiniestro } from './envios/siniestro.ts'
 
 // C4-03b: los riesgos de una empresa, leídos de Risk OS con el token entre contextos (D-0071).
 export { leerCuerpo, riesgosDeEmpresa } from './riesgos/cliente.ts'
@@ -536,6 +539,7 @@ export {
   enviarMailDeMomento,
   enviarMailDePago,
   enviarMailDeRenovacion,
+  enviarMailDeSiniestro,
   enviosDePolizas,
   estadoEnCalendar,
   guardarCorreoReciente,
@@ -544,6 +548,7 @@ export {
   prepararMailDeMomento,
   prepararMailDePago,
   prepararMailDeRenovacion,
+  prepararMailDeSiniestro,
   quitarDeCalendar,
   quitarHilo,
   tareaDeCorreo,
