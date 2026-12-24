@@ -87,7 +87,12 @@ export interface PedidoDeMailDeSiniestro {
 export const ADJUNTOS_DE_SINIESTRO_MAXIMO = 4 * 1024 * 1024
 
 export type ResultadoDeMailDeSiniestro =
-  | { readonly estado: 'ENVIADO'; readonly hiloId: string | null }
+  | {
+      readonly estado: 'ENVIADO'
+      readonly hiloId: string | null
+      /** Lo que no se pudo registrar aunque el mail salió: el correo en el siniestro, o la actividad con el requisito. */
+      readonly sinRegistrar: readonly ('CORREO' | 'ACTIVIDAD')[]
+    }
   | {
       readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' | 'DESTINATARIO' | 'TEXTO' | 'ERROR' | 'INCIERTO' | 'REMITENTE' | 'ADJUNTOS'
     }
@@ -280,7 +285,7 @@ export const enviarMailDeSiniestroCon = async (
   )
   const contactos = leido.contactos.filter((k) => ROLES[pedido.destinatario].includes(k.role) && mailsDe(k).some((m) => para.includes(m)))
   const requisito = siniestro.case.requirements.find((r) => r.id === pedido.cumplir && r.doneAt === null)
-  await conDatos(deps.sql, principal, async (tx) => {
+  const anotado = await conDatos(deps.sql, principal, async (tx) => {
     await tx`
       insert into service_case_event (service_case_id, kind, body, author_user_id)
       values (${siniestro.id}, 'NOTA',
@@ -292,8 +297,12 @@ export const enviarMailDeSiniestroCon = async (
         where id = any(${contactos.map((k) => k.id)}::uuid[])`
     await tx`update service_case set updated_at = now() where id = ${siniestro.id}`
     if (requisito !== undefined) await setClaimRequirementDone(tx, requisito.id, true)
-  }).catch((error: unknown) => {
-    console.error(`[envios] el mail del siniestro salió pero no se anotó: ${motivoDe(error)}`)
-  })
-  return { estado: 'ENVIADO', hiloId }
+  }).then(
+    () => true,
+    (error: unknown) => {
+      console.error(`[envios] el mail del siniestro salió pero no se anotó: ${motivoDe(error)}`)
+      return false
+    },
+  )
+  return { estado: 'ENVIADO', hiloId, sinRegistrar: [...(hiloId === null ? (['CORREO'] as const) : []), ...(anotado ? [] : (['ACTIVIDAD'] as const))] }
 }

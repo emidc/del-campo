@@ -23,6 +23,8 @@ export const NOMBRES_DE_DESTINATARIO: Readonly<Record<DestinatarioDeSiniestro, s
 export const esDestinatarioDeSiniestro = (valor: unknown): valor is DestinatarioDeSiniestro =>
   typeof valor === 'string' && (DESTINATARIOS_DE_SINIESTRO as readonly string[]).includes(valor)
 
+export type CumpleAlEnviar = 'SI' | 'A_CONFIRMAR' | 'NO'
+
 /** Qué hay que hacer y a quién escribirle. */
 export interface ProximoPaso {
   /** Lo que hay que hacer, en una frase: «Presentar la denuncia a la compañía». */
@@ -30,8 +32,12 @@ export interface ProximoPaso {
   readonly para: DestinatarioDeSiniestro
   /** El requisito pendiente que lo motiva; `null` si no hay ninguno. */
   readonly requisito: { readonly id: string; readonly nombre: string } | null
-  /** Enviar el mail cumple el requisito (por ejemplo, «Pedido de documentación enviado»): el modal ofrece tildarlo. */
-  readonly cumpleAlEnviar: boolean
+  /**
+   * Si el modal ofrece marcar el requisito al enviar. `SI`: el mail es el requisito («Pedido de
+   * documentación enviado») y va tildado. `A_CONFIRMAR`: el mail solo no lo prueba (la denuncia se
+   * carga en la web; la entrega completa arranca los 30 días de la compañía) y va sin tildar.
+   */
+  readonly cumpleAlEnviar: CumpleAlEnviar
   /** Se resuelve adentro de Del Campo: la ficha lo muestra sin ofrecer un mail. */
   readonly interno: boolean
   /** Venció el plazo de la compañía para pronunciarse (art. 56, Ley 17.418). */
@@ -61,23 +67,23 @@ type Siniestro = Pick<
 interface Plantilla {
   readonly que: string
   readonly para: DestinatarioDeSiniestro | 'LIQUIDADOR_O_GESTOR'
-  readonly cumpleAlEnviar: boolean
+  readonly cumpleAlEnviar: CumpleAlEnviar
   readonly interno?: boolean
 }
 
 const PASOS: Readonly<Record<string, Plantilla>> = {
-  'Contacto del asegurado verificado': { que: 'Pedirle al asegurado los datos para la denuncia', para: 'ASEGURADO', cumpleAlEnviar: false },
-  'Cobertura financiera verificada': { que: 'Verificar que la póliza esté al día', para: 'GESTOR', cumpleAlEnviar: false, interno: true },
-  'Denuncia presentada a la compañía': { que: 'Cargar la denuncia en la web de la compañía y escribirle al gestor', para: 'GESTOR', cumpleAlEnviar: true },
-  'Pedido de documentación enviado al asegurado': { que: 'Pedirle la documentación al asegurado', para: 'ASEGURADO', cumpleAlEnviar: true },
-  'Fotos o constancias del daño': { que: 'Pedirle al asegurado las fotos del daño', para: 'ASEGURADO', cumpleAlEnviar: false },
-  'Presupuesto o detalle de daños': { que: 'Pedirle al asegurado el presupuesto', para: 'ASEGURADO', cumpleAlEnviar: false },
-  [DOCUMENTATION_DELIVERED_REQUIREMENT]: { que: 'Entregar la documentación completa', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: true },
-  'Inspección o peritaje realizado': { que: 'Coordinar la inspección', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: false },
-  [INSURER_RESPONSE_REQUIREMENT]: { que: 'Pedir la liquidación', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: false },
-  'Liquidación aceptada por el asegurado': { que: 'Pasarle la liquidación al asegurado para que la acepte', para: 'ASEGURADO', cumpleAlEnviar: false },
-  'Indemnización transferida por la compañía': { que: 'Pedir la fecha de pago', para: 'GESTOR', cumpleAlEnviar: false },
-  'Asegurado recibió la indemnización': { que: 'Confirmar con el asegurado que cobró', para: 'ASEGURADO', cumpleAlEnviar: false },
+  'Contacto del asegurado verificado': { que: 'Pedirle al asegurado los datos para la denuncia', para: 'ASEGURADO', cumpleAlEnviar: 'NO' },
+  'Cobertura financiera verificada': { que: 'Verificar que la póliza esté al día', para: 'GESTOR', cumpleAlEnviar: 'NO', interno: true },
+  'Denuncia presentada a la compañía': { que: 'Cargar la denuncia en la web de la compañía y escribirle al gestor', para: 'GESTOR', cumpleAlEnviar: 'A_CONFIRMAR' },
+  'Pedido de documentación enviado al asegurado': { que: 'Pedirle la documentación al asegurado', para: 'ASEGURADO', cumpleAlEnviar: 'SI' },
+  'Fotos o constancias del daño': { que: 'Pedirle al asegurado las fotos del daño', para: 'ASEGURADO', cumpleAlEnviar: 'NO' },
+  'Presupuesto o detalle de daños': { que: 'Pedirle al asegurado el presupuesto', para: 'ASEGURADO', cumpleAlEnviar: 'NO' },
+  [DOCUMENTATION_DELIVERED_REQUIREMENT]: { que: 'Entregar la documentación completa', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: 'A_CONFIRMAR' },
+  'Inspección o peritaje realizado': { que: 'Coordinar la inspección', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: 'NO' },
+  [INSURER_RESPONSE_REQUIREMENT]: { que: 'Pedir la liquidación', para: 'LIQUIDADOR_O_GESTOR', cumpleAlEnviar: 'NO' },
+  'Liquidación aceptada por el asegurado': { que: 'Pasarle la liquidación al asegurado para que la acepte', para: 'ASEGURADO', cumpleAlEnviar: 'NO' },
+  'Indemnización transferida por la compañía': { que: 'Pedir la fecha de pago', para: 'GESTOR', cumpleAlEnviar: 'NO' },
+  'Asegurado recibió la indemnización': { que: 'Confirmar con el asegurado que cobró', para: 'ASEGURADO', cumpleAlEnviar: 'NO' },
 }
 
 const pendientes = (s: Siniestro, etapa: ClaimStage) => s.case.requirements.filter((r) => r.stage === etapa && r.doneAt === null)
@@ -107,19 +113,19 @@ export const proximoPaso = (s: Siniestro, hoy: string, liquidador: boolean): Pro
       que: 'Reclamar la respuesta de la compañía: venció su plazo',
       para: aLaCompania,
       requisito: respuesta === undefined ? null : { id: respuesta.id, nombre: respuesta.name },
-      cumpleAlEnviar: false,
+      cumpleAlEnviar: 'NO',
       interno: false,
       plazoVencido: true,
     }
   }
   if (primero === undefined)
-    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: false, interno: false, plazoVencido: false }
+    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: 'NO', interno: false, plazoVencido: false }
   const plantilla = PASOS[primero.name]
   return {
     que: plantilla?.que ?? `Pedirle al asegurado: ${primero.name}`,
     para: plantilla === undefined ? 'ASEGURADO' : plantilla.para === 'LIQUIDADOR_O_GESTOR' ? aLaCompania : plantilla.para,
     requisito: { id: primero.id, nombre: primero.name },
-    cumpleAlEnviar: plantilla?.cumpleAlEnviar ?? false,
+    cumpleAlEnviar: plantilla?.cumpleAlEnviar ?? 'NO',
     interno: plantilla?.interno ?? false,
     plazoVencido: false,
   }

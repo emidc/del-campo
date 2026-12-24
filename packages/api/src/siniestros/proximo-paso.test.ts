@@ -60,7 +60,7 @@ describe('El próximo paso del siniestro', () => {
 
     const denuncia = proximoPaso(siniestro({ case: { requirements: FABRICA(2) } as unknown as ClaimDetail['case'] }), '2026-12-24', false)
     assert.equal(denuncia?.para, 'GESTOR')
-    assert.equal(denuncia.cumpleAlEnviar, true)
+    assert.equal(denuncia.cumpleAlEnviar, 'A_CONFIRMAR', 'el mail no prueba que se cargó en la web')
   })
 
   it('manda los pasos de la compañía al liquidador si hay uno', () => {

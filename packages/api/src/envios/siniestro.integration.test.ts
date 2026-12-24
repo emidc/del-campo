@@ -141,6 +141,7 @@ describe('El mail del próximo paso del siniestro', () => {
         adjuntos: [{ nombre: 'denuncia.pdf', tipo: 'application/pdf', contenido: Buffer.from('pdf') }],
       })
       assert.equal(resultado.estado, 'ENVIADO')
+      assert.deepEqual(resultado.sinRegistrar, [])
       assert.deepEqual(gmail.enviados, [{ para: 'laura@aseguradora.test', asunto: 'Denuncia de siniestro', cuerpo: 'Hola, Laura.\r\nTe paso la denuncia.', adjuntos: [{ nombre: 'denuncia.pdf', tipo: 'application/pdf', contenido: 'pdf' }] }])
 
       const [hilo] = await tx<{ party_id: string; service_case_id: string }[]>`
@@ -154,6 +155,40 @@ describe('El mail del próximo paso del siniestro', () => {
       assert.ok(eventos.some((e) => e.kind === 'REQUISITO' && e.body === 'Cumplido: Denuncia presentada a la compañía'))
       const [k] = await tx<{ hoy: boolean }[]>`select last_contact_on = current_date as hoy from service_case_contact where id = ${m.gestora}`
       assert.equal(k?.hoy, true, 'el último contacto de la gestora es hoy')
+    })
+  })
+
+  it('sin marcar el requisito, el mail queda anotado y el requisito sigue pendiente', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const pedido = { siniestroId: m.caso, destinatario: 'GESTOR' as const, para: ['laura@aseguradora.test'], asunto: 'Denuncia', cuerpo: 'Texto', cumplir: null }
+      const resultado = await enviarMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), pedido)
+      assert.equal(resultado.estado, 'ENVIADO')
+      const [r] = await tx<{ pendiente: boolean }[]>`select done_at is null as pendiente from service_case_requirement where id = ${m.denuncia}`
+      assert.equal(r?.pendiente, true)
+      const notas = await tx`select 1 from service_case_event where service_case_id = ${m.caso} and kind = 'NOTA'`
+      assert.equal(notas.length, 1)
+    })
+  })
+
+  it('si el mail sale y no se puede registrar, dice que salió y qué quedó sin registrar', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(PILAR)
+      gmail.hilo = () => Promise.reject(new Error('Gmail no devolvió el hilo'))
+      await tx`alter table service_case_event add constraint prueba_sin_notas check (kind <> 'NOTA') not valid`
+      const resultado = await enviarMailDeSiniestroCon(dependencias(tx, gmail), principal(PILAR), {
+        siniestroId: m.caso,
+        destinatario: 'GESTOR',
+        para: ['laura@aseguradora.test'],
+        asunto: 'Denuncia',
+        cuerpo: 'Texto',
+        cumplir: m.denuncia,
+      })
+      assert.deepEqual(resultado, { estado: 'ENVIADO', hiloId: null, sinRegistrar: ['CORREO', 'ACTIVIDAD'] })
+      assert.equal(gmail.enviados.length, 1, 'salió una sola vez')
+      const [r] = await tx<{ pendiente: boolean }[]>`select done_at is null as pendiente from service_case_requirement where id = ${m.denuncia}`
+      assert.equal(r?.pendiente, true)
     })
   })
 

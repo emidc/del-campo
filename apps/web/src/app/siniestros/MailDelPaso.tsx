@@ -39,7 +39,9 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
   const [mail, setMail] = useState<MailDeSiniestroPreparado | null>(null)
   const [texto, setTexto] = useState({ de: '', asunto: '', cuerpo: '' })
   const [para, setPara] = useState<readonly string[]>([])
-  const [cumplir, setCumplir] = useState(true)
+  const [cumplir, setCumplir] = useState(false)
+  // El mail salió pero no quedó registrado: se avisa y no se ofrece enviarlo otra vez.
+  const [aviso, setAviso] = useState<string | null>(null)
   // En el estado, para poder sumar de a varios y quitar uno.
   const [adjuntos, setAdjuntos] = useState<readonly File[]>([])
   const [estado, enviar, enviando] = useActionState<ResultadoDelMailDelPaso, FormData>(enviarMailDelPaso, null)
@@ -47,6 +49,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
 
   const cerrar = () => {
     setAbierto(false)
+    if (aviso !== null) router.refresh()
   }
 
   useEffect(() => {
@@ -55,6 +58,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
       return
     }
     setAdjuntos([])
+    setAviso(null)
     if (dialogo.current?.open !== true) dialogo.current?.showModal()
     let vigente = true
     setMail(null)
@@ -66,7 +70,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
           const mails = preparado.opciones.find((o) => o.destinatario === preparado.para)?.mails ?? []
           setPara(mails.length === 0 ? [''] : mails)
           setTexto({ de: preparado.de[0]?.direccion ?? '', asunto: preparado.asunto, cuerpo: preparado.cuerpo })
-          setCumplir(true)
+          setCumplir(preparado.paso.cumpleAlEnviar === 'SI')
         }
       },
       () => {
@@ -80,8 +84,10 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
 
   useEffect(() => {
     if (estado !== ultimo.current && estado?.ok === true) {
-      setAbierto(false)
-      router.refresh()
+      if (estado.aviso === null) {
+        setAbierto(false)
+        router.refresh()
+      } else setAviso(estado.aviso)
     }
     ultimo.current = estado
   }, [estado, router])
@@ -89,7 +95,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
   const listo = mail?.estado === 'LISTO' ? mail : null
   const remitente = listo === null ? null : (listo.de.find((r) => r.direccion === texto.de) ?? listo.de[0] ?? null)
   const opcion = listo?.opciones.find((o) => o.destinatario === listo.para)
-  const ofreceCumplir = listo !== null && listo.paso.cumpleAlEnviar && listo.paso.requisito !== null && listo.para === listo.paso.para
+  const ofreceCumplir = listo !== null && listo.paso.cumpleAlEnviar !== 'NO' && listo.paso.requisito !== null && listo.para === listo.paso.para
 
   const pasado = adjuntos.reduce((n, a) => n + a.size, 0) > ADJUNTOS_MAXIMO
   // El texto dice que va algo adjunto y no se eligió ningún archivo.
@@ -115,7 +121,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
             // y tras un envío fallido «A quién» mostraba otro destinatario.
             onSubmit={(e) => {
               e.preventDefault()
-              if (enviando) return
+              if (enviando || aviso !== null) return
               const form = new FormData(e.currentTarget)
               for (const a of adjuntos) form.append('adjuntos', a)
               startTransition(() => {
@@ -321,13 +327,21 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
                         setCumplir(e.target.checked)
                       }}
                     />
-                    <span>Al enviar, marcar cumplido «{mail.paso.requisito?.nombre}»</span>
+                    <span>
+                      {mail.paso.cumpleAlEnviar === 'SI' ? 'Al enviar, marcar cumplido' : 'Ya está hecho: al enviar, marcar cumplido'} «
+                      {mail.paso.requisito?.nombre}»
+                    </span>
                   </label>
                 ) : null}
                 <p className="meta">
                   Cambiar «A quién» vuelve a cargar el texto. El mail sale de tu Gmail y queda en los correos del siniestro y en su actividad.
                 </p>
               </>
+            )}
+            {aviso === null ? null : (
+              <p className="estado estado--aviso" role="alert">
+                {aviso}
+              </p>
             )}
             {estado?.ok === false ? (
               <p className="estado estado--aviso" role="alert">
@@ -336,9 +350,9 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
             ) : null}
             <div className="fila fila--fin">
               <button type="button" className="boton boton--secundario" onClick={cerrar}>
-                Cancelar
+                {aviso === null ? 'Cancelar' : 'Cerrar'}
               </button>
-              {listo === null ? null : (
+              {listo === null || aviso !== null ? null : (
                 <button type="submit" className="boton" disabled={pasado || enviando} aria-busy={enviando}>
                   {enviando ? 'Enviando…' : 'Enviar'}
                 </button>

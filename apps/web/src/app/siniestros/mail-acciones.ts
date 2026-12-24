@@ -36,7 +36,16 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeMailDeSiniestro['estado'], 'ENV
   REMITENTE: 'La dirección elegida en «De» ya no está en tu Gmail. Cerrá y volvé a abrir el envío.',
 }
 
-export type ResultadoDelMailDelPaso = null | { readonly ok: true } | { readonly ok: false; readonly error: string }
+/** El mail salió y algo no quedó registrado: qué falta anotar, sin invitar a enviarlo otra vez. */
+const avisoDeRegistro = (falta: readonly ('CORREO' | 'ACTIVIDAD')[]): string | null => {
+  if (falta.length === 0) return null
+  const que = falta.includes('ACTIVIDAD')
+    ? 'no quedó anotado en la actividad ni se marcó ningún requisito: anotalo a mano'
+    : 'no quedó en los correos del siniestro; el envío sí figura en la actividad'
+  return `El mail salió: no lo envíes de nuevo. En Broker OS ${que}. Lo encontrás en tus Enviados de Gmail.`
+}
+
+export type ResultadoDelMailDelPaso = null | { readonly ok: true; readonly aviso: string | null } | { readonly ok: false; readonly error: string }
 
 export async function enviarMailDelPaso(_previo: ResultadoDelMailDelPaso, form: FormData): Promise<ResultadoDelMailDelPaso> {
   const principal = await requireAdmitted()
@@ -67,7 +76,7 @@ export async function enviarMailDelPaso(_previo: ResultadoDelMailDelPaso, form: 
     )
     if (resultado.estado !== 'ENVIADO') return { ok: false, error: AVISOS[resultado.estado] }
     revalidatePath(`/siniestros/${siniestroId}`)
-    return { ok: true }
+    return { ok: true, aviso: avisoDeRegistro(resultado.sinRegistrar) }
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('siniestros: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
