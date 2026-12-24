@@ -19,6 +19,8 @@ import {
   interlocutores,
   latestBatch,
   NOMBRES_DE_DESTINATARIO,
+  NOMBRES_DE_MAIL_APARTE,
+  mailsAparte,
   proximoPaso,
   riesgosDeSiniestro,
   siniestro,
@@ -146,6 +148,7 @@ export default async function SiniestroPage({
   const anterior = CLAIM_STAGES[actual - 1]
   const plazo = plazoDeLaCompania(s, hoy)
   const espera = esperaDe(s.status)
+  const aparte = mailsAparte(s)
   const paso = proximoPaso(s, hoy, contactos.some((k) => k.role === 'LIQUIDADOR'))
   const evento = s.eventType === null ? 'Siniestro' : TIPOS_DE_SINIESTRO[s.eventType]
   // Un siniestro traído de Zoho que nadie tocó todavía: su etapa salió de los tildes de Zoho.
@@ -371,7 +374,7 @@ export default async function SiniestroPage({
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
           {paso === null ? null : (
-            <section className={paso.plazoVencido ? 'tarjeta proximo-paso proximo-paso--urgente' : 'tarjeta proximo-paso'} aria-labelledby="titulo-paso">
+            <section className={paso.tema === 'RECLAMO_RESPUESTA' || paso.tema === 'RECLAMO_PAGO' ? 'tarjeta proximo-paso proximo-paso--urgente' : 'tarjeta proximo-paso'} aria-labelledby="titulo-paso">
               <div>
                 <h2 id="titulo-paso" className="proximo-paso__rotulo">
                   Próximo paso
@@ -383,6 +386,14 @@ export default async function SiniestroPage({
                 </p>
               </div>
               {paso.interno ? null : <MailDelPaso siniestro={s.id} boton="Revisar y enviar el mail" />}
+              {aparte.length === 0 ? null : (
+                <div className="proximo-paso__aparte">
+                  <span className="meta">Si no estás de acuerdo con la respuesta de la compañía:</span>
+                  {aparte.map((tema) => (
+                    <MailDelPaso key={tema} siniestro={s.id} aparte={tema} boton={NOMBRES_DE_MAIL_APARTE[tema]} />
+                  ))}
+                </div>
+              )}
             </section>
           )}
           <section className="tarjeta" aria-labelledby="etapas">

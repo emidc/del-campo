@@ -5,7 +5,7 @@
 // cambiar los mails y el texto, y lo envía desde su Gmail. Si el envío falla, el modal sigue
 // abierto con el aviso.
 
-import type { DestinatarioDeSiniestro } from '@del-campo/api'
+import type { DestinatarioDeSiniestro, MailAparte } from '@del-campo/api'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { startTransition, useActionState, useEffect, useRef, useState } from 'react'
@@ -28,10 +28,18 @@ const IMPEDIMENTOS: Readonly<Record<Exclude<MailDeSiniestroPreparado['estado'], 
   RECONECTAR: 'Para enviar desde Broker OS, reconectá tu Gmail en Comunicación y aceptá el permiso nuevo.',
   INEXISTENTE: 'No se encontró el siniestro.',
   CERRADO: 'El siniestro está cerrado.',
+  NO_CORRESPONDE: 'El siniestro cambió y este mail ya no corresponde. Cerrá y mirá el próximo paso.',
   ERROR: 'No se pudo preparar el mail. Probá de nuevo.',
 }
 
-export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; readonly boton: string }) {
+interface Props {
+  readonly siniestro: string
+  readonly boton: string
+  /** Revisar la liquidación o reconsiderar el rechazo, en vez del próximo paso. */
+  readonly aparte?: MailAparte
+}
+
+export function MailDelPaso({ siniestro, boton, aparte }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null)
   const router = useRouter()
   const [abierto, setAbierto] = useState(false)
@@ -62,7 +70,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
     if (dialogo.current?.open !== true) dialogo.current?.showModal()
     let vigente = true
     setMail(null)
-    prepararMailDelPaso(siniestro, elegido).then(
+    prepararMailDelPaso(siniestro, elegido, aparte ?? null).then(
       (preparado) => {
         if (!vigente) return
         setMail(preparado)
@@ -80,7 +88,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
     return () => {
       vigente = false
     }
-  }, [abierto, siniestro, elegido])
+  }, [abierto, siniestro, elegido, aparte])
 
   useEffect(() => {
     if (estado !== ultimo.current && estado?.ok === true) {
@@ -101,11 +109,14 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
   // El texto dice que va algo adjunto y no se eligió ningún archivo.
   const faltaAdjuntar = adjuntos.length === 0 && /\badjunt/i.test(texto.cuerpo)
 
+  // Los textos de revisión y reconsideración traen partes para completar: no salen con una sin tocar.
+  const sinCompletar = texto.cuerpo.includes('[completar')
+
   return (
     <>
       <button
         type="button"
-        className="boton boton--chico"
+        className={aparte === undefined ? 'boton boton--chico' : 'boton boton--secundario boton--chico'}
         onClick={() => {
           setElegido(null)
           setAbierto(true)
@@ -269,6 +280,9 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
                       required
                     />
                   </label>
+                  {sinCompletar ? (
+                    <p className="estado estado--aviso campo--ancho">Completá o borrá las partes entre corchetes para poder enviarlo.</p>
+                  ) : null}
                   <div className="campo campo--ancho">
                     <label htmlFor="adjuntos-del-paso">Adjuntos (hasta 4 MB en total)</label>
                     <input
@@ -353,7 +367,7 @@ export function MailDelPaso({ siniestro, boton }: { readonly siniestro: string; 
                 {aviso === null ? 'Cancelar' : 'Cerrar'}
               </button>
               {listo === null || aviso !== null ? null : (
-                <button type="submit" className="boton" disabled={pasado || enviando} aria-busy={enviando}>
+                <button type="submit" className="boton" disabled={pasado || sinCompletar || enviando} aria-busy={enviando}>
                   {enviando ? 'Enviando…' : 'Enviar'}
                 </button>
               )}

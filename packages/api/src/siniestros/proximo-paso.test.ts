@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import type { ClaimDetail, ServiceCaseRequirement } from '@del-campo/db'
 
-import { mailDelPaso, plazoVencido, proximoPaso } from './proximo-paso.ts'
+import { limiteDePago, mailDelPaso, mailsAparte, pasoAparte, plazoVencido, proximoPaso } from './proximo-paso.ts'
 
 const req = (id: string, stage: ServiceCaseRequirement['stage'], name: string, hecho = false): ServiceCaseRequirement => ({
   id,
@@ -25,6 +25,8 @@ const FABRICA = (hechos: number): ServiceCaseRequirement[] =>
     ['DOCUMENTACION', 'Documentación completa entregada a la compañía o al liquidador'],
     ['INSPECCION', 'Inspección o peritaje realizado'],
     ['LIQUIDACION', 'Liquidación o rechazo de la compañía'],
+    ['LIQUIDACION', 'Liquidación aceptada por el asegurado'],
+    ['PAGO', 'Indemnización transferida por la compañía'],
   ].map(([stage, name], i) => req(`r${String(i)}`, stage as ServiceCaseRequirement['stage'], name ?? '', i < hechos))
 
 type S = Parameters<typeof proximoPaso>[0]
@@ -74,7 +76,7 @@ describe('El próximo paso del siniestro', () => {
     assert.equal(plazoVencido(s, '2026-12-24'), true)
     assert.equal(plazoVencido(s, '2026-11-20'), false)
     const paso = proximoPaso(s, '2026-12-24', true)
-    assert.equal(paso?.plazoVencido, true)
+    assert.equal(paso?.tema, 'RECLAMO_RESPUESTA')
     assert.equal(paso.para, 'LIQUIDADOR')
     const mail = mailDelPaso(s, paso, 'LIQUIDADOR', DATOS)
     assert.match(mail.cuerpo, /^Hola, Laura\./)
@@ -135,5 +137,49 @@ describe('El mail del paso', () => {
   it('a otro destinatario que el del paso le pide novedades o le cuenta cómo va', () => {
     assert.match(mailDe(con(2), 'ASEGURADO').cuerpo, /está en la etapa de Denuncia/)
     assert.match(mailDe(con(0), 'LIQUIDADOR').cuerpo, /¿Tenés novedades de este siniestro\?/)
+  })
+
+  it('reclama el pago citando el art. 49 recién a los 15 días de aceptada y vencido el plazo del 56', () => {
+    // Todo cumplido el 01/12: el del art. 56 termina el 31/12, después que los 15 días.
+    const s = con(10, { stage: 'PAGO' })
+    assert.equal(limiteDePago(s), '2026-12-31')
+    assert.equal(proximoPaso(s, '2026-12-31', false)?.que, 'Pedir la fecha de pago')
+    const paso = proximoPaso(s, '2027-01-01', true)
+    assert.equal(paso?.tema, 'RECLAMO_PAGO')
+    assert.equal(paso.para, 'GESTOR', 'paga la compañía, no el liquidador')
+    const cuerpo = mailDelPaso(s, paso, 'GESTOR', DATOS).cuerpo
+    assert.match(cuerpo, /aceptó la liquidación de este siniestro el 01\/12\/2026/)
+    assert.match(cuerpo, /art\. 49, Ley 17\.418/)
+    assert.doesNotMatch(cuerpo, /art\. 56/)
+
+    const tarde = con(10, { stage: 'PAGO' })
+    const requirements = tarde.case.requirements.map((r) => (r.name.startsWith('Documentación completa') ? { ...r, doneAt: '2026-10-01T10:00:00Z' } : r))
+    assert.equal(limiteDePago({ ...tarde, case: { requirements } as unknown as ClaimDetail['case'] }), '2026-12-16')
+    assert.equal(limiteDePago(con(11, { stage: 'PAGO' })), null, 'ya transfirió')
+  })
+
+  it('con la compañía pronunciada ofrece pedir la revisión o la reconsideración, con partes a completar', () => {
+    assert.deepEqual(mailsAparte(con(8, { stage: 'LIQUIDACION' })), [])
+    const s = con(9, { stage: 'LIQUIDACION' })
+    assert.deepEqual(mailsAparte(s), ['REVISION', 'RECONSIDERACION'])
+    assert.deepEqual(mailsAparte(con(10, { stage: 'LIQUIDACION' })), [], 'el asegurado ya aceptó')
+    assert.equal(pasoAparte(con(10, { stage: 'PAGO' }), 'REVISION', true), null)
+
+    const revision = pasoAparte(s, 'REVISION', true)
+    assert.equal(revision?.para, 'LIQUIDADOR')
+    assert.match(mailDelPaso(s, revision, 'LIQUIDADOR', DATOS).cuerpo, /Antes de que el asegurado la acepte.*\n\n1\) \[completar: la quita/)
+    assert.match(mailDelPaso(s, revision, 'ASEGURADO', DATOS).cuerpo, /está en la etapa de Liquidación/)
+
+    const reconsideracion = pasoAparte(s, 'RECONSIDERACION', true)
+    assert.equal(reconsideracion?.para, 'GESTOR')
+    assert.match(mailDelPaso(s, reconsideracion, 'GESTOR', DATOS).cuerpo, /en qué texto de la póliza se funda el rechazo[^]*no implica renunciar/)
+  })
+
+  it('un rechazo en Pago, con la aceptación en «No aplica», sólo se puede reconsiderar', () => {
+    const s = con(10, { stage: 'PAGO' })
+    const requirements = s.case.requirements.map((r) => (r.name.startsWith('Liquidación aceptada') ? { ...r, notApplicable: true } : r))
+    const rechazado = { ...s, case: { requirements } as unknown as ClaimDetail['case'] }
+    assert.deepEqual(mailsAparte(rechazado), ['RECONSIDERACION'])
+    assert.equal(limiteDePago(rechazado), null, 'sin aceptación no corre el plazo de pago')
   })
 })

@@ -34,8 +34,10 @@ import {
   DESTINATARIOS_DE_SINIESTRO,
   NOMBRES_DE_DESTINATARIO,
   mailDelPaso,
+  pasoAparte,
   proximoPaso,
   type DestinatarioDeSiniestro,
+  type MailAparte,
   type ProximoPaso,
 } from '../siniestros/proximo-paso.ts'
 
@@ -56,7 +58,7 @@ export interface OpcionDeDestinatario {
 }
 
 export type MailDeSiniestro =
-  | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' }
+  | { readonly estado: 'SIN_CONFIGURAR' | 'SIN_CONECTAR' | 'RECONECTAR' | 'INEXISTENTE' | 'CERRADO' | 'NO_CORRESPONDE' }
   | {
       readonly estado: 'LISTO'
       readonly siniestro: { readonly id: string; readonly clienteId: string }
@@ -153,13 +155,15 @@ const hoyEnMendoza = (): string => new Date().toLocaleDateString('en-CA', { time
 
 /**
  * Lo que muestra el modal: el próximo paso, a quién se le puede escribir, las direcciones de
- * quien envía y el texto precargado. Con `para`, el texto es para ese destinatario.
+ * quien envía y el texto precargado. Con `para`, el texto es para ese destinatario; con
+ * `aparte`, es el de revisar la liquidación o reconsiderar el rechazo en vez del próximo paso.
  */
 export const prepararMailDeSiniestroCon = async (
   deps: DependenciasDeEnvio,
   principal: Principal,
   siniestroId: string,
   para: DestinatarioDeSiniestro | null,
+  aparte: MailAparte | null = null,
   hoy: string = hoyEnMendoza(),
 ): Promise<MailDeSiniestro> => {
   if (!esUuid(siniestroId)) return { estado: 'INEXISTENTE' }
@@ -167,8 +171,9 @@ export const prepararMailDeSiniestroCon = async (
   if (leido === null) return { estado: 'INEXISTENTE' }
   const { siniestro } = leido
   const opciones = opcionesDe(leido)
-  const paso = proximoPaso(siniestro, hoy, leido.contactos.some((k) => k.role === 'LIQUIDADOR'))
-  if (paso === null) return { estado: 'CERRADO' }
+  const liquidador = leido.contactos.some((k) => k.role === 'LIQUIDADOR')
+  const paso = aparte === null ? proximoPaso(siniestro, hoy, liquidador) : pasoAparte(siniestro, aparte, liquidador)
+  if (paso === null) return { estado: siniestro.status === 'CERRADA' ? 'CERRADO' : 'NO_CORRESPONDE' }
 
   const casilla = await casillaDeUsuario(deps.sql, leido.userId)
   const estado = estadoDe(casilla)

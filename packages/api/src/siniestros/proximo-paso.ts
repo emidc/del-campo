@@ -7,7 +7,7 @@
 import type { ClaimDetail, ClaimStage } from '@del-campo/db'
 import { CLAIM_EVENT_TYPE_LABELS, CLAIM_STAGE_LABELS, DOCUMENTATION_DELIVERED_REQUIREMENT, INSURER_RESPONSE_REQUIREMENT } from '@del-campo/db'
 
-import { esperaPronunciamiento, plazoSugerido } from '../agenda/agendar.ts'
+import { DIAS_PARA_PRONUNCIARSE, esperaPronunciamiento, plazoSugerido } from '../agenda/agendar.ts'
 import { fechaCorta, saludoDe } from '../envios/plantillas.ts'
 
 /** A quién se le escribe en esta primera etapa: el asegurado, el gestor que asignó la compañía o el liquidador. */
@@ -25,6 +25,15 @@ export const esDestinatarioDeSiniestro = (valor: unknown): valor is Destinatario
 
 export type CumpleAlEnviar = 'SI' | 'A_CONFIRMAR' | 'NO'
 
+/** Los mails que no salen de un requisito: la ficha los ofrece aparte, cuando la compañía ya respondió. */
+export const MAILS_APARTE = ['REVISION', 'RECONSIDERACION'] as const
+export type MailAparte = (typeof MAILS_APARTE)[number]
+
+export const esMailAparte = (valor: unknown): valor is MailAparte => typeof valor === 'string' && (MAILS_APARTE as readonly string[]).includes(valor)
+
+/** `RECLAMO_RESPUESTA`: venció el art. 56. `RECLAMO_PAGO`: venció el art. 49. `REQUISITO`: todo lo demás. */
+export type Tema = 'REQUISITO' | 'RECLAMO_RESPUESTA' | 'RECLAMO_PAGO' | MailAparte
+
 /** Qué hay que hacer y a quién escribirle. */
 export interface ProximoPaso {
   /** Lo que hay que hacer, en una frase: «Presentar la denuncia a la compañía». */
@@ -40,8 +49,7 @@ export interface ProximoPaso {
   readonly cumpleAlEnviar: CumpleAlEnviar
   /** Se resuelve adentro de Del Campo: la ficha lo muestra sin ofrecer un mail. */
   readonly interno: boolean
-  /** Venció el plazo de la compañía para pronunciarse (art. 56, Ley 17.418). */
-  readonly plazoVencido: boolean
+  readonly tema: Tema
 }
 
 type Siniestro = Pick<
@@ -96,8 +104,68 @@ export const plazoVencido = (s: Pick<Siniestro, 'stage' | 'status' | 'documentat
   !s.insurerResponded &&
   plazoSugerido(s.documentationCompleteAt, hoy) < hoy
 
+const ACEPTADA = 'Liquidación aceptada por el asegurado'
+const TRANSFERIDA = 'Indemnización transferida por la compañía'
+const DIAS_PARA_PAGAR = 15
+
+/** El día, en hora argentina, en que se cumplió un requisito; `null` si falta o no aplica. */
+const cumplidoEl = (s: Pick<Siniestro, 'case'>, nombre: string): string | null => {
+  const r = s.case.requirements.find((x) => x.name === nombre && x.doneAt !== null && !x.notApplicable)
+  return r?.doneAt == null ? null : new Date(r.doneAt).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+}
+
+const masDias = (fecha: string, dias: number): string => {
+  const d = new Date(`${fecha}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + dias)
+  return d.toISOString().slice(0, 10)
+}
+
 /**
- * El próximo paso: con el plazo de la compañía vencido, reclamarle; si no, el primer requisito
+ * Hasta cuándo tiene la compañía para pagar (art. 49, Ley 17.418): 15 días desde que el
+ * asegurado aceptó la liquidación, y nunca antes de que termine el plazo del art. 56.
+ * `null` fuera de Pago, si ya transfirió o si no se sabe cuándo se aceptó.
+ */
+export const limiteDePago = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>): string | null => {
+  const aceptada = cumplidoEl(s, ACEPTADA)
+  if (s.status === 'CERRADA' || s.stage !== 'PAGO' || aceptada === null) return null
+  if (!s.case.requirements.some((r) => r.name === TRANSFERIDA && r.doneAt === null)) return null
+  const pago = masDias(aceptada, DIAS_PARA_PAGAR)
+  const entregada = cumplidoEl(s, DOCUMENTATION_DELIVERED_REQUIREMENT)
+  const pronunciamiento = entregada === null ? pago : masDias(entregada, DIAS_PARA_PRONUNCIARSE)
+  return pago > pronunciamiento ? pago : pronunciamiento
+}
+
+/**
+ * Los mails que se ofrecen además del próximo paso, con la compañía ya pronunciada y sin que el
+ * asegurado haya aceptado: revisar la liquidación o reconsiderar el rechazo.
+ */
+export const mailsAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>): MailAparte[] => {
+  if (s.status === 'CERRADA' || (s.stage !== 'LIQUIDACION' && s.stage !== 'PAGO')) return []
+  if (cumplidoEl(s, INSURER_RESPONSE_REQUIREMENT) === null || cumplidoEl(s, ACEPTADA) !== null) return []
+  // En Pago, sin aceptación, la compañía rechazó: ya no hay liquidación que revisar.
+  return s.stage === 'LIQUIDACION' ? ['REVISION', 'RECONSIDERACION'] : ['RECONSIDERACION']
+}
+
+export const NOMBRES_DE_MAIL_APARTE: Readonly<Record<MailAparte, string>> = {
+  REVISION: 'Pedir que revisen la liquidación',
+  RECONSIDERACION: 'Pedir que reconsideren el rechazo',
+}
+
+/** El paso de un mail aparte; `null` si no corresponde ahora. El rechazo se discute con la compañía, no con el liquidador. */
+export const pasoAparte = (s: Pick<Siniestro, 'stage' | 'status' | 'case'>, tema: MailAparte, liquidador: boolean): ProximoPaso | null =>
+  mailsAparte(s).includes(tema)
+    ? {
+        que: NOMBRES_DE_MAIL_APARTE[tema],
+        para: tema === 'REVISION' && liquidador ? 'LIQUIDADOR' : 'GESTOR',
+        requisito: null,
+        cumpleAlEnviar: 'NO',
+        interno: false,
+        tema,
+      }
+    : null
+
+/**
+ * El próximo paso: con el plazo de la compañía vencido (para responder o para pagar), reclamarle; si no, el primer requisito
  * pendiente de la etapa actual; sin pendientes, contarle al asegurado cómo va. `liquidador`
  * dice si hay un liquidador entre los interlocutores: los pasos de la compañía van a él.
  * Un siniestro cerrado no tiene próximo paso.
@@ -115,11 +183,23 @@ export const proximoPaso = (s: Siniestro, hoy: string, liquidador: boolean): Pro
       requisito: respuesta === undefined ? null : { id: respuesta.id, nombre: respuesta.name },
       cumpleAlEnviar: 'NO',
       interno: false,
-      plazoVencido: true,
+      tema: 'RECLAMO_RESPUESTA',
+    }
+  }
+  const limite = limiteDePago(s)
+  if (limite !== null && limite < hoy) {
+    const transferida = s.case.requirements.find((r) => r.name === TRANSFERIDA && r.doneAt === null)
+    return {
+      que: 'Reclamar el pago: venció el plazo de la compañía',
+      para: 'GESTOR',
+      requisito: transferida === undefined ? null : { id: transferida.id, nombre: transferida.name },
+      cumpleAlEnviar: 'NO',
+      interno: false,
+      tema: 'RECLAMO_PAGO',
     }
   }
   if (primero === undefined)
-    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: 'NO', interno: false, plazoVencido: false }
+    return { que: 'Contarle al asegurado cómo va el siniestro', para: 'ASEGURADO', requisito: null, cumpleAlEnviar: 'NO', interno: false, tema: 'REQUISITO' }
   const plantilla = PASOS[primero.name]
   return {
     que: plantilla?.que ?? `Pedirle al asegurado: ${primero.name}`,
@@ -127,7 +207,7 @@ export const proximoPaso = (s: Siniestro, hoy: string, liquidador: boolean): Pro
     requisito: { id: primero.id, nombre: primero.name },
     cumpleAlEnviar: plantilla?.cumpleAlEnviar ?? 'NO',
     interno: plantilla?.interno ?? false,
-    plazoVencido: false,
+    tema: 'REQUISITO',
   }
 }
 
@@ -303,7 +383,7 @@ export const mailDelPaso = (
   }
 
   const datos = referencia(s)
-  if (paso.plazoVencido && s.documentationCompleteAt !== null)
+  if (paso.tema === 'RECLAMO_RESPUESTA' && s.documentationCompleteAt !== null)
     return mail(
       `Te escribo por este siniestro. La documentación completa se entregó el ${fechaCorta(s.documentationCompleteAt)}:`,
       '',
@@ -312,6 +392,58 @@ export const mailDelPaso = (
       'Ya pasaron los 30 días que tiene la compañía para pronunciarse (art. 56, Ley 17.418) y no tenemos respuesta. Te pido que nos informes el estado y la fecha en que vamos a tener la resolución.',
       '',
       'Quedamos a la espera de tu respuesta. Desde ya, gracias.',
+    )
+  const aceptada = cumplidoEl(s, ACEPTADA)
+  if (paso.tema === 'RECLAMO_PAGO' && aceptada !== null)
+    return mail(
+      `El asegurado aceptó la liquidación de este siniestro el ${fechaCorta(aceptada)}:`,
+      '',
+      ...datos,
+      '',
+      'El plazo para pagar es de 15 días desde la aceptación (art. 49, Ley 17.418). Ya venció y no tenemos noticias del pago. Te pido que nos informes la fecha en que se va a hacer la transferencia.',
+      '',
+      'Quedamos a la espera de tu respuesta. Desde ya, gracias.',
+    )
+  if (paso.tema === 'REVISION')
+    return mail(
+      'Revisamos la liquidación de este siniestro:',
+      '',
+      ...datos,
+      '',
+      'Antes de que el asegurado la acepte, te pedimos que revisen estos puntos:',
+      '',
+      ...numerada([
+        '[completar: la quita o reducción aplicada y por qué no corresponde]',
+        '[completar: el bien o concepto que quedó afuera y por qué corresponde incluirlo]',
+        '[completar: la depreciación aplicada y qué valor corresponde]',
+      ]),
+      '',
+      'Te pedimos también que nos informes la antigüedad que consideraron, el método de valuación y los antecedentes de mercado que usaron.',
+      '',
+      'Queremos resolverlo rápido, con una liquidación que contemple las condiciones de la póliza. Quedamos a la espera de tu respuesta. Desde ya, gracias.',
+    )
+  if (paso.tema === 'RECONSIDERACION')
+    return mail(
+      'Te escribo por el rechazo de este siniestro, que nos comunicaron el [completar: fecha]:',
+      '',
+      ...datos,
+      '',
+      'Pedimos que revisen la decisión, por estos motivos:',
+      '',
+      ...numerada([
+        '[completar: qué dice la denuncia o la documentación que contradice el rechazo]',
+        '[completar: qué dice la póliza sobre este caso]',
+      ]),
+      '',
+      'Por eso, te pedimos que:',
+      '',
+      ...numerada([
+        'Reconsideren el rechazo y vuelvan a evaluar el siniestro.',
+        'Nos indiquen en qué texto de la póliza se funda el rechazo y cómo se aplica a este caso.',
+        'Nos envíen los antecedentes que usaron: informe del liquidador, inspecciones y constancias.',
+      ]),
+      '',
+      'Este pedido no implica renunciar a los derechos y acciones del asegurado bajo la póliza y la ley. Quedamos a la espera de una respuesta fundada.',
     )
   switch (requisito) {
     case 'Denuncia presentada a la compañía':

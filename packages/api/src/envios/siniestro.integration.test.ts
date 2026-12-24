@@ -88,7 +88,7 @@ const sembrar = async (tx: postgres.TransactionSql) => {
   await tx`insert into service_case_contact (service_case_id, role, name, contact) values (${caso}, 'LIQUIDADOR', 'Lucas', 'lucas@liquida.test · 261 555 0000')`
   const denuncia = id(await tx<{ id: string }[]>`
     select id from service_case_requirement where service_case_id = ${caso} and name = 'Denuncia presentada a la compañía'`)
-  return { ana, caso, gestora, denuncia }
+  return { pilar, ana, caso, gestora, denuncia }
 }
 
 const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): DependenciasDeEnvio => ({
@@ -102,7 +102,7 @@ describe('El mail del próximo paso del siniestro', () => {
   it('propone escribirle al gestor por la denuncia, con los mails de cada destinatario', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
-      const mail = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, null, '2026-12-24')
+      const mail = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, null, null, '2026-12-24')
       assert.equal(mail.estado, 'LISTO')
       assert.equal(mail.paso.que, 'Cargar la denuncia en la web de la compañía y escribirle al gestor')
       assert.equal(mail.paso.requisito?.id, m.denuncia)
@@ -119,11 +119,27 @@ describe('El mail del próximo paso del siniestro', () => {
       assert.match(mail.cuerpo, /^Hola, Laura\./)
       assert.match(mail.cuerpo, /Saludos,\nPilar Sintética\nDel Campo Broker$/)
 
-      const alAsegurado = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, 'ASEGURADO', '2026-12-24')
+      const alAsegurado = await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, 'ASEGURADO', null, '2026-12-24')
       assert.equal(alAsegurado.estado, 'LISTO')
       assert.match(alAsegurado.cuerpo, /^Hola, Ana\./)
 
       assert.deepEqual(await prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(MJC), m.caso, null), { estado: 'SIN_CONECTAR' })
+    })
+  })
+
+  it('ofrece pedir la revisión sólo con la compañía pronunciada, y va al liquidador', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const pedir = () => prepararMailDeSiniestroCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, null, 'REVISION', '2026-12-24')
+      assert.deepEqual(await pedir(), { estado: 'NO_CORRESPONDE' })
+      await tx`
+        update service_case_requirement set done_at = now(), done_by_user_id = ${m.pilar}
+        where service_case_id = ${m.caso} and (stage in ('DENUNCIA', 'DOCUMENTACION', 'INSPECCION') or name = 'Liquidación o rechazo de la compañía')`
+      for (const etapa of ['DOCUMENTACION', 'INSPECCION', 'LIQUIDACION']) await tx`update service_case set claim_stage = ${etapa} where id = ${m.caso}`
+      const mail = await pedir()
+      assert.equal(mail.estado, 'LISTO')
+      assert.equal(mail.para, 'LIQUIDADOR')
+      assert.match(mail.cuerpo, /^Hola, Lucas\.\n\nRevisamos la liquidación/)
     })
   })
 
