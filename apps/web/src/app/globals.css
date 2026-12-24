@@ -4868,6 +4868,13 @@ button.selector__boton:hover {
   --etapa-trazo: #74868d;
 }
 
+.etapa-JUICIO {
+  --etapa-texto: #7a4a12;
+  --etapa-fondo: #faf1e4;
+  --etapa-borde: #e6cfa8;
+  --etapa-trazo: #b0772c;
+}
+
 /* Campos de texto y listas: la misma letra que el resto, bordes suaves y un foco visible. */
 :is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']), select, textarea) {
   font: inherit;
@@ -5139,7 +5146,7 @@ button.filtro__opcion--activa.desplegable__opcion {
 .tablero-siniestros {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(12.5rem, 1fr);
+  grid-auto-columns: minmax(11.5rem, 1fr);
   gap: 12px;
   align-items: start;
   overflow-x: auto;
@@ -5316,6 +5323,11 @@ button.filtro__opcion--activa.desplegable__opcion {
 .senal--plazo_vencido {
   color: #9b2c2c;
   font-weight: 650;
+}
+
+.senal--juicio {
+  color: var(--etapa-texto);
+  font-weight: 600;
 }
 
 .senal--falta {
@@ -5984,6 +5996,14 @@ a.chip {
 
 .cerrar-sin-terminar[open] summary {
   margin-bottom: 8px;
+}
+
+.juicio {
+  border-left: 4px solid var(--etapa-trazo);
+}
+
+.juicio__salir {
+  margin-top: 8px;
 }
 
 /* ── Ficha: actividad como línea de tiempo ── */

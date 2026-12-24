@@ -505,7 +505,7 @@ export const CLAIM_STAGE_LABELS: Readonly<Record<ClaimStage, string>> = {
   DOCUMENTACION: 'Documentación',
   INSPECCION: 'Inspección o peritaje',
   LIQUIDACION: 'Liquidación',
-  PAGO: 'Pago o rechazo',
+  PAGO: 'Pago',
   CIERRE: 'Cierre',
 }
 

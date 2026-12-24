@@ -50,6 +50,7 @@ type Siniestro = Pick<
   | 'status'
   | 'documentationCompleteAt'
   | 'insurerResponded'
+  | 'litigation'
   | 'claimNumber'
   | 'policyNumber'
   | 'insurerName'
@@ -100,10 +101,10 @@ export const plazoVencido = (s: Pick<Siniestro, 'stage' | 'status' | 'documentat
  * El próximo paso: con el plazo de la compañía vencido, reclamarle; si no, el primer requisito
  * pendiente de la etapa actual; sin pendientes, contarle al asegurado cómo va. `liquidador`
  * dice si hay un liquidador entre los interlocutores: los pasos de la compañía van a él.
- * Un siniestro cerrado no tiene próximo paso.
+ * Un siniestro cerrado o en juicio no tiene próximo paso: en juicio, lo mueve el estudio.
  */
 export const proximoPaso = (s: Siniestro, hoy: string, liquidador: boolean): ProximoPaso | null => {
-  if (s.status === 'CERRADA') return null
+  if (s.status === 'CERRADA' || s.litigation !== null) return null
   const aLaCompania: DestinatarioDeSiniestro = liquidador ? 'LIQUIDADOR' : 'GESTOR'
   const vencido = plazoVencido(s, hoy)
   const [primero] = pendientes(s, s.stage)

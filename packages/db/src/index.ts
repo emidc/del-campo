@@ -237,6 +237,7 @@ export {
   isClaimEventType,
   listClaimRisks,
   listClaims,
+  setClaimLitigation,
   setClaimRequirementNotApplicable,
   updateClaim,
 } from './claim.ts'
@@ -246,6 +247,7 @@ export type {
   ClaimDetail,
   ClaimEventType,
   ClaimFilter,
+  ClaimLitigation,
   ClaimPage,
   ClaimRecord,
   ClaimScope,

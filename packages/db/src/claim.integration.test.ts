@@ -16,6 +16,7 @@ import {
   getClaim,
   getClaimRecord,
   listClaims,
+  setClaimLitigation,
   setClaimRequirementNotApplicable,
   updateClaim,
 } from './claim.ts'
@@ -318,13 +319,55 @@ describe('siniestros (0053)', () => {
     })
   })
 
-  it('se cierra desde Pago o rechazo, con resultado y monto, y pasa al historial', async () => {
+  it('pasa a juicio desde cualquier etapa, frena el plazo de la compañía, y uno cerrado se reabre', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const id = await createClaim(tx, {
+        partyId: m.cliente, policyId: m.poliza, insurerId: null, eventType: 'CHOQUE', risk: null, occurredOn: '2026-12-01',
+        occurredTime: null, location: null, narrative: null, insuredStatement: null, claimNumber: null,
+      })
+      for (let i = 0; i < 3; i++) await completarYAvanzar(tx, id)
+      const antes = await leer(tx, id)
+      assert.equal(antes.stage, 'LIQUIDACION')
+      assert.notEqual(antes.documentationCompleteAt, null)
+      assert.equal(antes.litigation, null)
+
+      await setClaimLitigation(tx, id, { since: '2026-12-10', lawyer: ' Estudio Sintético ', fileNumber: '', nextDate: '2027-02-10' })
+      const enJuicio = await leer(tx, id)
+      assert.deepEqual(enJuicio.litigation, { since: '2026-12-10', lawyer: 'Estudio Sintético', fileNumber: null, nextDate: '2027-02-10' })
+      assert.equal(enJuicio.stage, 'LIQUIDACION', 'la etapa no cambia')
+      assert.equal(enJuicio.documentationCompleteAt, null, 'no corre el plazo de la compañía')
+      assert.equal(
+        enJuicio.case.events.at(-1)?.body,
+        'Pasó a juicio: desde el 10/12/2026 · estudio o abogado: Estudio Sintético · próxima fecha: 10/02/2027',
+      )
+
+      const cuantos = enJuicio.case.events.length
+      await setClaimLitigation(tx, id, enJuicio.litigation)
+      assert.equal((await leer(tx, id)).case.events.length, cuantos, 'sin cambios no deja historia')
+
+      await setClaimLitigation(tx, id, null)
+      const fuera = await leer(tx, id)
+      assert.equal(fuera.litigation, null)
+      assert.equal(fuera.documentationCompleteAt, antes.documentationCompleteAt, 'el plazo vuelve a correr desde la misma fecha')
+
+      await changeServiceCaseStatus(tx, id, 'CERRADA', 'El cliente desistió')
+      await setClaimLitigation(tx, id, { since: '2026-12-20', lawyer: null, fileNumber: null, nextDate: null })
+      const reabierto = await leer(tx, id)
+      assert.equal(reabierto.status, 'EN_CURSO')
+      assert.equal(reabierto.litigation?.since, '2026-12-20')
+      assert.ok((await listClaims(tx, {})).claims.some((c) => c.id === id && c.litigation !== null))
+    })
+  })
+
+  it('se cierra desde Pago, con resultado y monto, y pasa al historial', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       await como(tx, m.op)
       const id = await createClaim(tx, { ...nuevo(m), claimNumber: 'LS-998877' })
       await tx`savepoint s1`
-      await assert.rejects(closeClaim(tx, id, 'Pagado', null), /Pago o rechazo/)
+      await assert.rejects(closeClaim(tx, id, 'Pagado', null), /tiene que estar en Pago/)
       await tx`rollback to savepoint s1`
 
       await completarYAvanzar(tx, id) // Denuncia → Documentación
@@ -342,7 +385,7 @@ describe('siniestros (0053)', () => {
       assert.ok(respuesta)
       await setClaimRequirementDone(tx, respuesta.id, true)
       assert.equal((await leer(tx, id)).insurerResponded, true)
-      await completarYAvanzar(tx, id) // Liquidación → Pago o rechazo
+      await completarYAvanzar(tx, id) // Liquidación → Pago
 
       await tx`savepoint s2`
       await assert.rejects(closeClaim(tx, id, 'Pagado', null), /falta Indemnización transferida por la compañía/)
