@@ -6,7 +6,9 @@ import { fecha, importe } from '@/lib/formato'
 
 /** Cómo está un siniestro, en una línea: la etapa o cómo terminó. */
 export const comoEsta = (s: ClaimSummary): string =>
-  s.status === 'CERRADA' ? (s.stage === 'CIERRE' ? 'Cerrado' : `Cerrado en ${ETAPAS_DE_SINIESTRO[s.stage]}`) : ETAPAS_DE_SINIESTRO[s.stage]
+  s.status === 'CERRADA' ? (s.stage === 'CIERRE' ? 'Cerrado' : `Cerrado en ${ETAPAS_DE_SINIESTRO[s.stage]}`) : s.litigation === null
+      ? ETAPAS_DE_SINIESTRO[s.stage]
+      : 'En juicio'
 
 /** El historial de siniestros: en Siniestros y en la ficha del cliente (sin la columna Cliente). */
 export function TablaDeSiniestros({

@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { diasSinNovedades, esperaDe, novedadesParaElCliente, ordenDelTablero, plazoDeLaCompania, senalDeTarjeta } from './senales.ts'
+import {
+  diasSinNovedades,
+  esperaDe,
+  novedadesParaElCliente,
+  ordenDeJuicios,
+  ordenDelTablero,
+  plazoDeLaCompania,
+  senalDeTarjeta,
+  urgenciaDe,
+} from './senales.ts'
 
 const base = {
   stage: 'LIQUIDACION' as const,
   status: 'EN_CURSO' as const,
   documentationCompleteAt: '2026-11-01',
   insurerResponded: false,
+  litigation: null,
   firstPending: null,
   stageTotal: 2,
   stageDone: 2,
@@ -31,7 +41,7 @@ test('una sola señal por tarjeta: plazo vencido, después qué falta, después 
     tipo: 'FALTA',
     texto: 'Falta: Liquidación aceptada por el asegurado y 1 más',
   })
-  assert.deepEqual(senalDeTarjeta(base, '2026-11-20'), { tipo: 'LISTO', texto: 'Listo para avanzar a Pago o rechazo' })
+  assert.deepEqual(senalDeTarjeta(base, '2026-11-20'), { tipo: 'LISTO', texto: 'Listo para avanzar a Pago' })
   assert.deepEqual(senalDeTarjeta({ ...base, stage: 'PAGO' }, '2026-11-20'), { tipo: 'LISTO', texto: 'Listo para cerrar' })
 })
 
@@ -48,6 +58,18 @@ test('en cada columna van primero los de plazo vencido y después los más quiet
     { ...base, id: 'vencido', lastActivityAt: '2026-12-15 09:00:00+00' },
   ]
   assert.deepEqual(ordenDelTablero(lista, '2026-12-15').map((s) => s.id), ['vencido', 'quieto', 'reciente'])
+})
+
+test('en juicio manda la próxima fecha: ni requisitos, ni plazo, ni días quieto', () => {
+  const con = (nextDate: string | null) => ({ ...base, documentationCompleteAt: null, litigation: { since: '2026-10-01', lawyer: null, fileNumber: null, nextDate } })
+  assert.deepEqual(senalDeTarjeta(con('2027-02-10'), '2026-12-24'), { tipo: 'JUICIO', texto: 'Próxima fecha: 10/02/2027' })
+  assert.deepEqual(senalDeTarjeta(con('2026-12-20'), '2026-12-24'), { tipo: 'JUICIO', texto: 'Pasó la fecha del 20/12/2026: cargá la próxima' })
+  assert.deepEqual(senalDeTarjeta(con(null), '2026-12-24'), { tipo: 'JUICIO', texto: 'Sin próxima fecha cargada' })
+  assert.equal(urgenciaDe(con('2027-02-10'), '2027-02-01'), null)
+  assert.equal(urgenciaDe(con('2027-02-10'), '2027-02-05'), 'POR_VENCER')
+  assert.equal(urgenciaDe(con('2026-12-20'), '2026-12-24'), 'POR_VENCER')
+  assert.equal(urgenciaDe(con(null), '2027-06-01'), null)
+  assert.deepEqual(ordenDeJuicios([con(null), con('2027-03-01'), con('2027-01-10')]).map((s) => s.litigation.nextDate), ['2027-01-10', '2027-03-01', null])
 })
 
 test('quién tiene que mover: Abierta y En curso son «nos toca»', () => {

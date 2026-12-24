@@ -48,7 +48,10 @@ export const diasSinNovedades = (s: Pick<ClaimSummary, 'status' | 'lastActivityA
   return dias >= DIAS_SIN_NOVEDADES ? dias : null
 }
 
+const fechaLegible = (iso: string): string => iso.slice(0, 10).split('-').reverse().join('/')
+
 export type Senal =
+  | { readonly tipo: 'JUICIO'; readonly texto: string }
   | { readonly tipo: 'PLAZO_VENCIDO'; readonly texto: string }
   | { readonly tipo: 'FALTA'; readonly texto: string }
   | { readonly tipo: 'LISTO'; readonly texto: string }
@@ -62,11 +65,24 @@ const ETAPA_SIGUIENTE: Readonly<Record<ClaimStage, ClaimStage | null>> = {
   CIERRE: null,
 }
 
-/** Una sola señal por tarjeta, en este orden: venció el plazo de la compañía, qué falta, o listo para avanzar. */
+/** Una sola señal por tarjeta, en este orden: en juicio, su próxima fecha; venció el plazo de la compañía, qué falta, o listo para avanzar. */
 export const senalDeTarjeta = (
-  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded' | 'firstPending' | 'stageTotal' | 'stageDone'>,
+  s: Pick<
+    ClaimSummary,
+    'stage' | 'status' | 'litigation' | 'documentationCompleteAt' | 'insurerResponded' | 'firstPending' | 'stageTotal' | 'stageDone'
+  >,
   hoy: string,
 ): Senal => {
+  if (s.litigation !== null) {
+    const { nextDate } = s.litigation
+    const texto =
+      nextDate === null
+        ? 'Sin próxima fecha cargada'
+        : nextDate < hoy
+          ? `Pasó la fecha del ${fechaLegible(nextDate)}: cargá la próxima`
+          : `Próxima fecha: ${fechaLegible(nextDate)}`
+    return { tipo: 'JUICIO', texto }
+  }
   const plazo = plazoDeLaCompania(s, hoy)
   if (plazo !== null && plazo.faltan < 0) {
     const dias = -plazo.faltan
@@ -90,6 +106,10 @@ export const ordenDelTablero = <T extends Pick<ClaimSummary, 'stage' | 'status' 
     const vb = (plazoDeLaCompania(b, hoy)?.faltan ?? 0) < 0 ? 0 : 1
     return va - vb || a.lastActivityAt.localeCompare(b.lastActivityAt)
   })
+
+/** En la columna «En juicio»: primero la fecha más próxima (o ya pasada); al final, los que no tienen. */
+export const ordenDeJuicios = <T extends Pick<ClaimSummary, 'litigation'>>(lista: readonly T[]): T[] =>
+  [...lista].sort((a, b) => (a.litigation?.nextDate ?? '9999').localeCompare(b.litigation?.nextDate ?? '9999'))
 
 /** Quién tiene que mover el siniestro. Abierta y En curso son «Nos toca». */
 export type Espera = 'NOS_TOCA' | 'COMPANIA' | 'CLIENTE'
@@ -138,12 +158,17 @@ export type Urgencia = 'VENCIDO' | 'POR_VENCER' | 'QUIETO'
 
 /**
  * La urgencia de un siniestro en curso, para el borde de su tarjeta: el plazo de la compañía
- * vencido o por vencer, o muchos días sin movimiento. `null` si no hay nada que apurar.
+ * vencido o por vencer, o muchos días sin movimiento. En juicio sólo apura su próxima fecha,
+ * cerca o ya pasada: un juicio pasa meses quieto. `null` si no hay nada que apurar.
  */
 export const urgenciaDe = (
-  s: Pick<ClaimSummary, 'stage' | 'status' | 'documentationCompleteAt' | 'insurerResponded' | 'lastActivityAt'>,
+  s: Pick<ClaimSummary, 'stage' | 'status' | 'litigation' | 'documentationCompleteAt' | 'insurerResponded' | 'lastActivityAt'>,
   hoy: string,
 ): Urgencia | null => {
+  if (s.litigation !== null) {
+    const { nextDate } = s.litigation
+    return s.status !== 'CERRADA' && nextDate !== null && diasEntre(hoy, nextDate) <= DIAS_POR_VENCER ? 'POR_VENCER' : null
+  }
   const plazo = plazoDeLaCompania(s, hoy)
   if (plazo !== null && plazo.faltan < 0) return 'VENCIDO'
   if (plazo !== null && plazo.faltan <= DIAS_POR_VENCER) return 'POR_VENCER'

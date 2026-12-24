@@ -10,7 +10,7 @@ import { fecha } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import type { Espera } from './senales'
-import { diasSinNovedades, esperaDe, ordenDelTablero, plazoDeLaCompania, senalDeTarjeta, urgenciaDe } from './senales'
+import { diasSinNovedades, esperaDe, ordenDeJuicios, ordenDelTablero, plazoDeLaCompania, senalDeTarjeta, urgenciaDe } from './senales'
 import { TablaDeSiniestros } from './TablaDeSiniestros'
 
 export const dynamic = 'force-dynamic'
@@ -126,7 +126,7 @@ export default async function SiniestrosPage({
 
   const tarjeta = (s: ClaimSummary) => {
     const senal = senalDeTarjeta(s, hoy)
-    const quieto = diasSinNovedades(s, hoy)
+    const quieto = s.litigation === null ? diasSinNovedades(s, hoy) : null
     const plazo = plazoDeLaCompania(s, hoy)
     const urgencia = urgenciaDe(s, hoy)
     const espera = esperaDe(s.status)
@@ -178,7 +178,10 @@ export default async function SiniestrosPage({
     )
   }
 
-  const columnas = lista.some((s) => s.stage === 'CIERRE') ? [...COLUMNAS, 'CIERRE' as const] : COLUMNAS
+  // Los que están en juicio o mediación salen de la columna de su etapa.
+  const enJuicio = ordenDeJuicios(lista.filter((s) => s.litigation !== null))
+  const porEtapa = lista.filter((s) => s.litigation === null)
+  const columnas = porEtapa.some((s) => s.stage === 'CIERRE') ? [...COLUMNAS, 'CIERRE' as const] : COLUMNAS
   const sinResponsable = cargados.filter((s) => s.assignedEmail === null).length
   const vencidos = cargados.filter(vencido).length
   const porEspera = (e: Espera): number => cargados.filter((s) => esperaDe(s.status) === e).length
@@ -344,7 +347,7 @@ export default async function SiniestrosPage({
             <div className="tablero-siniestros" role="region" aria-label="Siniestros en curso por etapa" tabIndex={0}>
               {columnas.map((etapa) => {
                 const enEtapa = ordenDelTablero(
-                  lista.filter((s) => s.stage === etapa),
+                  porEtapa.filter((s) => s.stage === etapa),
                   hoy,
                 )
                 return (
@@ -356,6 +359,14 @@ export default async function SiniestrosPage({
                   </section>
                 )
               })}
+              {enJuicio.length === 0 ? null : (
+                <section className="tablero-siniestros__columna etapa-JUICIO" aria-labelledby="columna-JUICIO">
+                  <h2 id="columna-JUICIO" className="tablero-siniestros__titulo">
+                    En juicio <span className="tablero-siniestros__cuenta">{enJuicio.length}</span>
+                  </h2>
+                  <ul>{enJuicio.map(tarjeta)}</ul>
+                </section>
+              )}
             </div>
           )}
         </>
@@ -364,6 +375,7 @@ export default async function SiniestrosPage({
         <p className="meta">
           Cada columna muestra primero los de plazo vencido y después los que llevan más tiempo sin movimiento. La franja de color marca el
           plazo vencido (rojo), por vencer (ámbar) o muchos días quieto (gris). El historial guarda los cerrados.
+          «En juicio» aparece sólo si hay alguno, con la fecha más próxima primero.
         </p>
       )}
     </main>
