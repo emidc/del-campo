@@ -94,7 +94,7 @@ function Resultados({ resultado }: { readonly resultado: SearchOrSimilarOutcome 
     <>
       {resultado.similarNumbers ? (
         <p className="estado estado--aviso">
-          <strong>Ninguna póliza tiene exactamente ese número.</strong> Estas son parecidas: revisá la compañía y el
+          <strong>Ninguna póliza coincide exactamente.</strong> Estas son parecidas: revisá la compañía y el
           tomador antes de usarlas.
         </p>
       ) : resultado.ambiguous ? (
