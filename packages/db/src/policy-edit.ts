@@ -7,6 +7,7 @@
 import type postgres from 'postgres'
 
 import { addMissingInstallments, hasInstallments } from './installment.ts'
+import { claimPolicyNumber } from './policy-number.ts'
 import { classifyDriveUrl } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -229,6 +230,8 @@ export const cleanDriveFileUrl = (raw: string | undefined): string | null | unde
   return enlace.ok && enlace.target === 'FILE' && limpia.length <= 500 ? limpia : undefined
 }
 
+const numeroDeOtra = (numero: string): string => `Ya hay otra póliza de esa compañía con ese número: la ${numero}.`
+
 const DRIVE_INVALIDO = 'Pegá la URL de un archivo de Drive, como https://drive.google.com/file/d/…'
 
 interface OpenVersion {
@@ -273,11 +276,12 @@ export const updatePolicyField = async (
   const valor = raw.trim()
   if (field === 'numero') {
     if (valor === '' || valor.length > 60) return invalido('El número de póliza no puede quedar vacío.')
-    const [poliza] = await sql<{ insurer_id: string }[]>`select insurer_id from policy where id = ${policyId}`
+    const [poliza] = await sql<{ insurer_id: string; policy_number: string }[]>`
+      select insurer_id, policy_number from policy where id = ${policyId}`
     if (poliza === undefined) return { kind: 'not_found' }
-    const [otra] = await sql<{ id: string }[]>`
-      select id from policy where insurer_id = ${poliza.insurer_id} and policy_number = ${valor} and id <> ${policyId}`
-    if (otra !== undefined) return invalido('Ya hay otra póliza de esa compañía con ese número.')
+    if (valor === poliza.policy_number) return { kind: 'ok' }
+    const otra = await claimPolicyNumber(sql, poliza.insurer_id, valor, policyId)
+    if (otra !== null) return invalido(numeroDeOtra(otra.policyNumber))
     await sql`update policy set policy_number = ${valor} where id = ${policyId}`
     return { kind: 'ok' }
   }
@@ -401,6 +405,12 @@ export type RenewResult =
   | { readonly kind: 'invalid'; readonly message: string; readonly repeated?: true }
   | { readonly kind: 'not_found' }
 
+const yaExiste = (numero: string): RenewResult => ({
+  kind: 'invalid',
+  message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.`,
+  repeated: true,
+})
+
 /**
  * Crea la póliza que renueva a otra: la nueva queda Vigente y vinculada a la anterior
  * («Renueva a»), y la anterior pasa a Renovada. Las tres escrituras van en la transacción
@@ -430,13 +440,14 @@ export const renewPolicy = async (sql: QueryExecutor, input: RenewalInput): Prom
   const [compania] = await sql<{ id: string }[]>`select id from insurer where id = ${input.insurerId}`
   if (compania === undefined) return { kind: 'invalid', message: 'Elegí la compañía.' }
 
+  const repetida = await claimPolicyNumber(sql, compania.id, numero)
+  if (repetida !== null) return yaExiste(repetida.policyNumber)
   const [creada] = await sql<{ id: string }[]>`
     insert into policy (insurer_id, policy_number, renewed_from_policy_id, drive_url)
     values (${compania.id}, ${numero}, ${anterior.id}, ${drive})
     on conflict (insurer_id, policy_number) do nothing
     returning id`
-  if (creada === undefined)
-    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.`, repeated: true }
+  if (creada === undefined) return yaExiste(numero)
 
   await sql`
     insert into policy_version (
@@ -480,13 +491,14 @@ export const createPolicy = async (sql: QueryExecutor, input: NewPolicyInput): P
   const [compania] = await sql<{ id: string }[]>`select id from insurer where id = ${input.insurerId}`
   if (compania === undefined) return { kind: 'invalid', message: 'Elegí la compañía.' }
 
+  const repetida = await claimPolicyNumber(sql, compania.id, numero)
+  if (repetida !== null) return yaExiste(repetida.policyNumber)
   const [creada] = await sql<{ id: string }[]>`
     insert into policy (insurer_id, policy_number, drive_url)
     values (${compania.id}, ${numero}, ${drive})
     on conflict (insurer_id, policy_number) do nothing
     returning id`
-  if (creada === undefined)
-    return { kind: 'invalid', message: `Ya existe la póliza ${numero} en esa compañía. Revisá el número.`, repeated: true }
+  if (creada === undefined) return yaExiste(numero)
 
   await sql`
     insert into policy_version (
@@ -753,12 +765,12 @@ export const updatePolicy = async (sql: QueryExecutor, input: PolicyEdit): Promi
   const drive = cleanDriveFileUrl(input.driveUrl)
   if (drive === undefined) return invalido(DRIVE_INVALIDO)
 
-  const [poliza] = await sql<{ id: string; insurer_id: string }[]>`
-    select id, insurer_id from policy where id = ${input.policyId} for update`
+  const [poliza] = await sql<{ id: string; insurer_id: string; policy_number: string }[]>`
+    select id, insurer_id, policy_number from policy where id = ${input.policyId} for update`
   if (poliza === undefined) return { kind: 'not_found' }
-  const [otra] = await sql<{ id: string }[]>`
-    select id from policy where insurer_id = ${poliza.insurer_id} and policy_number = ${numero} and id <> ${poliza.id}`
-  if (otra !== undefined) return invalido('Ya hay otra póliza de esa compañía con ese número.')
+  // Sólo si cambia el número: dos pólizas viejas con el mismo, escrito distinto, se pueden seguir editando.
+  const otra = numero === poliza.policy_number ? null : await claimPolicyNumber(sql, poliza.insurer_id, numero, poliza.id)
+  if (otra !== null) return invalido(numeroDeOtra(otra.policyNumber))
   const version = await openVersion(sql, poliza.id)
   if (version === undefined) return invalido('La póliza no tiene una versión abierta para editar.')
 

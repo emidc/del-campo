@@ -17,6 +17,7 @@
 // Corre en la transacción del llamador: el CLI la revierte si no se pide `--aplicar`.
 
 import { POLICY_STATUS } from '../policy-edit.ts'
+import { claimPolicyNumber } from '../policy-number.ts'
 import { companiaCanonica, riesgoCanonico } from '../valores-canonicos.ts'
 import { formatCuit, formatDni, properName } from '../text-format.ts'
 import { classifyDriveUrl } from '../zoho-links/drive-url.ts'
@@ -46,6 +47,8 @@ export type MotivoRevision =
   | 'poliza_compania_desconocida'
   | 'poliza_sin_numero'
   | 'poliza_numero_repetido_en_zoho'
+  /** Broker OS ya tiene ese número en esa compañía, escrito de otra forma. */
+  | 'poliza_numero_escrito_distinto'
   | 'poliza_repetida_descartada'
   | 'poliza_sin_tomador'
   | 'poliza_sin_vigencia'
@@ -378,6 +381,10 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
     if (cargada !== undefined) {
       yaEnBrokerOs += 1
       polizaDeZoho.set(zohoId, cargada.id)
+      continue
+    }
+    if ((await claimPolicyNumber(sql, insurerId, numero)) !== null) {
+      aRevision('Polizas', zohoId, 'poliza_numero_escrito_distinto')
       continue
     }
 

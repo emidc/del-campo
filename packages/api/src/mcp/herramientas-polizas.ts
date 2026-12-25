@@ -14,6 +14,7 @@ import {
   findEndorsementByNumber,
   findEndorsementsByDocument,
   findPolicyByNumber,
+  listSimilarPolicyNumbers,
   findVehicleByPlate,
   listActiveInsurers,
   listPolicyVehicles,
@@ -74,6 +75,20 @@ const avisos = (a: Args, guardada: string | null): readonly Advertencia[] =>
 /** Lo que se guarda sin confirmar es MANUAL, con un comentario para que el equipo lo revise. */
 const modalidadConfirmable = (pedida: RequestedRenewalMode): 'MANUAL' | 'AUTOMATIC' => (pedida === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL')
 
+/** Se cargó, pero hay otra de la compañía que termina igual: puede ser la misma con un prefijo. */
+const avisoDeParecidas = async (c: ContextoPolizas, a: Args): Promise<Advertencia[]> => {
+  const parecidas = await conDatos(conexion(c), c.principal, (tx) => listSimilarPolicyNumbers(tx, id(a, 'compania_id'), texto(a, 'numero')))
+  if (parecidas.length === 0) return []
+  const cuales = parecidas.map((p) => `${p.policyNumber} (poliza_id ${p.id})`).join(', ')
+  return [{ codigo: 'SIMILAR_NUMBER', detalle: `La compañía tiene pólizas con un número parecido: ${cuales}. Revisar que no sea la misma.` }]
+}
+
+/** Ya estaba con el número escrito de otra forma: el guardado no se cambia. */
+const avisoDeNumero = (a: Args, existente: ExistingPolicy): Advertencia[] =>
+  existente.policyNumber === texto(a, 'numero')
+    ? []
+    : [{ codigo: 'NUMBER_WRITTEN_DIFFERENTLY', detalle: `En Broker OS figura con el número ${existente.policyNumber}.` }]
+
 const polizaCargada = async (c: ContextoPolizas, a: Args, polizaId: string, guardada: 'MANUAL' | 'AUTOMATIC'): Promise<Hecho> => {
   const pedida = modalidadPedida(a)
   const comentario =
@@ -84,7 +99,7 @@ const polizaCargada = async (c: ContextoPolizas, a: Args, polizaId: string, guar
     polizaId,
     ...comentario,
     renovacion: { pedida, guardada },
-    advertencias: avisos(a, guardada),
+    advertencias: [...avisos(a, guardada), ...(await avisoDeParecidas(c, a))],
   }
 }
 
@@ -146,13 +161,13 @@ const polizaRepetida = (a: Args, existente: ExistingPolicy, diferencias: readonl
         ...comun,
         respuesta: { poliza_id: existente.policyId },
         resultado: 'EXISTING',
-        advertencias: [...avisoDeEstado(existente), ...avisos(a, existente.renewalMode)],
+        advertencias: [...avisoDeNumero(a, existente), ...avisoDeEstado(existente), ...avisos(a, existente.renewalMode)],
       }
     : {
         ...comun,
         respuesta: { poliza_id: existente.policyId, mensaje: SIN_CAMBIOS },
         resultado: 'CONFLICT',
-        advertencias: avisoDeEstado(existente),
+        advertencias: [...avisoDeNumero(a, existente), ...avisoDeEstado(existente)],
         diferencias,
       }
 }

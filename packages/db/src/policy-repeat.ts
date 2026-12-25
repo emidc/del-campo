@@ -8,6 +8,7 @@ import type postgres from 'postgres'
 import type { PolicyTerms } from './policy-edit.ts'
 import { listPolicyDocuments } from './policy-documents.ts'
 import { parseAmount } from './policy-edit.ts'
+import { policyNumberKey } from './policy-number.ts'
 import { driveFileId } from './zoho-links/drive-url.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -35,6 +36,8 @@ interface StoredTerms {
 
 export interface ExistingPolicy extends StoredTerms {
   readonly policyId: string
+  /** Como está guardado: puede no estar escrito igual que el pedido. */
+  readonly policyNumber: string
   /** El tomador, siguiendo las fusiones de clientes. */
   readonly holderPartyId: string | null
   readonly holderName: string | null
@@ -57,14 +60,17 @@ const terms = (sql: QueryExecutor) => sql`
   v.currency, v.producer, v.product_reference as "riskType", v.payment_method as "paymentMethod", v.renewal_mode as "renewalMode"`
 
 /**
- * La póliza con ese número en esa compañía, con las condiciones de su primera versión: las del
+ * La póliza con ese número en esa compañía, aunque esté escrito de otra forma, con las condiciones de su primera versión: las del
  * alta, que un endoso posterior no cambia.
  */
 export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, policyNumber: string): Promise<ExistingPolicy | null> => {
   const [row] = await sql<Omit<ExistingPolicy, 'policyFiles'>[]>`
     with recursive found as (
-      select p.id, p.renewed_from_policy_id, p.drive_url from policy p
-      where p.insurer_id = ${insurerId} and p.policy_number = ${policyNumber.trim()}
+      select p.id, p.policy_number, p.renewed_from_policy_id, p.drive_url from policy p
+      where p.insurer_id = ${insurerId}
+        and ${policyNumberKey(sql, sql`p.policy_number`)} = ${policyNumberKey(sql, sql`${policyNumber}::text`)}
+      order by p.policy_number <> ${policyNumber.trim()}, p.created_at, p.id
+      limit 1
     ), v as (
       select pv.* from policy_version pv join found f on f.id = pv.policy_id order by pv.version_number limit 1
     ), holder as (
@@ -72,7 +78,7 @@ export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, 
       union all
       select pa.id, pa.merged_into_party_id, pa.display_name_cache from party pa join holder h on pa.id = h.merged_into_party_id
     )
-    select f.id as "policyId", f.renewed_from_policy_id as "renewedFromPolicyId", f.drive_url as "driveUrl",
+    select f.id as "policyId", f.policy_number as "policyNumber", f.renewed_from_policy_id as "renewedFromPolicyId", f.drive_url as "driveUrl",
       h.id as "holderPartyId", h.display_name_cache as "holderName", ${terms(sql)},
       (select a.status from policy_version a where a.policy_id = f.id and a.effective_to is null) as status
     from found f left join v on true left join holder h on h.merged_into_party_id is null`

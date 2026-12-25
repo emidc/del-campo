@@ -37,7 +37,9 @@ const buscarClientes: Herramienta<ContextoMcp> = {
   description:
     'Busca clientes de Del Campo (empresas o personas) por nombre de empresa, apellido, nombre, CUIT, DNI o número de póliza. ' +
     'Devuelve cada cliente con su id y sus pólizas vigentes encontradas, también los que no tienen pólizas. Usar el id en ' +
-    'leer_cliente. El nombre se compara sin ignorar acentos: si no aparece, probar sin acentos o por CUIT.',
+    'leer_cliente. El nombre se compara sin ignorar acentos: si no aparece, probar sin acentos o por CUIT. El número de ' +
+    'póliza se encuentra con o sin ceros adelante, puntos o guiones, y numero es como está guardado. Si ninguna lo tiene, ' +
+    'devuelve las que terminan igual con numero_parecido en true: son candidatas para revisar, no la misma póliza.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
@@ -62,7 +64,9 @@ const buscarClientes: Herramienta<ContextoMcp> = {
     }
     const usados = Object.fromEntries(Object.entries(criterios).filter(([, valor]) => valor !== undefined))
     if (Object.keys(usados).length === 0) throw new ErrorDeHerramienta('Indicar al menos un dato para buscar.')
-    const resultado = await search(principal, { ...usados, asOf: hoy() })
+    const mismas = await search(principal, { ...usados, asOf: hoy() })
+    const buscarParecidas = criterios.policyNumber !== undefined && mismas.candidates.length === 0
+    const resultado = buscarParecidas ? await search(principal, { ...usados, policyNumberMatch: 'similar', asOf: hoy() }) : mismas
 
     const clientes = new Map<string, { id: string; tipo: string; nombre: string; cuit: string | null; dni: string | null; polizas: unknown[] }>()
     for (const candidato of resultado.candidates) {
@@ -81,6 +85,7 @@ const buscarClientes: Herramienta<ContextoMcp> = {
         numero: candidato.policyNumber,
         aseguradora: candidato.insurer.name,
         vigencia_hasta: candidato.currentVersion?.termEndDate ?? null,
+        ...(buscarParecidas ? { numero_parecido: true } : {}),
       })
       clientes.set(titular.partyId, cliente)
     }
