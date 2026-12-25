@@ -54,15 +54,19 @@ export const origenDe = (request: Request): string => {
 }
 
 export const RUTA_MCP = '/api/mcp'
+/** La misma sesión y los mismos tokens, pero sólo con las herramientas de lectura. */
+export const RUTA_MCP_LECTURA = '/api/mcp/lectura'
+
+type RutaMcp = typeof RUTA_MCP | typeof RUTA_MCP_LECTURA
 
 /** RFC 9728: qué servidor de autorización protege al MCP. */
-export const metadatosDelRecurso = (request: Request): Response => {
+export const metadatosDelRecurso = (request: Request, ruta: RutaMcp = RUTA_MCP): Response => {
   const origen = origenDe(request)
   return json({
-    resource: `${origen}${RUTA_MCP}`,
+    resource: `${origen}${ruta}`,
     authorization_servers: [origen],
     bearer_methods_supported: ['header'],
-    resource_name: 'Broker OS',
+    resource_name: ruta === RUTA_MCP_LECTURA ? 'Broker OS (sólo lectura)' : 'Broker OS',
   })
 }
 
@@ -83,9 +87,9 @@ export const metadatosDelServidor = (request: Request): Response => {
 }
 
 /** La respuesta del MCP cuando falta el token o no sirve: le dice al agente dónde autorizarse. */
-export const noAutorizado = (request: Request): Response =>
+export const noAutorizado = (request: Request, ruta: RutaMcp = RUTA_MCP): Response =>
   json({ error: 'invalid_token' }, 401, {
-    'www-authenticate': `Bearer resource_metadata="${origenDe(request)}/.well-known/oauth-protected-resource${RUTA_MCP}"`,
+    'www-authenticate': `Bearer resource_metadata="${origenDe(request)}/.well-known/oauth-protected-resource${ruta}"`,
   })
 
 const redireccionValida = (uri: unknown): uri is string => {

@@ -255,11 +255,13 @@ export {
   autorizarAgente,
   generarTokenMcp,
   mcpBrokerOs,
+  mcpBrokerOsLectura,
   mcpBrokerOsOauth,
   quitarTokenMcp,
   tokenMcpDesde,
 } from './mcp/http.ts'
 export {
+  RUTA_MCP_LECTURA,
   canjear,
   credencialesManuales,
   metadatosDelRecurso,

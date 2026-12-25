@@ -167,6 +167,30 @@ export const HERRAMIENTAS_MCP: readonly Herramienta<ContextoMcp>[] = [
   ...HERRAMIENTAS_RIESGOS,
 ]
 
+/**
+ * Lo único que ofrece `/api/mcp/lectura`. La lista va escrita a mano: una herramienta nueva no
+ * entra sola, aunque sea de lectura.
+ */
+const LECTURAS: readonly string[] = [
+  'buscar_clientes',
+  'leer_cliente',
+  'leer_poliza',
+  'listar_companias',
+  'buscar_automotor',
+  'estadisticas_polizas',
+  'leer_riesgos_empresa',
+  'leer_coberturas_poliza',
+  'cifras_de_cartera',
+]
+
+export const HERRAMIENTAS_DE_LECTURA = HERRAMIENTAS_MCP.filter((h) => h.soloLectura && LECTURAS.includes(h.name))
+
+export const INSTRUCCIONES_DE_LECTURA =
+  'Broker OS es el sistema de Del Campo Broker. Esta conexión es de sólo lectura: lee clientes, pólizas y riesgos reales ' +
+  'con el usuario de la persona del equipo que la conectó y no puede cargar ni cambiar nada. Los datos provienen del último ' +
+  'lote importado de Zoho y pueden no estar al día. No inventar datos que las herramientas no devuelvan: si falta ' +
+  'información para afirmar algo, decirlo.'
+
 export const INSTRUCCIONES_MCP =
   'Broker OS es el sistema de Del Campo Broker. Estas herramientas leen clientes y pólizas reales con el usuario ' +
   'de la persona del equipo que conectó el agente. Los datos provienen del último lote importado de Zoho y pueden ' +
