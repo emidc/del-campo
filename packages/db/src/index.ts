@@ -132,7 +132,7 @@ export type {
   TeamMemberProfile,
 } from './task.ts'
 export { cleanRenewalComment, listRenewals, saveRenewalComment } from './renewal.ts'
-export { RENEWAL_STAGE_LABELS, setRenewalRequirement } from './renewal-case.ts'
+export { RENEWAL_ORDER_REQUIREMENT, RENEWAL_STAGE_LABELS, setRenewalRequirement } from './renewal-case.ts'
 export type { RenewalFilter, RenewalItem, RenewalMode, RenewalState, SuccessorPolicy } from './renewal.ts'
 export {
   DEFAULT_PAY_DAY,

@@ -45,6 +45,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 import { ESPERAS, cuandoFue, esperaDe } from '../../siniestros/senales'
 import { masBaratas, vencimientoDe } from '../senales'
 import { EtapasDeRenovacion } from './EtapasDeRenovacion'
+import { ProximoPaso } from './ProximoPaso'
 
 export const dynamic = 'force-dynamic'
 
@@ -324,11 +325,14 @@ export default async function GestionPage({
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
           {g.kind === 'RENOVACION' && g.requirements.length > 0 ? (
-            <EtapasDeRenovacion
-              g={g}
-              pedida={typeof etapaPedida === 'string' ? etapaPedida : undefined}
-              quien={(r) => `${nombreDe(r.doneByEmail)}${r.doneAt === null ? '' : ` · ${cuandoFue(r.doneAt, hoy)}`}`}
-            />
+            <>
+              <ProximoPaso g={g} hoy={hoy} />
+              <EtapasDeRenovacion
+                g={g}
+                pedida={typeof etapaPedida === 'string' ? etapaPedida : undefined}
+                quien={(r) => `${nombreDe(r.doneByEmail)}${r.doneAt === null ? '' : ` · ${cuandoFue(r.doneAt, hoy)}`}`}
+              />
+            </>
           ) : null}
           {g.quote === null ? null : (
             <section className="tarjeta" id="propuestas" aria-labelledby="titulo-propuestas">

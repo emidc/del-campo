@@ -16,6 +16,14 @@ import {
   type PedidoDeMailDeSiniestro,
   type ResultadoDeMailDeSiniestro,
 } from '../envios/siniestro.ts'
+import {
+  enviarMailDePasoDeRenovacionCon,
+  prepararMailDePasoDeRenovacionCon,
+  type MailDePasoDeRenovacion,
+  type PedidoDeMailDeRenovacion,
+  type ResultadoDeMailDeRenovacion,
+} from '../envios/paso-de-renovacion.ts'
+import type { DestinatarioDeRenovacion, MailAparteDeRenovacion } from '../renovaciones/proximo-paso.ts'
 import type { DestinatarioDeSiniestro, MailAparte } from '../siniestros/proximo-paso.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
@@ -321,4 +329,28 @@ export const enviarMailDeSiniestro = (
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return enviarMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, pedido)
+}
+
+/** El mail del próximo paso de una renovación, con el texto precargado, para revisarlo antes de enviar. */
+export const prepararMailDePasoDeRenovacion = (
+  principal: Principal,
+  gestionId: string,
+  para: DestinatarioDeRenovacion | null,
+  aparte: MailAparteDeRenovacion | null = null,
+  env: Env = process.env,
+): Promise<MailDePasoDeRenovacion> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDePasoDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, gestionId, para, aparte)
+}
+
+/** Envía el mail de una renovación desde el Gmail de quien está en sesión. */
+export const enviarMailDePasoDeRenovacion = (
+  principal: Principal,
+  pedido: PedidoDeMailDeRenovacion,
+  env: Env = process.env,
+): Promise<ResultadoDeMailDeRenovacion> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDePasoDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, pedido)
 }

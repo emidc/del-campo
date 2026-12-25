@@ -248,6 +248,15 @@ export {
   proximoPaso,
 } from './siniestros/proximo-paso.ts'
 export type { DestinatarioDeSiniestro, MailAparte, ProximoPaso } from './siniestros/proximo-paso.ts'
+export {
+  NOMBRES_DE_MAIL_APARTE_DE_RENOVACION,
+  esDestinatarioDeRenovacion,
+  esMailAparteDeRenovacion,
+  mailsAparteDeRenovacion,
+  proximoPasoDeRenovacion,
+} from './renovaciones/proximo-paso.ts'
+export type { MailAparteDeRenovacion, PasoDeRenovacion } from './renovaciones/proximo-paso.ts'
+export type { MailDePasoDeRenovacion, ResultadoDeMailDeRenovacion } from './envios/paso-de-renovacion.ts'
 export type { MailDeSiniestro, OpcionDeDestinatario, ResultadoDeMailDeSiniestro } from './envios/siniestro.ts'
 
 // C4-03b: los riesgos de una empresa, leídos de Risk OS con el token entre contextos (D-0071).
@@ -555,6 +564,7 @@ export {
   desconectarCorreo,
   enviarMailDeMomento,
   enviarMailDePago,
+  enviarMailDePasoDeRenovacion,
   enviarMailDeRenovacion,
   enviarMailDeSiniestro,
   enviosDePolizas,
@@ -564,6 +574,7 @@ export {
   misCorreosRecientes,
   prepararMailDeMomento,
   prepararMailDePago,
+  prepararMailDePasoDeRenovacion,
   prepararMailDeRenovacion,
   prepararMailDeSiniestro,
   quitarDeCalendar,
