@@ -4,6 +4,7 @@ import type { Address } from './address.ts'
 import type { PolicyDocument } from './policy-documents.ts'
 import { listPolicyDocuments } from './policy-documents.ts'
 import { todayInMendoza } from './policy-edit.ts'
+import { policyNumberKey, similarPolicyNumber } from './policy-number.ts'
 import { formatCuit, formatDni } from './text-format.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
@@ -16,6 +17,8 @@ export interface PolicySearchCriteria {
   readonly cuit?: string
   readonly company?: string
   readonly policyNumber?: string
+  /** `similar`: en vez del mismo número, los que terminan igual (10100614405 y 614405). */
+  readonly policyNumberMatch?: 'same' | 'similar'
   readonly insurer?: string
   /** Patente de un automotor vinculado a la póliza; se compara normalizada, como se guarda (0035). */
   readonly plate?: string
@@ -387,7 +390,8 @@ const candidateFromRow = (row: CandidateRow, files: readonly PolicyDocument[]): 
 /**
  * Busca todas las coincidencias sin ranking ni selección implícita. Los criterios se
  * combinan con AND. Texto descriptivo usa coincidencia parcial case-insensitive;
- * identificadores (DNI, CUIT y número de póliza) usan igualdad case-insensitive. La
+ * identificadores (DNI y CUIT) usan igualdad case-insensitive. El número de póliza se compara
+ * sin separadores ni ceros de adelante, y devuelve todas las que coinciden. La
  * patente usa igualdad sobre la forma normalizada, que va por el índice único de `vehicle`.
  */
 export const searchPolicies = async (
@@ -403,6 +407,12 @@ export const searchPolicies = async (
   const insurer = normalizeOptional(criteria.insurer)
   const plate = normalizePlate(criteria.plate)
   const asOf = assertDate(criteria.asOf)
+  const stored = sql`p.policy_number`
+  const insurerName = sql`i.canonical_name`
+  const numberMatches =
+    criteria.policyNumberMatch === 'similar' && policyNumber !== null
+      ? similarPolicyNumber(sql, insurerName, stored, policyNumber)
+      : sql`${policyNumberKey(sql, insurerName, stored)} = ${policyNumberKey(sql, insurerName, sql`${policyNumber}::text`)}`
 
   if ([firstName, lastName, dni, cuit, company, policyNumber, insurer, plate].every((value) => value === null)) {
     throw new Error('at least one DOMAIN.md §65 search criterion is required')
@@ -473,7 +483,7 @@ export const searchPolicies = async (
           or op.legal_name ilike '%' || ${company}::text || '%'
           or op.trade_name ilike '%' || ${company}::text || '%'
         )
-        and (${policyNumber}::text is null or lower(p.policy_number) = lower(${policyNumber}::text))
+        and (${policyNumber}::text is null or ${numberMatches})
         and (
           ${insurer}::text is null
           or i.canonical_name ilike '%' || ${insurer}::text || '%'

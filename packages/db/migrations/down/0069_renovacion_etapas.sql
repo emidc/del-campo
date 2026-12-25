@@ -1,4 +1,5 @@
--- Reversa de 0065. Borra los requisitos de las renovaciones; su historia queda.
+-- Reversa de 0069. Borra los requisitos de las renovaciones; su historia queda.
+drop trigger renovacion_requisitos_al_reabrir on service_case;
 drop trigger renovacion_requisitos_de_fabrica on service_case;
 drop function renovacion_requisitos_de_fabrica();
 drop function renovacion_crear_requisitos(uuid, uuid);

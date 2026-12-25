@@ -29,6 +29,7 @@ import { randomUUID } from 'node:crypto'
 
 import { CLAIM_EVENT_TYPE_LABELS, claimTitle } from '../claim.ts'
 import type { ClaimEventType } from '../claim.ts'
+import { policyNumberKey } from '../policy-number.ts'
 import { partyNameSql } from '../provider.ts'
 import type { ClaimStage } from '../service-case.ts'
 import { CLAIM_STAGES } from '../service-case.ts'
@@ -293,9 +294,6 @@ export const planDeSiniestro = (f: Fila): PlanDeSiniestro | null => {
   }
 }
 
-/** Número de póliza para comparar: sin espacios, puntos ni guiones, en minúsculas. */
-const numero = (n: string): string => n.replace(/[\s.\-/]/g, '').toLowerCase()
-
 export interface ResumenDeSiniestros {
   readonly leidos: number
   readonly yaImportados: number
@@ -393,14 +391,19 @@ export const importarSiniestros = async (
     (plan.companiaId === null ? undefined : porProveedor.get(plan.companiaId)) ??
     (plan.compania === null ? null : (companias.get(clave(companiaCanonica(plan.compania))) ?? null))
 
-  const numeros = [...new Set(nuevos.map((p) => p.numeroDePoliza).filter((n) => n !== null).map(numero))]
+  const numeros = [...new Set(nuevos.map((p) => p.numeroDePoliza).filter((n) => n !== null))]
   const polizas = await sql<{ id: string; insurer_id: string; numero: string; tomador: string | null }[]>`
-    select p.id::text as id, p.insurer_id::text as insurer_id,
-      lower(regexp_replace(p.policy_number, '[\\s.\\-/]', '', 'g')) as numero,
+    with cargadas as materialized (
+      select p.id, p.insurer_id, ${policyNumberKey(sql, sql`i.canonical_name`, sql`p.policy_number`)} as clave
+      from policy p join insurer i on i.id = p.insurer_id
+    ), pedidas as materialized (
+      select i.id as insurer_id, z.numero, ${policyNumberKey(sql, sql`i.canonical_name`, sql`z.numero`)} as clave
+      from insurer i cross join unnest(${numeros}::text[]) as z (numero)
+    )
+    select c.id::text as id, c.insurer_id::text as insurer_id, z.numero,
       (select pv.holder_party_id::text from policy_version pv
-        where pv.policy_id = p.id order by pv.effective_to is null desc, pv.version_number desc limit 1) as tomador
-    from policy p
-    where lower(regexp_replace(p.policy_number, '[\\s.\\-/]', '', 'g')) = any(${numeros}::text[])
+        where pv.policy_id = c.id order by pv.effective_to is null desc, pv.version_number desc limit 1) as tomador
+    from cargadas c join pedidas z using (insurer_id, clave)
   `
   const candidatos = [...new Set([...vinculos.values()])]
   const existentes = new Set(
@@ -425,7 +428,7 @@ export const importarSiniestros = async (
     const insurerId = companiaDe(plan)
     if (plan.compania !== null && insurerId === null) companiasSinEncontrar.add(plan.compania)
     const porVinculo = vinculo('Cuentas', plan.cuentaId) ?? vinculo('Contactos', plan.contactoId)
-    const mismas = plan.numeroDePoliza === null ? [] : polizas.filter((p) => p.numero === numero(plan.numeroDePoliza ?? ''))
+    const mismas = plan.numeroDePoliza === null ? [] : polizas.filter((p) => p.numero === plan.numeroDePoliza)
     // Con cliente por vínculo, sólo sus pólizas: nunca se cuelga un siniestro de la póliza de otro.
     const delCliente = porVinculo === undefined ? mismas : mismas.filter((p) => p.tomador === porVinculo)
     const poliza =

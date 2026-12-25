@@ -61,7 +61,7 @@ export interface RenewalItem {
   readonly caseId: string | null
   readonly caseStatus: ServiceCaseStatus | null
   readonly caseAssignedEmail: string | null
-  /** La etapa del primer requisito pendiente; `null` sin gestión o con todo cumplido (0065). */
+  /** La etapa del primer requisito pendiente; `null` sin gestión o con todo cumplido (0069). */
   readonly caseStage: RenewalStage | null
   /** El primer requisito pendiente. */
   readonly caseNextStep: string | null

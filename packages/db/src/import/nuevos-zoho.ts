@@ -17,6 +17,7 @@
 // Corre en la transacción del llamador: el CLI la revierte si no se pide `--aplicar`.
 
 import { POLICY_STATUS } from '../policy-edit.ts'
+import { claimPolicyNumber } from '../policy-number.ts'
 import { companiaCanonica, riesgoCanonico } from '../valores-canonicos.ts'
 import { formatCuit, formatDni, properName } from '../text-format.ts'
 import { classifyDriveUrl } from '../zoho-links/drive-url.ts'
@@ -314,6 +315,19 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
     return nombre === null ? undefined : porNombre.get(companiaCanonica(nombre).trim().toLowerCase())
   }
 
+  // El número como lo guarda Broker OS: Zoho lo trae con ceros, puntos o guiones.
+  const conNumero = lote.polizas.flatMap((fila) => {
+    const insurerId = compania(fila)
+    const escrito = valor(fila, CAMPOS_POLIZA.numeroDePoliza)?.slice(0, 60) ?? null
+    return insurerId === undefined || escrito === null ? [] : [{ fila, insurerId, escrito }]
+  })
+  const unificados = await sql<{ numero: string }[]>`
+    select policy_number_canonical(i.canonical_name, z.escrito) as numero
+    from unnest(${conNumero.map((c) => c.insurerId)}::uuid[], ${conNumero.map((c) => c.escrito)}::text[]) with ordinality as z (insurer_id, escrito, orden)
+    join insurer i on i.id = z.insurer_id
+    order by z.orden`
+  const numeroDe = new Map(conNumero.map((c, n) => [c.fila, unificados[n]?.numero ?? c.escrito]))
+
   const zohoIds = lote.polizas.map((f) => valor(f, CAMPOS_POLIZA.idDeRegistro)).filter((v): v is string => v !== null)
   const yaImportadas = new Map(
     (await sql<{ zoho: string; policy_id: string }[]>`
@@ -328,7 +342,7 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
   const porNumero = new Map<string, Fila[]>()
   for (const fila of lote.polizas) {
     const aseguradora = compania(fila)
-    const numero = valor(fila, CAMPOS_POLIZA.numeroDePoliza)?.slice(0, 60) ?? null
+    const numero = numeroDe.get(fila) ?? null
     if (aseguradora !== undefined && numero !== null) porNumero.set(`${aseguradora}::${numero}`, [...(porNumero.get(`${aseguradora}::${numero}`) ?? []), fila])
   }
   const descartadas = new Set<Fila>()
@@ -360,7 +374,7 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       aRevision('Polizas', zohoId, 'poliza_compania_desconocida')
       continue
     }
-    const numero = valor(fila, CAMPOS_POLIZA.numeroDePoliza)?.slice(0, 60) ?? null
+    const numero = numeroDe.get(fila) ?? null
     if (numero === null) {
       aRevision('Polizas', zohoId, 'poliza_sin_numero')
       continue
@@ -373,9 +387,8 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
       aRevision('Polizas', zohoId, 'poliza_repetida_descartada')
       continue
     }
-    const [cargada] = await sql<{ id: string }[]>`
-      select id::text as id from policy where insurer_id = ${insurerId} and policy_number = ${numero}`
-    if (cargada !== undefined) {
+    const cargada = await claimPolicyNumber(sql, insurerId, numero)
+    if (cargada !== null) {
       yaEnBrokerOs += 1
       polizaDeZoho.set(zohoId, cargada.id)
       continue
@@ -426,11 +439,11 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
   let marcadas = 0
   for (const c of creadas) {
     const anterior = valor(c.fila, CAMPOS_POLIZA.renovadaDePolizaN)
-    if (anterior === null || anterior === c.numero) continue
+    if (anterior === null) continue
     const zohoId = valor(c.fila, CAMPOS_POLIZA.idDeRegistro) ?? ''
-    const [previa] = await sql<{ id: string }[]>`
-      select id::text as id from policy where insurer_id = ${c.insurerId} and policy_number = ${anterior.slice(0, 60)}`
-    if (previa === undefined) {
+    const previa = await claimPolicyNumber(sql, c.insurerId, anterior.slice(0, 60))
+    if (previa?.id === c.policyId) continue
+    if (previa === null) {
       aRevision('Polizas', zohoId, 'renovacion_sin_anterior')
       continue
     }

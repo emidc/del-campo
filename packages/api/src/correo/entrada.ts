@@ -9,6 +9,14 @@ import { enviarMailDePagoCon, prepararMailDePagoCon } from '../envios/pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from '../envios/renovacion.ts'
 import type { Momento } from '../envios/mail.ts'
 import { enviarMailDeMomentoCon, prepararMailDeMomentoCon } from '../envios/momentos.ts'
+import {
+  enviarMailDeSiniestroCon,
+  prepararMailDeSiniestroCon,
+  type MailDeSiniestro,
+  type PedidoDeMailDeSiniestro,
+  type ResultadoDeMailDeSiniestro,
+} from '../envios/siniestro.ts'
+import type { DestinatarioDeSiniestro, MailAparte } from '../siniestros/proximo-paso.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import type { Principal } from '../session/admission.ts'
 import { admissionConfig, sessionConfig } from '../session/config.ts'
@@ -290,3 +298,27 @@ export const enviarMailDePago = (
 /** Lo que se le envió al cliente de cada póliza, para el ícono de la fila. */
 export const enviosDePolizas = (principal: Principal, polizas: readonly string[]): Promise<ReadonlyMap<string, readonly Envio[]>> =>
   enviosDePolizasCon(baseDeLaApp(), principal, polizas)
+
+/** El mail del próximo paso de un siniestro, con el texto precargado, para revisarlo antes de enviar. */
+export const prepararMailDeSiniestro = (
+  principal: Principal,
+  siniestroId: string,
+  para: DestinatarioDeSiniestro | null,
+  aparte: MailAparte | null = null,
+  env: Env = process.env,
+): Promise<MailDeSiniestro> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, siniestroId, para, aparte)
+}
+
+/** Envía el mail de un siniestro desde el Gmail de quien está en sesión. */
+export const enviarMailDeSiniestro = (
+  principal: Principal,
+  pedido: PedidoDeMailDeSiniestro,
+  env: Env = process.env,
+): Promise<ResultadoDeMailDeSiniestro> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, pedido)
+}

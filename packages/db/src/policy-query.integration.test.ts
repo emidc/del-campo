@@ -283,6 +283,29 @@ describe('searchPolicies — campos de DOMAIN.md §65', () => {
     })
   }
 
+  it('busca el número como venga escrito y separa los parecidos', async () => {
+    await inRollbackTransaction(async (tx) => {
+      const fixture = await createFixture(tx)
+      const [uno] = await tx<{ insurer_id: string }[]>`select insurer_id from policy where id = ${fixture.policyTwoId}`
+      const insurerId = uno?.insurer_id ?? ''
+      await tx`update insurer set canonical_name = 'La Segunda' where id = ${insurerId}`
+      for (const numero of ['001530268', '614405', '4405', '60.123.456', '1753772', '1753772/1']) await createPolicy(tx, insurerId, numero)
+      const buscar = async (policyNumber: string, policyNumberMatch?: 'similar') =>
+        (await searchPolicies(tx, { policyNumber, asOf: AS_OF, ...(policyNumberMatch === undefined ? {} : { policyNumberMatch }) })).candidates.map((c) => c.policyNumber).sort()
+
+      for (const escrito of ['001530268', '1530268', '1.530.268', '1530-268']) assert.deepEqual(await buscar(escrito), ['1530268'])
+      for (const escrito of ['60123456', '60.123.456', '30-60123456', '002-030-0060123456-000000', '1-030-0060123456-000089'])
+        assert.deepEqual(await buscar(escrito), ['60123456'])
+      assert.deepEqual(await buscar('002-030-0060123457-000000'), [])
+      assert.deepEqual(await buscar('1753772'), ['1753772'], 'el sufijo distingue otra vigencia')
+      assert.deepEqual(await buscar('1753772/1'), ['1753772/1'])
+      assert.deepEqual(await buscar('10100614405'), [])
+      assert.deepEqual(await buscar('10100614405', 'similar'), ['614405'])
+      assert.deepEqual(await buscar('614405', 'similar'), [])
+      assert.deepEqual(await buscar('530268'), [])
+    })
+  })
+
   it('busca por patente de un automotor vinculado, normalizando lo que se escribe', async () => {
     await inRollbackTransaction(async (tx) => {
       const fixture = await createFixture(tx)

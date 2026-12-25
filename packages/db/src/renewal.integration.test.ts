@@ -13,7 +13,7 @@ import postgres from 'postgres'
 import { setRenewalOutcome } from './policy-edit.ts'
 import { listRenewals, saveRenewalComment } from './renewal.ts'
 import { setRenewalRequirement } from './renewal-case.ts'
-import { createServiceCase, getServiceCase } from './service-case.ts'
+import { changeServiceCaseStatus, createServiceCase, getServiceCase } from './service-case.ts'
 
 const RAIZ = resolve(import.meta.dirname, '..', '..', '..')
 
@@ -304,6 +304,46 @@ describe('renovaciones (C6-02b)', () => {
         'Decisión → Emisión y entrega',
         'Emisión y entrega → Lista para cerrar',
       ])
+    })
+  })
+
+  it('una automática no lleva etapas; una manual cerrada sin requisitos los recibe una sola vez al reabrirse', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const crear = (policyId: string) =>
+        createServiceCase(tx, { kind: 'RENOVACION', title: 'x', partyId: m.cliente, policyId, dueDate: null, note: null })
+      const cuantos = async (id: string) => (await getServiceCase(tx, id))?.requirements.length
+      const automatica = await crear(m.automatica)
+      assert.equal(await cuantos(automatica), 0)
+
+      const vieja = await crear(m.manual)
+      const total = await cuantos(vieja)
+      await changeServiceCaseStatus(tx, vieja, 'CERRADA', 'Renovó')
+      // Como quedó una que se cerró antes de 0069.
+      await tx`reset role`
+      await tx`delete from service_case_requirement where service_case_id = ${vieja}`
+      await como(tx, m.op)
+      for (let vuelta = 0; vuelta < 2; vuelta++) {
+        await changeServiceCaseStatus(tx, vieja, 'EN_CURSO', null)
+        assert.equal(await cuantos(vieja), total)
+        await changeServiceCaseStatus(tx, vieja, 'CERRADA', 'Renovó')
+      }
+      await changeServiceCaseStatus(tx, automatica, 'CERRADA', 'Renovó')
+      await changeServiceCaseStatus(tx, automatica, 'EN_CURSO', null)
+      assert.equal(await cuantos(automatica), 0)
+    })
+  })
+
+  it('con la póliza nueva cargada, la gestión abierta sigue en la fila', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const id = await createServiceCase(tx, {
+        kind: 'RENOVACION', title: 'x', partyId: m.cliente, policyId: m.renovada, dueDate: null, note: null,
+      })
+      const fila = (await listRenewals(tx, await ventana(tx))).find((r) => r.policyId === m.renovada)
+      assert.deepEqual([fila?.state, fila?.caseId, fila?.caseStage], ['RENOVADA', id, 'AVISO'])
     })
   })
 

@@ -517,17 +517,16 @@ describe('herramientas MCP de alta de pólizas', () => {
     })
   })
 
-  it('dos altas iguales a la vez dejan una sola póliza', async () => {
+  /** Dos altas a la vez, con dos sesiones de verdad: confirma los datos y al final los borra. */
+  const altasALaVez = async (numeros: readonly [string, string]): Promise<{ resultado: string; poliza_id: string }[]> => {
     // Con dos sesiones de verdad, así que confirma los datos y al final los borra.
     const sesiones = [postgres(databaseUrl, { max: 1, prepare: false }), postgres(databaseUrl, { max: 1, prepare: false })]
     const m = await sql.begin((tx) => sembrar(tx))
     try {
-      const datos = { ...alta, cliente_id: m.empresa, numero: 'SINT-SIM-1', compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const datos = { ...alta, cliente_id: m.empresa, compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
       const h = HERRAMIENTAS_POLIZAS.find((x) => x.name === 'crear_poliza')
       assert.ok(h !== undefined)
-      const r = (await Promise.all(sesiones.map((conexion) => h.ejecutar({ principal: quien, aplicacion, conexion }, datos)))) as { resultado: string; poliza_id: string }[]
-      assert.deepEqual(r.map((x) => x.resultado).sort(), ['CREATED', 'EXISTING'])
-      assert.equal(r[0]?.poliza_id, r[1]?.poliza_id)
+      return (await Promise.all(sesiones.map((conexion, i) => h.ejecutar({ principal: quien, aplicacion, conexion }, { ...datos, numero: numeros[i] })))) as { resultado: string; poliza_id: string }[]
     } finally {
       await Promise.all(sesiones.map((s) => s.end()))
       await sql.begin(async (tx) => {
@@ -548,6 +547,49 @@ describe('herramientas MCP de alta de pólizas', () => {
         await tx`delete from app_user where email = 'sub-agente@sintetico.test'`
       })
     }
+  }
+
+  it('dos altas a la vez dejan una sola póliza, también con el número escrito distinto', async () => {
+    for (const numeros of [['SINT-SIM-1', 'SINT-SIM-1'], ['001530268', '1530268']] as const) {
+      const r = await altasALaVez(numeros)
+      assert.deepEqual(r.map((x) => x.resultado).sort(), ['CREATED', 'EXISTING'])
+      assert.equal(r[0]?.poliza_id, r[1]?.poliza_id)
+    }
+  })
+
+  it('el mismo número con ceros, puntos o guiones no carga otra póliza, y se guarda unificado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const primera = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '000000272123' })
+      for (const numero of ['000000272123', '0272.123', '272-123']) {
+        const r = await llamar<Resultados & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero })
+        assert.deepEqual([r.resultado, r.poliza_id], ['EXISTING', primera.poliza_id])
+        assert.deepEqual(r.advertencias, [{ codigo: 'NUMBER_WRITTEN_DIFFERENTLY', detalle: 'En Broker OS figura con el número 272123.' }])
+      }
+      const otros = await llamar<Conflicto & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '272123', prima: '1' })
+      assert.deepEqual([otros.resultado, otros.poliza_id, otros.diferencias.map((d) => d.campo)], ['CONFLICT', primera.poliza_id, ['prima']])
+      // Renovar con el número de una póliza que ya está tampoco crea otra ni marca renovada a la anterior.
+      const renovada = await llamar<Conflicto>(tx, 'renovar_poliza', { ...datos, poliza_anterior_id: m.poliza, numero: '272123' })
+      assert.deepEqual([renovada.resultado, renovada.diferencias.map((d) => d.campo)], ['CONFLICT', ['poliza_anterior_id']])
+      const estado = await tx<{ status: string }[]>`select status from policy_version where policy_id = ${m.poliza}`
+      assert.deepEqual(estado.map((x) => x.status), ['ACTIVE'])
+      const guardados = await tx<{ n: string }[]>`select policy_number as n from policy where insurer_id = ${m.aseguradora} order by 1`
+      assert.deepEqual(guardados.map((x) => x.n), ['272123', 'SINT-FLOTA-1'])
+    })
+  })
+
+  it('un número que sólo termina igual se carga y avisa', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const datos = { ...alta, cliente_id: m.empresa, compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const corta = await llamar<Resultados & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '614405' })
+      assert.deepEqual(corta.advertencias, [])
+      const larga = await llamar<Resultados>(tx, 'crear_poliza', { ...datos, numero: '10100614405' })
+      assert.equal(larga.resultado, 'CREATED')
+      assert.deepEqual(larga.advertencias.map((x) => x.codigo), ['SIMILAR_NUMBER'])
+      assert.match(JSON.stringify(larga.advertencias), new RegExp(`614405 \\(poliza_id ${corta.poliza_id}\\)`))
+    })
   })
 
   it('rechaza un alta sin Drive válido o con ids inválidos', async () => {

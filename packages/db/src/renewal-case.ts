@@ -1,4 +1,4 @@
-// Etapas de una renovación (0065_renovacion_etapas.sql). La etapa no se guarda: es la del
+// Etapas de una renovación (0069_renovacion_etapas.sql). La etapa no se guarda: es la del
 // primer requisito pendiente. Al tildar un requisito la gestión avanza sola, lo deja en la
 // historia y pasa a esperar a quien le toca mover.
 

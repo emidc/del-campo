@@ -52,7 +52,7 @@ export type { AuthorizationHandshake, AuthorizationRequest } from './session/oid
 export { batchLabel, latestBatch } from './vs01/batch.ts'
 export type { BatchStamp } from './vs01/batch.ts'
 
-export { TOPE_DE_CLIENTES, clientes, party, policy, search } from './vs01/queries.ts'
+export { TOPE_DE_CLIENTES, clientes, party, policy, search, searchOrSimilar } from './vs01/queries.ts'
 export type { LinkLevel } from '@del-campo/db'
 export type {
   DocumentTally,
@@ -61,6 +61,7 @@ export type {
   PolicyDocumentAccess,
   PolicySearchCriteria,
   PolicyView,
+  SearchOrSimilarOutcome,
   SearchOutcome,
 } from './vs01/queries.ts'
 export type { PartyOverview } from '@del-campo/db'
@@ -216,6 +217,7 @@ export {
   denunciarSiniestro,
   esTipoDeSiniestro,
   guardarDatosDeSiniestro,
+  guardarJuicio,
   marcarNoAplica,
   resumenDeSiniestralidad,
   riesgosDeSiniestro,
@@ -229,12 +231,24 @@ export type {
   ClaimDetail,
   ClaimEventType,
   ClaimFilter,
+  ClaimLitigation,
   ClaimPage,
   ClaimRecord,
   ClaimScope,
   ClaimSummary,
   NewClaim,
 } from './siniestros/siniestros.ts'
+export {
+  DESTINATARIOS_DE_SINIESTRO,
+  NOMBRES_DE_DESTINATARIO,
+  NOMBRES_DE_MAIL_APARTE,
+  esDestinatarioDeSiniestro,
+  esMailAparte,
+  mailsAparte,
+  proximoPaso,
+} from './siniestros/proximo-paso.ts'
+export type { DestinatarioDeSiniestro, MailAparte, ProximoPaso } from './siniestros/proximo-paso.ts'
+export type { MailDeSiniestro, OpcionDeDestinatario, ResultadoDeMailDeSiniestro } from './envios/siniestro.ts'
 
 // C4-03b: los riesgos de una empresa, leídos de Risk OS con el token entre contextos (D-0071).
 export { leerCuerpo, riesgosDeEmpresa } from './riesgos/cliente.ts'
@@ -390,6 +404,9 @@ export {
   revelarContrasena,
 } from './clientes/portales.ts'
 export type { AccesosDeCompania, DatosDeAcceso, PortalAccess, ResultadoDeAcceso, Revelacion } from './clientes/portales.ts'
+// Gestores de cada compañía (0067).
+export { MENSAJE_DE_GESTOR, eliminarGestor, gestoresDeCompania, gestoresDelSiniestro, guardarGestor } from './clientes/gestores.ts'
+export type { DatosDeGestor, GestoresDeCompania, HandlersOfClaim, InsurerHandler, InsurerHandlerSuggestion, ResultadoDeGestor } from './clientes/gestores.ts'
 
 // Medios de pago de los clientes (0057).
 export {
@@ -539,6 +556,7 @@ export {
   enviarMailDeMomento,
   enviarMailDePago,
   enviarMailDeRenovacion,
+  enviarMailDeSiniestro,
   enviosDePolizas,
   estadoEnCalendar,
   guardarCorreoReciente,
@@ -547,6 +565,7 @@ export {
   prepararMailDeMomento,
   prepararMailDePago,
   prepararMailDeRenovacion,
+  prepararMailDeSiniestro,
   quitarDeCalendar,
   quitarHilo,
   tareaDeCorreo,

@@ -54,6 +54,17 @@ export const DOCUMENTATION_DELIVERED_REQUIREMENT = 'Documentación completa entr
 /** El requisito de fábrica que marca que la compañía se pronunció: ahí deja de correr el plazo. */
 export const INSURER_RESPONSE_REQUIREMENT = 'Liquidación o rechazo de la compañía'
 
+/** El juicio o la mediación de un siniestro (0066). */
+export interface ClaimLitigation {
+  /** Desde cuándo, `AAAA-MM-DD`. */
+  readonly since: string
+  /** El estudio o abogado que lo lleva. */
+  readonly lawyer: string | null
+  readonly fileNumber: string | null
+  /** La próxima audiencia o vencimiento, `AAAA-MM-DD`. */
+  readonly nextDate: string | null
+}
+
 export interface ClaimSummary {
   readonly id: string
   readonly title: string
@@ -79,8 +90,10 @@ export interface ClaimSummary {
   readonly stageTotal: number
   /** El primer requisito pendiente de la etapa actual. */
   readonly firstPending: string | null
+  /** Está en juicio o mediación; `null` si no. */
+  readonly litigation: ClaimLitigation | null
   /**
-   * Sólo en Inspección y Liquidación, abierto: el día (`AAAA-MM-DD`, hora argentina) en que se
+   * Sólo en Inspección y Liquidación, abierto y sin juicio: el día (`AAAA-MM-DD`, hora argentina) en que se
    * entregó la documentación completa. Desde ahí corren los 30 días de la compañía.
    */
   readonly documentationCompleteAt: string | null
@@ -171,6 +184,10 @@ interface SummaryRow {
   readonly stage_done: number
   readonly stage_total: number
   readonly first_pending: string | null
+  readonly litigation_since: string | null
+  readonly litigation_lawyer: string | null
+  readonly litigation_file_number: string | null
+  readonly litigation_next_date: string | null
   readonly documentation_complete_at: string | null
   readonly insurer_responded: boolean
   readonly last_activity_at: string
@@ -202,6 +219,10 @@ const resumen = (r: SummaryRow): ClaimSummary => ({
   stageDone: r.stage_done,
   stageTotal: r.stage_total,
   firstPending: r.first_pending,
+  litigation:
+    r.litigation_since === null
+      ? null
+      : { since: r.litigation_since, lawyer: r.litigation_lawyer, fileNumber: r.litigation_file_number, nextDate: r.litigation_next_date },
   documentationCompleteAt: r.documentation_complete_at,
   insurerResponded: r.insurer_responded,
   lastActivityAt: r.last_activity_at,
@@ -224,7 +245,7 @@ const seleccion = (sql: QueryExecutor) => sql`
     ) as party_name,
     nullif(split_part(trim(pp.first_name), ' ', 1), '') as party_first_name,
     c.policy_id,
-    coalesce(p.policy_number, cl.policy_reference) as policy_number,
+    coalesce(p.policy_number, policy_number_canonical(i.canonical_name, cl.policy_reference)) as policy_number,
     cl.insurer_id, i.canonical_name as insurer_name,
     cl.insurer_claim_number as claim_number, cl.event_type,
     to_char(cl.occurred_on, 'YYYY-MM-DD') as occurred_on,
@@ -239,7 +260,10 @@ const seleccion = (sql: QueryExecutor) => sql`
     coalesce(etapa.done, 0) as stage_done,
     coalesce(etapa.total, 0) as stage_total,
     etapa.first_pending,
-    case when c.claim_stage in ('INSPECCION', 'LIQUIDACION') and c.status <> 'CERRADA' then
+    to_char(cl.litigation_since, 'YYYY-MM-DD') as litigation_since,
+    cl.litigation_lawyer, cl.litigation_file_number,
+    to_char(cl.litigation_next_date, 'YYYY-MM-DD') as litigation_next_date,
+    case when c.claim_stage in ('INSPECCION', 'LIQUIDACION') and c.status <> 'CERRADA' and cl.litigation_since is null then
       to_char(coalesce(
         (select r.done_at from service_case_requirement r
           where r.service_case_id = c.id and r.stage = 'DOCUMENTACION' and not r.not_applicable
@@ -301,7 +325,8 @@ export const listClaims = async (sql: QueryExecutor, filter: ClaimFilter = {}): 
     where (${patron}::text is null
         or s.party_name ilike ${patron}
         or s.claim_number ilike ${patron}
-        or s.policy_number ilike ${patron})
+        or s.policy_number ilike ${patron}
+        or policy_number_canonical(s.insurer_name, s.policy_number) = policy_number_canonical(s.insurer_name, ${texto}::text))
       and (${filter.year ?? null}::int is null or extract(year from s.claim_date::date) = ${filter.year ?? null}::int)
     order by s.claim_date desc, s.created_at::timestamptz desc
     limit ${limit} offset ${offset}
@@ -534,6 +559,53 @@ export const updateClaim = async (sql: QueryExecutor, id: string, data: ClaimDat
   `
 }
 
+/**
+ * Pasa el siniestro a juicio, corrige los datos del juicio o, con `null`, lo saca. Uno cerrado
+ * se reabre al pasar a juicio: si no, no aparecería en el tablero. Queda en la historia.
+ */
+export const setClaimLitigation = async (sql: QueryExecutor, id: string, litigation: ClaimLitigation | null): Promise<void> => {
+  const actual = await getClaim(sql, id)
+  if (actual === null) throw new Error('siniestro inexistente o fuera de alcance')
+  const nuevo: ClaimLitigation | null =
+    litigation === null
+      ? null
+      : {
+          since: litigation.since,
+          lawyer: limpio(litigation.lawyer, 200),
+          fileNumber: limpio(litigation.fileNumber, 100),
+          nextDate: litigation.nextDate,
+        }
+  const antes = actual.litigation
+  if (nuevo === null && antes === null) return
+  const detalle =
+    nuevo === null
+      ? []
+      : [
+          nuevo.since === antes?.since ? null : `desde el ${fechaLegible(nuevo.since)}`,
+          nuevo.lawyer === (antes?.lawyer ?? null) ? null : `estudio o abogado: ${nuevo.lawyer ?? '—'}`,
+          nuevo.fileNumber === (antes?.fileNumber ?? null) ? null : `expediente: ${nuevo.fileNumber ?? '—'}`,
+          nuevo.nextDate === (antes?.nextDate ?? null) ? null : `próxima fecha: ${nuevo.nextDate === null ? '—' : fechaLegible(nuevo.nextDate)}`,
+        ].filter((x) => x !== null)
+  const reabre = nuevo !== null && actual.status === 'CERRADA'
+  if (nuevo !== null && antes !== null && detalle.length === 0 && !reabre) return
+  if (reabre) await changeServiceCaseStatus(sql, id, 'EN_CURSO', 'Pasó a juicio')
+  await sql`
+    update claim set
+      litigation_since = ${nuevo?.since ?? null}::date,
+      litigation_lawyer = ${nuevo?.lawyer ?? null},
+      litigation_file_number = ${nuevo?.fileNumber ?? null},
+      litigation_next_date = ${nuevo?.nextDate ?? null}::date,
+      updated_at = now()
+    where service_case_id = ${id}
+  `
+  await sql`update service_case set updated_at = now() where id = ${id}`
+  const texto = nuevo === null ? 'Salió de juicio' : `${antes === null ? 'Pasó a juicio' : 'Cambió datos del juicio'}: ${detalle.join(' · ')}`
+  await sql`
+    insert into service_case_event (service_case_id, kind, body, author_user_id)
+    values (${id}, 'NOTA', ${texto}, authz.usuario())
+  `
+}
+
 /** Marca un requisito como «No aplica» (cuenta como cumplido) o lo vuelve a pendiente. */
 export const setClaimRequirementNotApplicable = async (
   sql: QueryExecutor,
@@ -561,7 +633,7 @@ export const setClaimRequirementNotApplicable = async (
 }
 
 /**
- * Cierra el siniestro desde Pago o rechazo: pasa a Cierre (la base exige los requisitos de
+ * Cierra el siniestro desde Pago: pasa a Cierre (la base exige los requisitos de
  * Pago cumplidos) y queda cerrado con su resultado y, si se informa, el monto liquidado.
  */
 export const closeClaim = async (
@@ -572,7 +644,7 @@ export const closeClaim = async (
 ): Promise<void> => {
   const actual = await getClaim(sql, id)
   if (actual === null) throw new Error('siniestro inexistente o fuera de alcance')
-  if (actual.stage !== 'PAGO' && actual.stage !== 'CIERRE') throw new Error('para cerrar, el siniestro tiene que estar en Pago o rechazo')
+  if (actual.stage !== 'PAGO' && actual.stage !== 'CIERRE') throw new Error('para cerrar, el siniestro tiene que estar en Pago')
   if (actual.stage === 'PAGO') await moveClaimStage(sql, id, 'NEXT')
   const anterior = actual.settledAmount === null ? null : Number(actual.settledAmount).toFixed(2)
   const liquidado = settledAmount === null ? null : Number(settledAmount).toFixed(2)

@@ -31,7 +31,7 @@ export type ServiceCaseStatus = (typeof SERVICE_CASE_STATUSES)[number]
 export const CLAIM_STAGES = ['DENUNCIA', 'DOCUMENTACION', 'INSPECCION', 'LIQUIDACION', 'PAGO', 'CIERRE'] as const
 export type ClaimStage = (typeof CLAIM_STAGES)[number]
 
-/** Etapas de una renovación, en orden (0065_renovacion_etapas.sql). */
+/** Etapas de una renovación, en orden (0069_renovacion_etapas.sql). */
 export const RENEWAL_STAGES = ['AVISO', 'RELEVAMIENTO', 'COTIZACION', 'ESTRATEGIA', 'DECISION', 'EMISION'] as const
 export type RenewalStage = (typeof RENEWAL_STAGES)[number]
 
@@ -509,7 +509,7 @@ export const CLAIM_STAGE_LABELS: Readonly<Record<ClaimStage, string>> = {
   DOCUMENTACION: 'Documentación',
   INSPECCION: 'Inspección o peritaje',
   LIQUIDACION: 'Liquidación',
-  PAGO: 'Pago o rechazo',
+  PAGO: 'Pago',
   CIERRE: 'Cierre',
 }
 

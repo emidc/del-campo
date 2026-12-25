@@ -4868,6 +4868,13 @@ button.selector__boton:hover {
   --etapa-trazo: #74868d;
 }
 
+.etapa-JUICIO {
+  --etapa-texto: #7a4a12;
+  --etapa-fondo: #faf1e4;
+  --etapa-borde: #e6cfa8;
+  --etapa-trazo: #b0772c;
+}
+
 /* Campos de texto y listas: la misma letra que el resto, bordes suaves y un foco visible. */
 :is(.siniestros, .gestiones) :where(input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']), select, textarea) {
   font: inherit;
@@ -5139,7 +5146,7 @@ button.filtro__opcion--activa.desplegable__opcion {
 .tablero-siniestros {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(12.5rem, 1fr);
+  grid-auto-columns: minmax(11.5rem, 1fr);
   gap: 12px;
   align-items: start;
   overflow-x: auto;
@@ -5316,6 +5323,11 @@ button.filtro__opcion--activa.desplegable__opcion {
 .senal--plazo_vencido {
   color: #9b2c2c;
   font-weight: 650;
+}
+
+.senal--juicio {
+  color: var(--etapa-texto);
+  font-weight: 600;
 }
 
 .senal--falta {
@@ -5984,6 +5996,14 @@ a.chip {
 
 .cerrar-sin-terminar[open] summary {
   margin-bottom: 8px;
+}
+
+.juicio {
+  border-left: 4px solid var(--etapa-trazo);
+}
+
+.juicio__salir {
+  margin-top: 8px;
 }
 
 /* ── Ficha: actividad como línea de tiempo ── */
@@ -6936,4 +6956,129 @@ button.valor-oculto__boton {
 .reglas summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+/* El próximo paso del siniestro, con su mail listo para revisar y enviar. */
+.proximo-paso {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  border-left: 4px solid var(--acento);
+}
+
+.proximo-paso .boton--chico {
+  gap: 6px;
+}
+
+.proximo-paso__aparte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--borde);
+}
+
+.proximo-paso--urgente {
+  border-left-color: #b84a4a;
+}
+
+.proximo-paso__rotulo {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--acento);
+}
+
+.proximo-paso__que {
+  margin: 2px 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* ── Gestores de una compañía ──────────────────────────────────────────────── */
+
+.gestores__datos {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.gestores__datos li,
+.lista .gestores__datos li {
+  padding: 0;
+  border-top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.gestores__datos li > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--tinta-suave);
+}
+
+.gestores__datos a {
+  overflow-wrap: anywhere;
+}
+
+.gestores__sugeridos {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--borde);
+}
+
+.gestores__sugeridos > summary {
+  color: var(--acento);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.gestores__sugeridos > .meta {
+  margin: 8px 0 4px;
+}
+
+.lista .gestores__sugerido {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.gestores__sugerido-datos {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.gestores__sugerido-contacto {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.gestores__sugerido-datos .meta {
+  font-size: 12.5px;
+}
+
+.gestores__sugerido .fila-acciones form {
+  display: inline-flex;
+}
+
+.gestores__sugerido .error-en-fila {
+  grid-column: 1 / -1;
+  margin: 0;
 }

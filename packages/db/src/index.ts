@@ -195,6 +195,32 @@ export {
   updatePortalAccess,
 } from './portal-access.ts'
 export type { CleanPortalAccessResult, PortalAccess, PortalAccessData, PortalAccessInput, PortalAccessProblem } from './portal-access.ts'
+// Gestores de cada compañía (0067).
+export {
+  FREE_MAIL_DOMAINS,
+  addInsurerHandler,
+  cleanInsurerHandler,
+  deleteInsurerHandler,
+  listHandlersOfClaim,
+  listInsurerHandlers,
+  mergeHandlerSuggestions,
+  nameFromAddress,
+  splitContact,
+  suggestInsurerHandlers,
+  updateInsurerHandler,
+} from './insurer-handler.ts'
+export type {
+  CleanInsurerHandlerResult,
+  HandlerFromClaimContact,
+  HandlerFromEmail,
+  HandlersOfClaim,
+  InsurerHandler,
+  InsurerHandlerData,
+  InsurerHandlerInput,
+  InsurerHandlerProblem,
+  InsurerHandlerSuggestion,
+  SaveInsurerHandlerResult,
+} from './insurer-handler.ts'
 
 // Medios de pago de los clientes (0057).
 export {
@@ -229,6 +255,8 @@ export type {
 export {
   CLAIM_EVENT_TYPES,
   CLAIM_EVENT_TYPE_LABELS,
+  DOCUMENTATION_DELIVERED_REQUIREMENT,
+  INSURER_RESPONSE_REQUIREMENT,
   claimTitle,
   cleanClaimDriveFolder,
   closeClaim,
@@ -238,6 +266,7 @@ export {
   isClaimEventType,
   listClaimRisks,
   listClaims,
+  setClaimLitigation,
   setClaimRequirementNotApplicable,
   updateClaim,
 } from './claim.ts'
@@ -247,6 +276,7 @@ export type {
   ClaimDetail,
   ClaimEventType,
   ClaimFilter,
+  ClaimLitigation,
   ClaimPage,
   ClaimRecord,
   ClaimScope,
@@ -288,6 +318,8 @@ export type { NoteText, PartyNote } from './party-note.ts'
 // Comentarios del equipo en una póliza (0062).
 export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from './policy-comment.ts'
 export type { PolicyComment } from './policy-comment.ts'
+
+export { listSimilarPolicyNumbers } from './policy-number.ts'
 
 // Cuando un agente repite un alta que ya se hizo.
 export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, policyDifferences, termDifferences } from './policy-repeat.ts'

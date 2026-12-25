@@ -12,12 +12,17 @@ import {
   ROLES_DE_INTERLOCUTOR,
   TIPOS_DE_SINIESTRO,
   candidatosAInterlocutor,
+  gestoresDelSiniestro,
   companiasActivas,
   correosDeGestion,
   integrantesAsignables,
   integrantesDelEquipo,
   interlocutores,
   latestBatch,
+  NOMBRES_DE_DESTINATARIO,
+  NOMBRES_DE_MAIL_APARTE,
+  mailsAparte,
+  proximoPaso,
   riesgosDeSiniestro,
   siniestro,
   tareas,
@@ -49,11 +54,14 @@ import {
   esperar,
   moverEtapa,
   noAplica,
+  pasarAJuicio,
   reabrir,
+  sacarDeJuicio,
   tomar,
 } from '../acciones'
 import { CasillaDeRequisito } from '../CasillaDeRequisito'
 import { CopiarTexto } from '../CopiarTexto'
+import { MailDelPaso } from '../MailDelPaso'
 import {
   DIAS_POR_VENCER,
   ESPERAS,
@@ -84,7 +92,8 @@ const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'IN
 /** La etapa a la que llevó un evento de etapa («Documentación → Inspección»). */
 const etapaDelEvento = (evento: ServiceCaseEvent): ClaimStage | undefined => {
   const destino = evento.body?.split('→').pop()?.trim()
-  return CLAIM_STAGES.find((e) => ETAPAS_DE_SINIESTRO[e] === destino)
+  // «Pago» se llamaba «Pago o rechazo» hasta el 24/12/2026: la historia vieja lo dice así.
+  return CLAIM_STAGES.find((e) => ETAPAS_DE_SINIESTRO[e] === (destino === 'Pago o rechazo' ? 'Pago' : destino))
 }
 
 const cumplido = (r: ServiceCaseRequirement): boolean => r.doneAt !== null
@@ -116,7 +125,7 @@ export default async function SiniestroPage({
   const pedidos = await searchParams
   const aviso = typeof pedidos.aviso === 'string' ? pedidos.aviso.slice(0, 300) : null
   const etapaPedida = typeof pedidos.etapa === 'string' ? pedidos.etapa : undefined
-  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos, riesgos, candidatos] = await consultar(
+  const [lote, s, asignables, equipo, companias, contactos, susTareas, correos, riesgos, candidatos, deLaCompania] = await consultar(
     Promise.all([
       latestBatch(principal),
       siniestro(principal, id),
@@ -128,6 +137,7 @@ export default async function SiniestroPage({
       correosDeGestion(principal, id),
       riesgosDeSiniestro(principal),
       candidatosAInterlocutor(principal, id),
+      gestoresDelSiniestro(principal, id),
     ]),
   )
   if (s === null) notFound()
@@ -143,6 +153,8 @@ export default async function SiniestroPage({
   const anterior = CLAIM_STAGES[actual - 1]
   const plazo = plazoDeLaCompania(s, hoy)
   const espera = esperaDe(s.status)
+  const aparte = mailsAparte(s)
+  const paso = proximoPaso(s, hoy, contactos.some((k) => k.role === 'LIQUIDADOR'))
   const evento = s.eventType === null ? 'Siniestro' : TIPOS_DE_SINIESTRO[s.eventType]
   // Un siniestro traído de Zoho que nadie tocó todavía: su etapa salió de los tildes de Zoho.
   // Las notas traídas de Zoho tienen su fecha de Zoho, anterior a la importación.
@@ -214,6 +226,30 @@ export default async function SiniestroPage({
       ? [...companias, { id: s.insurerId, name: s.insurerName ?? 'Compañía actual' }]
       : companias
   const sinCargar = <span className="sin-cargar">Sin cargar</span>
+  const formularioDeJuicio = (
+    <form action={pasarAJuicio} className="formulario-lateral">
+      <input type="hidden" name="id" value={s.id} />
+      <div className="formulario-lateral__par">
+        <div className="formulario-lateral__campo">
+          <label htmlFor="juicio-desde">Desde</label>
+          <input id="juicio-desde" name="desde" type="date" required defaultValue={s.litigation?.since ?? hoy} />
+        </div>
+        <div className="formulario-lateral__campo">
+          <label htmlFor="juicio-proxima">Próxima fecha (opcional)</label>
+          <input id="juicio-proxima" name="proxima" type="date" defaultValue={s.litigation?.nextDate ?? ''} />
+        </div>
+      </div>
+      <div className="formulario-lateral__campo">
+        <label htmlFor="juicio-estudio">Estudio o abogado (opcional)</label>
+        <input id="juicio-estudio" name="estudio" maxLength={200} defaultValue={s.litigation?.lawyer ?? ''} />
+      </div>
+      <div className="formulario-lateral__campo">
+        <label htmlFor="juicio-expediente">Expediente (opcional)</label>
+        <input id="juicio-expediente" name="expediente" maxLength={100} defaultValue={s.litigation?.fileNumber ?? ''} />
+      </div>
+      <BotonEnviar className="boton--secundario boton--chico">{s.litigation === null ? 'Pasar a juicio' : 'Guardar'}</BotonEnviar>
+    </form>
+  )
   const dato = (campo: string) => ({ accion: editarDato, ocultos: { id: s.id, campo } })
 
   return (
@@ -246,6 +282,7 @@ export default async function SiniestroPage({
             ) : (
               <span className={`chip chip--etapa etapa-${s.stage}`}>{ETAPAS_DE_SINIESTRO[s.stage]}</span>
             )}
+            {s.litigation === null || cerrado ? null : <span className="chip chip--etapa etapa-JUICIO">En juicio</span>}
             <Link href={`/parte/${s.partyId}?seccion=siniestros`}>Ficha del cliente</Link>
             {s.policyNumber === null ? null : s.policyId === null ? (
               <span title="Esta póliza no está en Broker OS">Póliza {s.policyNumber}</span>
@@ -355,7 +392,7 @@ export default async function SiniestroPage({
                   nombre: s.partyFirstName,
                   insurerName: s.insurerName,
                   claimNumber: s.claimNumber,
-                  etapa: ETAPAS_DE_SINIESTRO[s.stage],
+                  etapa: s.litigation === null ? ETAPAS_DE_SINIESTRO[s.stage] : 'juicio o mediación',
                   espera,
                 })}
               />
@@ -366,6 +403,56 @@ export default async function SiniestroPage({
 
       <div className="ficha-siniestro">
         <div className="ficha-siniestro__principal">
+          {paso === null ? null : (
+            <section className={paso.tema === 'RECLAMO_RESPUESTA' || paso.tema === 'RECLAMO_PAGO' ? 'tarjeta proximo-paso proximo-paso--urgente' : 'tarjeta proximo-paso'} aria-labelledby="titulo-paso">
+              <div>
+                <h2 id="titulo-paso" className="proximo-paso__rotulo">
+                  Próximo paso
+                </h2>
+                <p className="proximo-paso__que">{paso.que}</p>
+                <p className="meta">
+                  {paso.interno ? 'Se resuelve en Del Campo, sin mail' : `Mail a ${NOMBRES_DE_DESTINATARIO[paso.para].toLocaleLowerCase('es')}`}
+                  {paso.requisito === null ? null : ` · por «${paso.requisito.nombre}»`}
+                </p>
+              </div>
+              {paso.interno ? null : <MailDelPaso siniestro={s.id} boton="Revisar y enviar el mail" />}
+              {aparte.length === 0 ? null : (
+                <div className="proximo-paso__aparte">
+                  <span className="meta">Si no estás de acuerdo con la respuesta de la compañía:</span>
+                  {aparte.map((tema) => (
+                    <MailDelPaso key={tema} siniestro={s.id} aparte={tema} boton={NOMBRES_DE_MAIL_APARTE[tema]} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+          {s.litigation === null ? null : (
+            <section className="tarjeta etapa-JUICIO juicio" aria-labelledby="titulo-juicio">
+              <h2 id="titulo-juicio">{cerrado ? 'Estuvo en juicio' : 'En juicio'}</h2>
+              <dl className="kv kv--siniestro">
+                <dt>Desde</dt>
+                <dd>{fecha(s.litigation.since)}</dd>
+                <dt>Estudio o abogado</dt>
+                <dd>{s.litigation.lawyer ?? sinCargar}</dd>
+                <dt>Expediente</dt>
+                <dd>{s.litigation.fileNumber ?? sinCargar}</dd>
+                <dt>Próxima fecha</dt>
+                <dd>{s.litigation.nextDate === null ? sinCargar : fecha(s.litigation.nextDate)}</dd>
+              </dl>
+              {abierto ? (
+                <>
+                  <details className="cerrar-sin-terminar">
+                    <summary>Editar los datos del juicio</summary>
+                    {formularioDeJuicio}
+                  </details>
+                  <form action={sacarDeJuicio} className="juicio__salir">
+                    <input type="hidden" name="id" value={s.id} />
+                    <BotonEnviar className="boton-texto">Sacar de juicio: vuelve a {ETAPAS_DE_SINIESTRO[s.stage]}</BotonEnviar>
+                  </form>
+                </>
+              ) : null}
+            </section>
+          )}
           <section className="tarjeta" aria-labelledby="etapas">
             <h2 id="etapas">Etapas</h2>
 
@@ -607,6 +694,12 @@ export default async function SiniestroPage({
                   <BotonEnviar className="boton--secundario boton--chico">Reabrir</BotonEnviar>
                 </form>
               </div>
+            )}
+            {s.litigation !== null && abierto ? null : (
+              <details className="cerrar-sin-terminar">
+                <summary>{cerrado ? 'Reabrir y pasar a juicio…' : 'Pasar a juicio o mediación…'}</summary>
+                {formularioDeJuicio}
+              </details>
             )}
           </section>
 
@@ -919,6 +1012,8 @@ export default async function SiniestroPage({
                   candidatos={candidatos}
                   grupos={{ CLIENTE: 'Del cliente', ...CATEGORIAS_DE_PROVEEDOR }}
                   integrantes={integrantes}
+                  compania={deLaCompania.company === null ? null : { partyId: deLaCompania.company.partyId, nombre: deLaCompania.company.name }}
+                  gestores={deLaCompania.handlers.map((g) => ({ id: g.id, nombre: g.name, telefono: g.phone, mail: g.email }))}
                 />
               </details>
             ) : null}

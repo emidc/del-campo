@@ -303,7 +303,7 @@ export default async function RenovacionesPage({
                         tareaHref={seguimiento(r)}
                         envios={r.successorPolicyId === null ? [] : (envios.get(r.successorPolicyId) ?? [])}
                         gestion={
-                          r.caseId !== null && r.successorPolicyId === null ? (
+                          r.caseId !== null ? (
                             <Link href={`/gestiones/${r.caseId}`}>
                               {r.caseStage === null ? null : (
                                 <span title={`Próximo paso: ${r.caseNextStep ?? ''}`}>{ETAPAS_DE_RENOVACION[r.caseStage]} · </span>
