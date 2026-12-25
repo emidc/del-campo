@@ -60,11 +60,12 @@ describe('nuevos de Zoho', () => {
         values (${vieja}, 1, '2025-10-01', ${prospecto}, '2025-10-01', '2026-10-01', 'MANUAL', 'ACTIVE', 'Polizas', 'zoho-sint-vieja')`
       // Una póliza que el equipo ya cargó en Broker OS con el mismo número que trae Zoho.
       const [{ id: cargada } = { id: '' }] = await tx<{ id: string }[]>`insert into policy (insurer_id, policy_number) values (${aseg}, 'SINT-300') returning id`
+      await tx`insert into policy (insurer_id, policy_number) values (${aseg}, '60123456')`
 
       const lote: LoteZoho = {
         cuentas: [cuenta('c-acme', 'acme', '30999999997'), cuenta('c-nueva', 'nueva sa', '30-88888888-1')],
         contactos: [],
-        polizas: [poliza('p-renueva', 'SINT-101', 'c-acme', 'SINT-100'), poliza('p-nueva', 'SINT-200', 'c-nueva'), poliza('p-ya', 'SINT-300', 'c-nueva'), poliza('p-otra', 'SINT-400', 'c-nadie'), poliza('p-ceros', '00SINT-300', 'c-nueva')],
+        polizas: [poliza('p-renueva', 'SINT-101', 'c-acme', 'SINT-100'), poliza('p-nueva', 'SINT-200', 'c-nueva'), poliza('p-ya', 'SINT-300', 'c-nueva'), poliza('p-otra', 'SINT-400', 'c-nadie'), poliza('p-ceros', '0060.123.456', 'c-nueva')],
         endosos: [endoso('e-1', 'p-nueva'), endoso('e-2', 'p-ya'), endoso('e-3', 'p-de-otro-lado')],
         automotores: [],
       }
@@ -74,13 +75,12 @@ describe('nuevos de Zoho', () => {
       assert.equal(r.clientes.prospectosConvertidos, 1)
       assert.deepEqual(r.clientes.nuevos, { empresas: 1, personas: 0 })
       assert.equal(r.polizas.nuevas, 2)
-      assert.equal(r.polizas.yaCargadasEnBrokerOs, 1)
+      assert.equal(r.polizas.yaCargadasEnBrokerOs, 2, 'una de las dos viene escrita con ceros y puntos')
       assert.equal(r.polizas.renovacionesVinculadas, 1)
       assert.equal(r.polizas.anterioresMarcadasRenovadas, 1)
       assert.deepEqual(r.endosos, { leidos: 3, nuevos: 2, yaEstaban: 0, sinPoliza: 1 })
       assert.deepEqual(r.revisar, [
         { modulo: 'Polizas', zohoId: 'p-otra', motivo: 'poliza_sin_tomador' },
-        { modulo: 'Polizas', zohoId: 'p-ceros', motivo: 'poliza_numero_escrito_distinto' },
       ])
 
       const [renueva] = await tx<{ renewed_from_policy_id: string; holder_party_id: string }[]>`

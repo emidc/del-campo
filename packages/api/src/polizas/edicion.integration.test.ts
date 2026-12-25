@@ -336,7 +336,10 @@ describe('editar la póliza nueva desde Renovaciones', () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const vieja = await nuevaPoliza(tx, m.aseguradora, m.ana, '1530268', '2027-01-01')
+      // Un par que la migración 0068 dejó como estaba, para revisar.
+      await tx`alter table policy disable trigger policy_number_normalize`
       const otra = await nuevaPoliza(tx, m.aseguradora, m.ana, '001530268', '2027-01-01')
+      await tx`alter table policy enable trigger policy_number_normalize`
       const rechazo = { kind: 'invalid', message: 'Ya hay otra póliza de esa compañía con ese número: la 1530268.' }
       assert.deepEqual(await editarCampoDePolizaCon(tx, quien, m.poliza, 'numero', '1.530.268'), rechazo)
       assert.deepEqual(await editarPolizaCon(tx, quien, { ...terminos, policyId: otra, policyNumber: '01530268', complete: false }), rechazo)

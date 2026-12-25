@@ -557,15 +557,15 @@ describe('herramientas MCP de alta de pólizas', () => {
     }
   })
 
-  it('el mismo número con ceros, puntos o guiones no carga otra póliza ni cambia el guardado', async () => {
+  it('el mismo número con ceros, puntos o guiones no carga otra póliza, y se guarda unificado', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const datos = { ...alta, cliente_id: m.empresa, compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
       const primera = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '000000272123' })
-      for (const numero of ['272123', '0272.123', '272-123', '002-030-0000272123-000000']) {
+      for (const numero of ['000000272123', '0272.123', '272-123']) {
         const r = await llamar<Resultados & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero })
         assert.deepEqual([r.resultado, r.poliza_id], ['EXISTING', primera.poliza_id])
-        assert.deepEqual(r.advertencias, [{ codigo: 'NUMBER_WRITTEN_DIFFERENTLY', detalle: 'En Broker OS figura con el número 000000272123.' }])
+        assert.deepEqual(r.advertencias, [{ codigo: 'NUMBER_WRITTEN_DIFFERENTLY', detalle: 'En Broker OS figura con el número 272123.' }])
       }
       const otros = await llamar<Conflicto & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '272123', prima: '1' })
       assert.deepEqual([otros.resultado, otros.poliza_id, otros.diferencias.map((d) => d.campo)], ['CONFLICT', primera.poliza_id, ['prima']])
@@ -575,7 +575,7 @@ describe('herramientas MCP de alta de pólizas', () => {
       const estado = await tx<{ status: string }[]>`select status from policy_version where policy_id = ${m.poliza}`
       assert.deepEqual(estado.map((x) => x.status), ['ACTIVE'])
       const guardados = await tx<{ n: string }[]>`select policy_number as n from policy where insurer_id = ${m.aseguradora} order by 1`
-      assert.deepEqual(guardados.map((x) => x.n), ['000000272123', 'SINT-FLOTA-1'])
+      assert.deepEqual(guardados.map((x) => x.n), ['272123', 'SINT-FLOTA-1'])
     })
   })
 

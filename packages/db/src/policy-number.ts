@@ -1,31 +1,25 @@
-// El mismo número de póliza se escribe de varias formas: el PDF dice 001530268 y Broker OS
-// guarda 1530268. Para comparar se ignoran mayúsculas, espacios, puntos, guiones, barras y los
-// ceros de adelante. El número guardado no se toca: hay compañías que lo usan con sus ceros.
-//
-// La Segunda imprime además el número completo, 002-030-0060123456-000000: sucursal, sección,
-// póliza en diez dígitos y endoso. De ese formato exacto se toma sólo la póliza.
+// El mismo número de póliza se escribe de varias formas según el papel. Broker OS guarda una
+// sola: la define `policy_number_canonical` en la base (migración 0068) y la aplica un trigger
+// en toda alta y edición. Acá se usa la misma función para buscar y comparar.
 
 import type postgres from 'postgres'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
-/** La forma comparable de un número, en SQL. */
-export const policyNumberKey = (sql: QueryExecutor, number: postgres.Fragment) =>
-  sql`regexp_replace(regexp_replace(
-    regexp_replace(lower(${number}), '^\\s*[0-9]{1,3}\\s*-\\s*[0-9]{3}\\s*-\\s*([0-9]{10})\\s*-\\s*[0-9]{6}\\s*$', '\\1'),
-    '[\\s.\\-/]', '', 'g'), '^0+(?=.)', '')`
+/** La forma comparable: el número unificado, sin mayúsculas ni separadores si además tiene letras. */
+export const policyNumberKey = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment) =>
+  sql`regexp_replace(lower(policy_number_canonical(${insurerName}, ${number})), '[\\s.\\-]', '', 'g')`
 
 /**
- * Si un número termina en el otro, como 10100614405 y 614405 (Zurich antepone un prefijo) o
- * 30-60123456 y 60123456 (La Segunda, la sección). Es sólo un parecido: pueden ser dos pólizas.
- * Pide seis dígitos para no juntar números cortos.
+ * Si un número termina en el otro, como 10100614405 y 614405: alguien antepuso un prefijo que
+ * la regla no conoce. Es sólo un parecido: pueden ser dos pólizas. Pide seis dígitos para no
+ * juntar números cortos. Cada número se unifica una sola vez por fila: es lo caro.
  */
-export const similarPolicyNumber = (sql: QueryExecutor, number: postgres.Fragment, wanted: string) => {
-  const a = policyNumberKey(sql, number)
-  const b = policyNumberKey(sql, sql`${wanted}::text`)
-  return sql`(${a} <> ${b} and ${a} ~ '^[0-9]{6,}$' and ${b} ~ '^[0-9]{6,}$'
-    and (right(${a}, length(${b})) = ${b} or right(${b}, length(${a})) = ${a}))`
-}
+export const similarPolicyNumber = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment, wanted: string) =>
+  sql`(select k.a <> k.b and k.a ~ '^[0-9]{6,}$' and k.b ~ '^[0-9]{6,}$'
+      and (right(k.a, length(k.b)) = k.b or right(k.b, length(k.a)) = k.a)
+    from (select ${policyNumberKey(sql, insurerName, number)} as a,
+      ${policyNumberKey(sql, insurerName, sql`${wanted}::text`)} as b offset 0) k)`
 
 export interface NumberedPolicy {
   readonly id: string
@@ -43,11 +37,12 @@ export const claimPolicyNumber = async (
   number: string,
   exceptPolicyId: string | null = null,
 ): Promise<NumberedPolicy | null> => {
-  const wanted = policyNumberKey(sql, sql`${number}::text`)
+  const insurerName = sql`(select canonical_name from insurer where id = ${insurerId})`
+  const wanted = policyNumberKey(sql, insurerName, sql`${number}::text`)
   await sql`select pg_advisory_xact_lock(hashtextextended(${insurerId}::uuid::text || ':' || ${wanted}, 0))`
   const [row] = await sql<NumberedPolicy[]>`
     select id, policy_number as "policyNumber" from policy
-    where insurer_id = ${insurerId} and ${policyNumberKey(sql, sql`policy_number`)} = ${wanted}
+    where insurer_id = ${insurerId} and ${policyNumberKey(sql, insurerName, sql`policy_number`)} = ${wanted}
       and (${exceptPolicyId}::uuid is null or id <> ${exceptPolicyId}::uuid)
     order by policy_number <> ${number}, length(policy_number), created_at, id
     limit 1`
@@ -58,5 +53,5 @@ export const claimPolicyNumber = async (
 export const listSimilarPolicyNumbers = (sql: QueryExecutor, insurerId: string, number: string): Promise<NumberedPolicy[]> =>
   sql<NumberedPolicy[]>`
     select id, policy_number as "policyNumber" from policy
-    where insurer_id = ${insurerId} and ${similarPolicyNumber(sql, sql`policy_number`, number)}
+    where insurer_id = ${insurerId} and ${similarPolicyNumber(sql, sql`(select canonical_name from insurer where id = ${insurerId})`, sql`policy_number`, number)}
     order by policy_number limit 10`
