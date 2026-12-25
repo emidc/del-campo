@@ -49,7 +49,7 @@ export const claimPolicyNumber = async (
     select id, policy_number as "policyNumber" from policy
     where insurer_id = ${insurerId} and ${policyNumberKey(sql, sql`policy_number`)} = ${wanted}
       and (${exceptPolicyId}::uuid is null or id <> ${exceptPolicyId}::uuid)
-    order by policy_number <> ${number}, created_at, id
+    order by policy_number <> ${number}, length(policy_number), created_at, id
     limit 1`
   return row ?? null
 }
