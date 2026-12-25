@@ -283,6 +283,33 @@ describe('searchPolicies — campos de DOMAIN.md §65', () => {
     })
   }
 
+  it('busca el número con o sin ceros y separadores, devuelve todas y separa las parecidas', async () => {
+    await inRollbackTransaction(async (tx) => {
+      const fixture = await createFixture(tx)
+      const [uno] = await tx<{ insurer_id: string }[]>`select insurer_id from policy where id = ${fixture.policyTwoId}`
+      const insurerId = uno?.insurer_id ?? ''
+      for (const numero of ['1530268', '614405', '000000272123', '00-272.123', '4405']) await createPolicy(tx, insurerId, numero)
+      const buscar = async (policyNumber: string, policyNumberMatch?: 'similar') =>
+        (await searchPolicies(tx, { policyNumber, asOf: AS_OF, ...(policyNumberMatch === undefined ? {} : { policyNumberMatch }) })).candidates.map((c) => c.policyNumber).sort()
+
+      for (const escrito of ['001530268', '1530268', '1.530.268', '1530-268']) assert.deepEqual(await buscar(escrito), ['1530268'])
+      assert.deepEqual(await buscar('272123'), ['00-272.123', '000000272123'])
+      assert.deepEqual(await buscar('10100614405'), [])
+      assert.deepEqual(await buscar('10100614405', 'similar'), ['614405'])
+      assert.deepEqual(await buscar('614405', 'similar'), [])
+      assert.deepEqual(await buscar('530268'), [])
+
+      // El número completo de La Segunda: sucursal, sección, póliza y endoso.
+      await createPolicy(tx, insurerId, '60123456')
+      for (const escrito of ['60.123.456', '002-030-0060123456-000000', '1-030-0060123456-000089', '002 - 030 - 0060123456 - 000000'])
+        assert.deepEqual(await buscar(escrito), ['60123456'])
+      assert.deepEqual(await buscar('30-60123456'), [])
+      assert.deepEqual(await buscar('30-60123456', 'similar'), ['60123456'])
+      assert.deepEqual(await buscar('002-030-0060123457-000000'), [])
+      assert.deepEqual(await buscar('002-030-0060123457-000000', 'similar'), [])
+    })
+  })
+
   it('busca por patente de un automotor vinculado, normalizando lo que se escribe', async () => {
     await inRollbackTransaction(async (tx) => {
       const fixture = await createFixture(tx)

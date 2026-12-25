@@ -8,6 +8,7 @@ import {
   policy,
   riesgosDeSiniestro,
   search,
+  searchOrSimilar,
 } from '@del-campo/api'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -47,13 +48,14 @@ export default async function NuevoSiniestroPage({
     const [lote, porNumero, porPatente] = await consultar(
       Promise.all([
         latestBatch(principal),
-        buscado === '' ? null : search(principal, { policyNumber: buscado, asOf }),
+        buscado === '' ? null : searchOrSimilar(principal, { policyNumber: buscado, asOf }),
         buscado === '' ? null : search(principal, { plate: buscado, asOf }),
       ]),
     )
     const candidatos = [...(porNumero?.candidates ?? []), ...(porPatente?.candidates ?? [])].filter(
       (c, i, todos) => todos.findIndex((otro) => otro.policyId === c.policyId) === i,
     )
+    const soloParecidas = porNumero?.similarNumbers === true && porPatente?.candidates.length === 0
     return (
       <main className="envoltorio siniestros">
         <Cabecera lote={lote} email={principal.email} />
@@ -71,8 +73,13 @@ export default async function NuevoSiniestroPage({
             <button type="submit">Buscar</button>
           </div>
         </form>
+        {soloParecidas ? (
+          <p className="estado estado--aviso">
+            Ninguna póliza tiene exactamente ese número. Estas son parecidas: revisá la compañía y el cliente antes de denunciar.
+          </p>
+        ) : null}
         {buscado === '' ? null : candidatos.length === 0 ? (
-          <p className="estado">No hay pólizas con ese número o patente.</p>
+          <p className="estado">No hay pólizas con ese número o patente. Puede no estar cargada: buscá al cliente en Clientes y denunciá desde su ficha.</p>
         ) : (
           <div className="desborde">
             <table className="tabla-siniestros">

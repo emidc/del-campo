@@ -316,6 +316,8 @@ export type { NoteText, PartyNote } from './party-note.ts'
 export { addPolicyComment, cleanPolicyComment, deletePolicyComment, listPolicyComments, updatePolicyComment } from './policy-comment.ts'
 export type { PolicyComment } from './policy-comment.ts'
 
+export { listSimilarPolicyNumbers } from './policy-number.ts'
+
 // Cuando un agente repite un alta que ya se hizo.
 export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber, policyDifferences, termDifferences } from './policy-repeat.ts'
 export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-repeat.ts'

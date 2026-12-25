@@ -64,7 +64,7 @@ describe('nuevos de Zoho', () => {
       const lote: LoteZoho = {
         cuentas: [cuenta('c-acme', 'acme', '30999999997'), cuenta('c-nueva', 'nueva sa', '30-88888888-1')],
         contactos: [],
-        polizas: [poliza('p-renueva', 'SINT-101', 'c-acme', 'SINT-100'), poliza('p-nueva', 'SINT-200', 'c-nueva'), poliza('p-ya', 'SINT-300', 'c-nueva'), poliza('p-otra', 'SINT-400', 'c-nadie')],
+        polizas: [poliza('p-renueva', 'SINT-101', 'c-acme', 'SINT-100'), poliza('p-nueva', 'SINT-200', 'c-nueva'), poliza('p-ya', 'SINT-300', 'c-nueva'), poliza('p-otra', 'SINT-400', 'c-nadie'), poliza('p-ceros', '00SINT-300', 'c-nueva')],
         endosos: [endoso('e-1', 'p-nueva'), endoso('e-2', 'p-ya'), endoso('e-3', 'p-de-otro-lado')],
         automotores: [],
       }
@@ -78,7 +78,10 @@ describe('nuevos de Zoho', () => {
       assert.equal(r.polizas.renovacionesVinculadas, 1)
       assert.equal(r.polizas.anterioresMarcadasRenovadas, 1)
       assert.deepEqual(r.endosos, { leidos: 3, nuevos: 2, yaEstaban: 0, sinPoliza: 1 })
-      assert.deepEqual(r.revisar, [{ modulo: 'Polizas', zohoId: 'p-otra', motivo: 'poliza_sin_tomador' }])
+      assert.deepEqual(r.revisar, [
+        { modulo: 'Polizas', zohoId: 'p-otra', motivo: 'poliza_sin_tomador' },
+        { modulo: 'Polizas', zohoId: 'p-ceros', motivo: 'poliza_numero_escrito_distinto' },
+      ])
 
       const [renueva] = await tx<{ renewed_from_policy_id: string; holder_party_id: string }[]>`
         select p.renewed_from_policy_id, pv.holder_party_id from policy p join policy_version pv on pv.policy_id = p.id
