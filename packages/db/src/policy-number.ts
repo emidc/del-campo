@@ -1,6 +1,9 @@
 // El mismo número de póliza se escribe de varias formas: el PDF dice 001530268 y Broker OS
 // guarda 1530268. Para comparar se ignoran mayúsculas, espacios, puntos, guiones, barras y los
 // ceros de adelante. El número guardado no se toca: hay compañías que lo usan con sus ceros.
+//
+// La Segunda imprime además el número completo, 002-030-0060123456-000000: sucursal, sección,
+// póliza en diez dígitos y endoso. De ese formato exacto se toma sólo la póliza.
 
 import type postgres from 'postgres'
 
@@ -8,11 +11,14 @@ type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
 /** La forma comparable de un número, en SQL. */
 export const policyNumberKey = (sql: QueryExecutor, number: postgres.Fragment) =>
-  sql`regexp_replace(regexp_replace(lower(${number}), '[\\s.\\-/]', '', 'g'), '^0+(?=.)', '')`
+  sql`regexp_replace(regexp_replace(
+    regexp_replace(lower(${number}), '^\\s*[0-9]{1,3}\\s*-\\s*[0-9]{3}\\s*-\\s*([0-9]{10})\\s*-\\s*[0-9]{6}\\s*$', '\\1'),
+    '[\\s.\\-/]', '', 'g'), '^0+(?=.)', '')`
 
 /**
- * Si un número termina en el otro, como 10100614405 y 614405 (Zurich antepone un prefijo). Es
- * sólo un parecido: pueden ser dos pólizas. Pide seis dígitos para no juntar números cortos.
+ * Si un número termina en el otro, como 10100614405 y 614405 (Zurich antepone un prefijo) o
+ * 30-60123456 y 60123456 (La Segunda, la sección). Es sólo un parecido: pueden ser dos pólizas.
+ * Pide seis dígitos para no juntar números cortos.
  */
 export const similarPolicyNumber = (sql: QueryExecutor, number: postgres.Fragment, wanted: string) => {
   const a = policyNumberKey(sql, number)

@@ -67,6 +67,23 @@ export const search = async (
   criteria: PolicySearchCriteria,
 ): Promise<SearchOutcome> => conDatos(sql(), principal, (executor) => buscar(executor, criteria))
 
+export interface SearchOrSimilarOutcome extends SearchOutcome {
+  /** Ninguna póliza tiene ese número: las candidatas sólo terminan igual y hay que revisarlas. */
+  readonly similarNumbers: boolean
+}
+
+/** Busca y, si ninguna póliza tiene el número pedido, propone las de número parecido. */
+export const searchOrSimilar = async (
+  principal: Principal,
+  criteria: PolicySearchCriteria,
+): Promise<SearchOrSimilarOutcome> =>
+  conDatos(sql(), principal, async (executor) => {
+    const same = await buscar(executor, criteria)
+    if (same.candidates.length > 0 || (criteria.policyNumber ?? '').trim() === '') return { ...same, similarNumbers: false }
+    const similar = await buscar(executor, { ...criteria, policyNumberMatch: 'similar' })
+    return { ...similar, similarNumbers: similar.candidates.length > 0 }
+  })
+
 const buscar = async (executor: Ejecutor, criteria: PolicySearchCriteria): Promise<SearchOutcome> => {
   const result: PolicySearchResult = await searchPolicies(executor, criteria)
   const policyIds = result.candidates.map((candidate) => candidate.policyId)

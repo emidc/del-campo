@@ -5,7 +5,7 @@ import { automotoresDePoliza } from '../clientes/automotores.ts'
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
 import { comentariosDePoliza } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
-import { party, policy, search } from '../vs01/queries.ts'
+import { party, policy, searchOrSimilar } from '../vs01/queries.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
 import type { ContextoDeEscritura } from './registro.ts'
@@ -64,9 +64,7 @@ const buscarClientes: Herramienta<ContextoMcp> = {
     }
     const usados = Object.fromEntries(Object.entries(criterios).filter(([, valor]) => valor !== undefined))
     if (Object.keys(usados).length === 0) throw new ErrorDeHerramienta('Indicar al menos un dato para buscar.')
-    const mismas = await search(principal, { ...usados, asOf: hoy() })
-    const buscarParecidas = criterios.policyNumber !== undefined && mismas.candidates.length === 0
-    const resultado = buscarParecidas ? await search(principal, { ...usados, policyNumberMatch: 'similar', asOf: hoy() }) : mismas
+    const resultado = await searchOrSimilar(principal, { ...usados, asOf: hoy() })
 
     const clientes = new Map<string, { id: string; tipo: string; nombre: string; cuit: string | null; dni: string | null; polizas: unknown[] }>()
     for (const candidato of resultado.candidates) {
@@ -85,7 +83,7 @@ const buscarClientes: Herramienta<ContextoMcp> = {
         numero: candidato.policyNumber,
         aseguradora: candidato.insurer.name,
         vigencia_hasta: candidato.currentVersion?.termEndDate ?? null,
-        ...(buscarParecidas ? { numero_parecido: true } : {}),
+        ...(resultado.similarNumbers ? { numero_parecido: true } : {}),
       })
       clientes.set(titular.partyId, cliente)
     }

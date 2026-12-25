@@ -562,7 +562,7 @@ describe('herramientas MCP de alta de pólizas', () => {
       const m = await sembrar(tx)
       const datos = { ...alta, cliente_id: m.empresa, compania_id: m.aseguradora, inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
       const primera = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero: '000000272123' })
-      for (const numero of ['272123', '0272.123', '272-123']) {
+      for (const numero of ['272123', '0272.123', '272-123', '002-030-0000272123-000000']) {
         const r = await llamar<Resultados & { poliza_id: string }>(tx, 'crear_poliza', { ...datos, numero })
         assert.deepEqual([r.resultado, r.poliza_id], ['EXISTING', primera.poliza_id])
         assert.deepEqual(r.advertencias, [{ codigo: 'NUMBER_WRITTEN_DIFFERENTLY', detalle: 'En Broker OS figura con el número 000000272123.' }])

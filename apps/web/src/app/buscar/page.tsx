@@ -1,5 +1,5 @@
-import type { PolicyCandidate, PolicyDocumentAccess, SearchOutcome } from '@del-campo/api'
-import { latestBatch, search } from '@del-campo/api'
+import type { PolicyCandidate, PolicyDocumentAccess, SearchOrSimilarOutcome } from '@del-campo/api'
+import { latestBatch, searchOrSimilar } from '@del-campo/api'
 import Link from 'next/link'
 
 import { AccesoDocumental } from '@/app/_componentes/AccesoDocumental'
@@ -78,7 +78,7 @@ function Candidato({
   )
 }
 
-function Resultados({ resultado }: { readonly resultado: SearchOutcome }) {
+function Resultados({ resultado }: { readonly resultado: SearchOrSimilarOutcome }) {
   if (resultado.state === 'NO_RESULTS') {
     return (
       <p className="estado">
@@ -92,7 +92,12 @@ function Resultados({ resultado }: { readonly resultado: SearchOutcome }) {
   const { tally } = resultado
   return (
     <>
-      {resultado.ambiguous ? (
+      {resultado.similarNumbers ? (
+        <p className="estado estado--aviso">
+          <strong>Ninguna póliza tiene exactamente ese número.</strong> Estas son parecidas: revisá la compañía y el
+          tomador antes de usarlas.
+        </p>
+      ) : resultado.ambiguous ? (
         <p className="estado estado--aviso">
           <strong>{resultado.candidates.length} candidatos.</strong> La coincidencia no es
           inequívoca: elegí explícitamente cuál es la póliza antes de abrir su documento.
@@ -136,7 +141,7 @@ export default async function BuscarPage({
   const { valores, criterios } = leerCriterios(params, asOf)
   const [lote, resultado] = await consultar(Promise.all([
     latestBatch(principal),
-    criterios === null ? Promise.resolve(null) : search(principal, criterios),
+    criterios === null ? Promise.resolve(null) : searchOrSimilar(principal, criterios),
   ]))
 
   return (
