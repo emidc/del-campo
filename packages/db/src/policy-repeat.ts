@@ -70,7 +70,7 @@ export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, 
       from policy p join insurer i on i.id = p.insurer_id
       where p.insurer_id = ${insurerId}
         and ${policyNumberKey(sql, sql`i.canonical_name`, sql`p.policy_number`)} = ${policyNumberKey(sql, sql`i.canonical_name`, sql`${policyNumber}::text`)}
-      order by p.policy_number <> ${policyNumber.trim()}, p.created_at, p.id
+      order by p.policy_number <> ${policyNumber.trim()}, length(p.policy_number), p.created_at, p.id
       limit 1
     ), v as (
       select pv.* from policy_version pv join found f on f.id = pv.policy_id order by pv.version_number limit 1
