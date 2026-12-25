@@ -393,13 +393,17 @@ export const importarSiniestros = async (
 
   const numeros = [...new Set(nuevos.map((p) => p.numeroDePoliza).filter((n) => n !== null))]
   const polizas = await sql<{ id: string; insurer_id: string; numero: string; tomador: string | null }[]>`
-    select p.id::text as id, p.insurer_id::text as insurer_id, z.numero,
+    with cargadas as materialized (
+      select p.id, p.insurer_id, ${policyNumberKey(sql, sql`i.canonical_name`, sql`p.policy_number`)} as clave
+      from policy p join insurer i on i.id = p.insurer_id
+    ), pedidas as materialized (
+      select i.id as insurer_id, z.numero, ${policyNumberKey(sql, sql`i.canonical_name`, sql`z.numero`)} as clave
+      from insurer i cross join unnest(${numeros}::text[]) as z (numero)
+    )
+    select c.id::text as id, c.insurer_id::text as insurer_id, z.numero,
       (select pv.holder_party_id::text from policy_version pv
-        where pv.policy_id = p.id order by pv.effective_to is null desc, pv.version_number desc limit 1) as tomador
-    from policy p
-    join insurer i on i.id = p.insurer_id
-    join unnest(${numeros}::text[]) as z (numero)
-      on ${policyNumberKey(sql, sql`i.canonical_name`, sql`p.policy_number`)} = ${policyNumberKey(sql, sql`i.canonical_name`, sql`z.numero`)}
+        where pv.policy_id = c.id order by pv.effective_to is null desc, pv.version_number desc limit 1) as tomador
+    from cargadas c join pedidas z using (insurer_id, clave)
   `
   const candidatos = [...new Set([...vinculos.values()])]
   const existentes = new Set(

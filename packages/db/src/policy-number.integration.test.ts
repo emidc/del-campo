@@ -46,6 +46,7 @@ const CASOS: readonly (readonly [string, string, string])[] = [
   ['San Cristobal', '07-01-02123456/8', '2123456/8'],
   ['La Mercantil Andina', '516123456', '16123456'],
   ['La Mercantil Andina', '5-16123456', '16123456'],
+  ['La Mercantil Andina', '05-16123456', '16123456'],
   ['La Mercantil Andina', '016123456', '16123456'],
   ['La Mercantil Andina', '301234567', '301234567'],
   ['Berkley', '4-9012345', '9012345'],

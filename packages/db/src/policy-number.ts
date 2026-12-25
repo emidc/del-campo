@@ -6,25 +6,20 @@ import type postgres from 'postgres'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
-/** El número como lo guarda Broker OS para esa compañía. */
-export const canonicalPolicyNumber = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment) =>
-  sql`policy_number_canonical(${insurerName}, ${number})`
-
 /** La forma comparable: el número unificado, sin mayúsculas ni separadores si además tiene letras. */
 export const policyNumberKey = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment) =>
-  sql`regexp_replace(lower(${canonicalPolicyNumber(sql, insurerName, number)}), '[\\s.\\-]', '', 'g')`
+  sql`regexp_replace(lower(policy_number_canonical(${insurerName}, ${number})), '[\\s.\\-]', '', 'g')`
 
 /**
  * Si un número termina en el otro, como 10100614405 y 614405: alguien antepuso un prefijo que
  * la regla no conoce. Es sólo un parecido: pueden ser dos pólizas. Pide seis dígitos para no
- * juntar números cortos.
+ * juntar números cortos. Cada número se unifica una sola vez por fila: es lo caro.
  */
-export const similarPolicyNumber = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment, wanted: string) => {
-  const a = policyNumberKey(sql, insurerName, number)
-  const b = policyNumberKey(sql, insurerName, sql`${wanted}::text`)
-  return sql`(${a} <> ${b} and ${a} ~ '^[0-9]{6,}$' and ${b} ~ '^[0-9]{6,}$'
-    and (right(${a}, length(${b})) = ${b} or right(${b}, length(${a})) = ${a}))`
-}
+export const similarPolicyNumber = (sql: QueryExecutor, insurerName: postgres.Fragment, number: postgres.Fragment, wanted: string) =>
+  sql`(select k.a <> k.b and k.a ~ '^[0-9]{6,}$' and k.b ~ '^[0-9]{6,}$'
+      and (right(k.a, length(k.b)) = k.b or right(k.b, length(k.a)) = k.a)
+    from (select ${policyNumberKey(sql, insurerName, number)} as a,
+      ${policyNumberKey(sql, insurerName, sql`${wanted}::text`)} as b offset 0) k)`
 
 export interface NumberedPolicy {
   readonly id: string

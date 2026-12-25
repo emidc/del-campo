@@ -36,7 +36,7 @@ begin
     n := regexp_replace(n, '^[0-9]{6}([0-9]{8})(/[0-9]+)?$', '\1\2');
   elsif company = 'la mercantil andina' then
     -- El 5 es la sección Automotores; el PDF trae la póliza sin él, como 016123456.
-    n := regexp_replace(n, '^5-?([0-9]{8})(/[0-9]+)?$', '\1\2');
+    n := regexp_replace(n, '^0*5-?([0-9]{8})(/[0-9]+)?$', '\1\2');
   elsif company = 'berkley' then
     n := regexp_replace(n, '^[0-9]-([0-9]{7})$', '\1');
   elsif company = 'smg' then
