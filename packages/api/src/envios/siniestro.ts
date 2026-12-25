@@ -8,28 +8,11 @@ import { getClaim, getOwnProfile, listClaimContacts, setClaimRequirementDone } f
 
 import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
-import { descifrar } from '../correo/cifrado.ts'
-import { puedeEtiquetar } from '../correo/config.ts'
-import { ErrorDeGoogle, PermisoRevocado, type Gmail } from '../correo/gmail.ts'
-import { casillaDeUsuario, estadoDe } from '../correo/recientes.ts'
-import { esDireccion, mensajeMime, type Adjunto } from '../correo/redactar.ts'
-import { pedirReconexion } from '../correo/sincronizar.ts'
+import { esDireccion } from '../correo/redactar.ts'
 import { esUuid } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
-import {
-  ASUNTO_MAXIMO,
-  CUERPO_MAXIMO,
-  destinatariosDe,
-  firmaDe,
-  guardarEnviado,
-  mismaDireccion,
-  motivoDe,
-  remitentesDe,
-  soloLaCasilla,
-  type DependenciasDeEnvio,
-  type Remitente,
-} from './mail.ts'
-import { cierre } from './plantillas.ts'
+import { cierreDe, enviarDesdeGestion, remitentesPropios, revisarTexto, type TextoDeMail } from './gestion.ts'
+import { motivoDe, type DependenciasDeEnvio, type Remitente } from './mail.ts'
 import {
   DESTINATARIOS_DE_SINIESTRO,
   NOMBRES_DE_DESTINATARIO,
@@ -70,23 +53,12 @@ export type MailDeSiniestro =
       readonly cuerpo: string
     }
 
-export interface PedidoDeMailDeSiniestro {
+export interface PedidoDeMailDeSiniestro extends TextoDeMail {
   readonly siniestroId: string
   readonly destinatario: DestinatarioDeSiniestro
-  readonly para: readonly string[]
-  readonly asunto: string
-  readonly cuerpo: string
-  readonly de?: string
-  /** El texto se preparó para llevar abajo la firma de Gmail de esa dirección. */
-  readonly conFirma?: boolean
   /** El requisito que el envío cumple, si quien envía dejó tildado «Marcar cumplido». */
   readonly cumplir?: string | null
-  /** Los archivos que eligió quien envía. */
-  readonly adjuntos?: readonly Adjunto[]
 }
-
-/** Lo que suman los adjuntos: Vercel no recibe pedidos de más de 4,5 MB. */
-export const ADJUNTOS_DE_SINIESTRO_MAXIMO = 4 * 1024 * 1024
 
 export type ResultadoDeMailDeSiniestro =
   | {
@@ -175,25 +147,15 @@ export const prepararMailDeSiniestroCon = async (
   const paso = aparte === null ? proximoPaso(siniestro, hoy, liquidador) : pasoAparte(siniestro, aparte, liquidador)
   if (paso === null) return { estado: siniestro.status === 'CERRADA' ? 'CERRADO' : 'NO_CORRESPONDE' }
 
-  const casilla = await casillaDeUsuario(deps.sql, leido.userId)
-  const estado = estadoDe(casilla)
-  if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
-  if (casilla.refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
-  let de: readonly Remitente[] | null = null
-  try {
-    de = await remitentesDe(deps.gmail(await deps.tokenDeAcceso(descifrar(casilla.refreshToken, deps.clave))))
-  } catch (error) {
-    console.error(`[envios] no se pidió el token para los alias: ${motivoDe(error)}`)
-  }
-  if (de === null || de.length === 0) de = soloLaCasilla(casilla.emailAddress)
+  const propios = await remitentesPropios(deps, leido.userId)
+  if (propios.estado !== null) return propios
+  const { de } = propios
 
   const elegido = para ?? paso.para
   const opcion = opciones.find((o) => o.destinatario === elegido)
-  // Con firma de Gmail, el texto termina en «Saludos,» y la firma va abajo.
-  const conFirma = (de[0]?.firma ?? null) !== null
   const texto = mailDelPaso(siniestro, paso, elegido, {
     nombre: opcion?.nombre ?? null,
-    cierre: conFirma ? [] : cierre(firmaDe(leido.perfil)),
+    cierre: cierreDe(de, leido.perfil),
   })
   return {
     estado: 'LISTO',
@@ -218,72 +180,18 @@ export const enviarMailDeSiniestroCon = async (
   pedido: PedidoDeMailDeSiniestro,
 ): Promise<ResultadoDeMailDeSiniestro> => {
   if (!esUuid(pedido.siniestroId)) return { estado: 'INEXISTENTE' }
-  const asunto = pedido.asunto.trim()
-  const cuerpo = pedido.cuerpo.replace(/\r\n/g, '\n').trim()
-  if (asunto === '' || asunto.length > ASUNTO_MAXIMO || /[\r\n]/.test(asunto) || cuerpo === '' || cuerpo.length > CUERPO_MAXIMO)
-    return { estado: 'TEXTO' }
-  const para = destinatariosDe(pedido.para)
-  if (para === null) return { estado: 'DESTINATARIO' }
-  const adjuntos = pedido.adjuntos ?? []
-  if (adjuntos.reduce((n, a) => n + a.contenido.length, 0) > ADJUNTOS_DE_SINIESTRO_MAXIMO) return { estado: 'ADJUNTOS' }
+  const texto = revisarTexto(pedido)
+  if ('estado' in texto) return texto
 
   const leido = await leer(deps.sql, principal, pedido.siniestroId)
   if (leido === null) return { estado: 'INEXISTENTE' }
-  const { siniestro, perfil } = leido
+  const { siniestro } = leido
   if (siniestro.status === 'CERRADA') return { estado: 'CERRADO' }
 
-  const casilla = await casillaDeUsuario(deps.sql, leido.userId)
-  const estado = estadoDe(casilla)
-  if (casilla === null || estado !== null) return { estado: estado ?? 'SIN_CONECTAR' }
-  const { refreshToken } = casilla
-  if (refreshToken === null || !puedeEtiquetar(casilla.scopes)) return { estado: 'RECONECTAR' }
-
-  const fallaDeGmail = async (error: unknown, enviando: boolean): Promise<ResultadoDeMailDeSiniestro> => {
-    if (error instanceof PermisoRevocado) {
-      await pedirReconexion(deps.sql, casilla.id)
-      return { estado: 'RECONECTAR' }
-    }
-    console.error(`[envios] el mail del siniestro no salió o no se confirmó: ${motivoDe(error)}`)
-    const rechazado = error instanceof ErrorDeGoogle && error.status >= 400 && error.status < 500
-    return { estado: !enviando || rechazado ? 'ERROR' : 'INCIERTO' }
-  }
-
-  let gmail: Gmail
-  try {
-    gmail = deps.gmail(await deps.tokenDeAcceso(descifrar(refreshToken, deps.clave)))
-  } catch (error) {
-    return fallaDeGmail(error, false)
-  }
-  const leidos = await remitentesDe(gmail)
-  const remitentes = leidos === null || leidos.length === 0 ? soloLaCasilla(casilla.emailAddress) : leidos
-  const elegido = pedido.de?.trim() ?? ''
-  const remitente = elegido === '' ? remitentes[0] : remitentes.find((r) => mismaDireccion(r.direccion, elegido))
-  if (remitente === undefined) return { estado: leidos === null ? 'ERROR' : 'REMITENTE' }
-
-  const firma = pedido.conFirma === true ? remitente.firma : null
-  const texto = pedido.conFirma === true && firma === null ? [cuerpo, ...cierre(firmaDe(perfil))].join('\n') : cuerpo
-  const nombre = remitente.nombre || firmaDe(perfil) || 'Del Campo Broker'
-  let raw: string
-  try {
-    raw = mensajeMime({ de: { nombre, direccion: remitente.direccion }, para, asunto, cuerpo: texto, firma, adjuntos })
-  } catch {
-    return { estado: 'DESTINATARIO' }
-  }
-  let enviado: { readonly id: string; readonly threadId: string }
-  try {
-    enviado = await gmail.enviar(raw)
-  } catch (error) {
-    return fallaDeGmail(error, true)
-  }
-
-  // El mail ya salió: desde acá nada devuelve error, para que nadie lo envíe dos veces.
-  const hiloId = await guardarEnviado(deps, gmail, { ...casilla, refreshToken }, enviado.threadId, siniestro.partyId, siniestro.id).catch(
-    (error: unknown) => {
-      console.error(`[envios] el mail del siniestro salió pero no se guardó: ${motivoDe(error)}`)
-      return null
-    },
-  )
-  const contactos = leido.contactos.filter((k) => ROLES[pedido.destinatario].includes(k.role) && mailsDe(k).some((m) => para.includes(m)))
+  const enviado = await enviarDesdeGestion(deps, leido, { id: siniestro.id, clienteId: siniestro.partyId }, texto)
+  if (enviado.estado !== 'ENVIADO') return enviado
+  const { hiloId } = enviado
+  const contactos = leido.contactos.filter((k) => ROLES[pedido.destinatario].includes(k.role) && mailsDe(k).some((m) => texto.para.includes(m)))
   const requisito = siniestro.case.requirements.find((r) => r.id === pedido.cumplir && r.doneAt === null)
   const anotado = await conDatos(deps.sql, principal, async (tx) => {
     if (contactos.length > 0)
