@@ -134,8 +134,20 @@ export interface MarketingSnapshot {
   readonly retention: { readonly before: number; readonly kept: number }
 }
 
+/** El umbral de aumento, si la persona no puede leer la configuración. */
+const DEFAULT_INCREASE_PCT = 40
+
 /** Ventana de «Póliza perdida» y de las renovaciones que se comparan. */
 export const LOST_DAYS = 60
+
+/** Lo que decide a quién llamar en una renovación: el umbral de aumento y las pólizas con un siniestro abierto. */
+export const renewalCallSignals = async (sql: QueryExecutor): Promise<{ readonly strongIncreasePct: number; readonly openClaimPolicies: readonly string[] }> => {
+  const [setting] = await sql<{ pct: number }[]>`select strong_increase_pct as pct from marketing_setting`
+  const claims = await sql<{ id: string }[]>`
+    select distinct policy_id as id from service_case
+    where kind = 'SINIESTRO' and status <> 'CERRADA' and policy_id is not null`
+  return { strongIncreasePct: setting?.pct ?? DEFAULT_INCREASE_PCT, openClaimPolicies: claims.map((c) => c.id) }
+}
 
 const ULTIMA_VERSION = (alias: string) => `
   select v.* from policy_version v where v.policy_id = ${alias}.id
@@ -270,7 +282,7 @@ export const marketingSnapshot = async (sql: QueryExecutor, today: string): Prom
            (select count(*) from antes a where a.party_id in (select party_id from ahora))::int as kept`
 
   return {
-    strongIncreasePct: setting?.pct ?? 40,
+    strongIncreasePct: setting?.pct ?? DEFAULT_INCREASE_PCT,
     policies,
     clients: clients.map((c) => ({ ...c, emails: c.emails ?? [], phones: c.phones ?? [] })),
     opportunities,

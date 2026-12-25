@@ -536,6 +536,7 @@ export {
   lastOtherOffer,
   markMoment,
   marketingSnapshot,
+  renewalCallSignals,
   saveConsent,
   saveDoNotContact,
   saveOpportunity,

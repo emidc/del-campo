@@ -2364,6 +2364,54 @@ a.conjunto--activo:hover {
   min-width: 172px;
 }
 
+.tabla-renovaciones .chip--plazo {
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+.etiqueta-llamado .chip {
+  cursor: default;
+}
+
+/* El cálculo de la etiqueta, al pasar el cursor o al enfocar con el teclado. */
+.etiqueta-llamado__globo {
+  position: fixed;
+  z-index: 20;
+  padding: 12px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(16 42 60 / 14%);
+  color: var(--tinta);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.etiqueta-llamado__globo dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 12px;
+  margin: 8px 0;
+}
+
+.etiqueta-llamado__globo dt {
+  color: var(--tinta-suave);
+}
+
+.etiqueta-llamado__globo dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.etiqueta-llamado__globo p {
+  margin: 0;
+  color: var(--tinta-suave);
+  font-size: 12px;
+}
+
 .filtro {
   position: relative;
 }

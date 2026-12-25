@@ -16,6 +16,7 @@ import {
   esRcGeneral,
   oportunidades,
   resultados,
+  umbralSemestral,
   ventanaDeCumpleanos,
 } from './reglas.ts'
 
@@ -187,8 +188,12 @@ describe('en riesgo', () => {
       ['siniestro', 'SINIESTRO'],
     ])
     assert.match(lista.find((r) => r.senal === 'AUMENTO')?.detalle ?? '', /50 %/)
-    const [primera] = datos.renewals
-    assert.ok(primera)
+    const [primera, segunda] = datos.renewals
+    assert.ok(primera !== undefined && segunda !== undefined)
+    const conAumento = (premium: string, termDays: number) => enRiesgo({ ...datos, renewals: [{ ...segunda, premium, termDays, previousTermDays: termDays }] }, HOY).some((r) => r.senal === 'AUMENTO')
+    assert.deepEqual([conAumento('124000', 184), conAumento('125000', 184)], [false, true], 'semestral: 25 %')
+    assert.deepEqual([conAumento('139000', 365), conAumento('140000', 365)], [false, true], 'anual: 40 %')
+    assert.equal(umbralSemestral(32), 20, 'baja con el anual')
     assert.equal(aumento({ ...primera, currency: 'USD' }), null, 'otra moneda no se compara')
   })
 })
