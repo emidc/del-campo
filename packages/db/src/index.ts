@@ -40,6 +40,7 @@ export type {
 export {
   CLAIM_STAGES,
   CLAIM_STAGE_LABELS,
+  RENEWAL_STAGES,
   SERVICE_CASE_KINDS,
   addClaimRequirement,
   moveClaimStage,
@@ -68,6 +69,7 @@ export {
 } from './service-case.ts'
 export type {
   ClaimStage,
+  RenewalStage,
   InsurerOption,
   NewServiceCase,
   QuoteAnswer,
@@ -130,6 +132,7 @@ export type {
   TeamMemberProfile,
 } from './task.ts'
 export { cleanRenewalComment, listRenewals, saveRenewalComment } from './renewal.ts'
+export { RENEWAL_STAGE_LABELS, setRenewalRequirement } from './renewal-case.ts'
 export type { RenewalFilter, RenewalItem, RenewalMode, RenewalState, SuccessorPolicy } from './renewal.ts'
 export {
   DEFAULT_PAY_DAY,

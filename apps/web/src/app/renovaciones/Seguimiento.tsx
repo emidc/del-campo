@@ -177,7 +177,8 @@ export function Seguimiento({
         </>
       ) : null}
       {gestion}
-      {item.caseId === null && item.successorPolicyId === null ? (
+      {/* Una automática la renueva la compañía: no lleva gestión. */}
+      {item.caseId === null && item.successorPolicyId === null && item.renewalMode === 'MANUAL' ? (
         <AccionEnlace href={gestionHref} nombre="Crear gestión">
           <IconoGestion />
         </AccionEnlace>
