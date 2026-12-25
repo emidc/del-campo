@@ -392,7 +392,7 @@ describe('T-0023 — catálogo: toda función propia fija su search_path', () =>
 
     assert.deepEqual(despues, antes)
     // Revertir 0006 sólo saca el SET de las funciones que 0006 fijó. Las que crean 0007
-    // (T-0035), 0013 (T-0045), 0015 (T-0050), 0016 (T-0051), 0017 (T-0052), 0018 (T-0053), 0023, 0026, 0029, 0043 (T-0073), 0053 y 0054 traen su search_path en la definición y lo conservan.
+    // (T-0035), 0013 (T-0045), 0015 (T-0050), 0016 (T-0051), 0017 (T-0052), 0018 (T-0053), 0023, 0026, 0029, 0043 (T-0073), 0053, 0054 y 0068 traen su search_path en la definición y lo conservan.
     const de0007 = (firma: string): boolean =>
       firma.startsWith('authz.') || [
         'audit_event_solo_insercion()',
@@ -413,6 +413,8 @@ describe('T-0023 — catálogo: toda función propia fija su search_path', () =>
         'eliminar_poliza(uuid)',
         'eliminar_tarea(uuid)',
         'coberturas_a_fecha(uuid,date)',
+        'policy_number_canonical(text,text)',
+        'policy_number_normalize()',
         'policy_coverage_reemplazo_posterior()',
         'risk_conclusion_poliza_del_cliente()',
         'communication.hilos_del_cliente_eliminado()',

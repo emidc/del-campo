@@ -245,7 +245,7 @@ const seleccion = (sql: QueryExecutor) => sql`
     ) as party_name,
     nullif(split_part(trim(pp.first_name), ' ', 1), '') as party_first_name,
     c.policy_id,
-    coalesce(p.policy_number, cl.policy_reference) as policy_number,
+    coalesce(p.policy_number, policy_number_canonical(i.canonical_name, cl.policy_reference)) as policy_number,
     cl.insurer_id, i.canonical_name as insurer_name,
     cl.insurer_claim_number as claim_number, cl.event_type,
     to_char(cl.occurred_on, 'YYYY-MM-DD') as occurred_on,
@@ -325,7 +325,8 @@ export const listClaims = async (sql: QueryExecutor, filter: ClaimFilter = {}): 
     where (${patron}::text is null
         or s.party_name ilike ${patron}
         or s.claim_number ilike ${patron}
-        or s.policy_number ilike ${patron})
+        or s.policy_number ilike ${patron}
+        or policy_number_canonical(s.insurer_name, s.policy_number) = policy_number_canonical(s.insurer_name, ${texto}::text))
       and (${filter.year ?? null}::int is null or extract(year from s.claim_date::date) = ${filter.year ?? null}::int)
     order by s.claim_date desc, s.created_at::timestamptz desc
     limit ${limit} offset ${offset}

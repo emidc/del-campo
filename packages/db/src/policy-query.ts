@@ -408,10 +408,11 @@ export const searchPolicies = async (
   const plate = normalizePlate(criteria.plate)
   const asOf = assertDate(criteria.asOf)
   const stored = sql`p.policy_number`
+  const insurerName = sql`i.canonical_name`
   const numberMatches =
     criteria.policyNumberMatch === 'similar' && policyNumber !== null
-      ? similarPolicyNumber(sql, stored, policyNumber)
-      : sql`${policyNumberKey(sql, stored)} = ${policyNumberKey(sql, sql`${policyNumber}::text`)}`
+      ? similarPolicyNumber(sql, insurerName, stored, policyNumber)
+      : sql`${policyNumberKey(sql, insurerName, stored)} = ${policyNumberKey(sql, insurerName, sql`${policyNumber}::text`)}`
 
   if ([firstName, lastName, dni, cuit, company, policyNumber, insurer, plate].every((value) => value === null)) {
     throw new Error('at least one DOMAIN.md §65 search criterion is required')

@@ -66,9 +66,10 @@ const terms = (sql: QueryExecutor) => sql`
 export const findPolicyByNumber = async (sql: QueryExecutor, insurerId: string, policyNumber: string): Promise<ExistingPolicy | null> => {
   const [row] = await sql<Omit<ExistingPolicy, 'policyFiles'>[]>`
     with recursive found as (
-      select p.id, p.policy_number, p.renewed_from_policy_id, p.drive_url from policy p
+      select p.id, p.policy_number, p.renewed_from_policy_id, p.drive_url
+      from policy p join insurer i on i.id = p.insurer_id
       where p.insurer_id = ${insurerId}
-        and ${policyNumberKey(sql, sql`p.policy_number`)} = ${policyNumberKey(sql, sql`${policyNumber}::text`)}
+        and ${policyNumberKey(sql, sql`i.canonical_name`, sql`p.policy_number`)} = ${policyNumberKey(sql, sql`i.canonical_name`, sql`${policyNumber}::text`)}
       order by p.policy_number <> ${policyNumber.trim()}, p.created_at, p.id
       limit 1
     ), v as (

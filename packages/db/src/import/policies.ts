@@ -226,7 +226,8 @@ export const importarPolizas = async (sql: Ejecutor, batchId: string, mapaAsegur
         select p.id, pv.source_event_id
         from policy p
         left join policy_version pv on pv.policy_id = p.id and pv.source_event_type = 'Polizas'
-        where p.insurer_id = ${insurerId} and p.policy_number = ${numero}
+        where p.insurer_id = ${insurerId}
+          and p.policy_number = policy_number_canonical((select canonical_name from insurer where id = ${insurerId}), ${numero}::text)
       `
       if (existente === undefined) {
         throw new Error(`policy (${insurerId}, ${numero}): conflicto de insert sin fila existente — estado inconsistente`)
@@ -387,7 +388,8 @@ export const importarRenovaciones = async (sql: Ejecutor, batchId: string): Prom
     }
 
     const [predecesora] = await sql<{ id: string }[]>`
-      select id from policy where insurer_id = ${actual.insurer_id} and policy_number = ${numeroPredecesora}
+      select id from policy where insurer_id = ${actual.insurer_id}
+        and policy_number = policy_number_canonical((select canonical_name from insurer where id = ${actual.insurer_id}), ${numeroPredecesora}::text)
     `
 
     if (predecesora === undefined) {
