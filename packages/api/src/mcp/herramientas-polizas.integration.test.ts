@@ -10,6 +10,7 @@ import type { Principal } from '../session/admission.ts'
 import { cargaDeAgenteCon } from '../polizas/carga-de-agente.ts'
 import type { ContextoPolizas } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
+import { HERRAMIENTAS_MCP } from './herramientas.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -112,6 +113,21 @@ interface Resultados {
   readonly resultado: string
   readonly advertencias: readonly { codigo: string; detalle: string }[]
   readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
+}
+
+interface Lectura {
+  readonly currentVersion: { readonly id: string; readonly versionNumber: number; readonly status: string } | null
+  readonly en_fecha: {
+    readonly fecha: string
+    readonly rige: boolean | null
+    readonly situacion: string
+    readonly poliza_que_rige: { readonly poliza_id: string } | null
+  }
+  readonly carga: {
+    readonly informacion_completa: boolean
+    readonly faltan: readonly string[]
+    readonly agente: { readonly agentName: string; readonly renewalModeRequested: string } | null
+  }
 }
 
 const alta = {
@@ -417,7 +433,7 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.ok(loadedAt instanceof Date)
       assert.deepEqual({ ...resto }, {
         userName: 'Manu', connection: 'OAUTH', connectedApp: 'ChatGPT', agentName: 'Dot', skillName: 'emision-polizas', skillVersion: '1.1',
-        sourceDriveFileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345', approvedBy: 'Manu', executionId: 'corrida-1', executionMode: 'SUPERVISADA',
+        sourceDriveFileId: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345', approvedBy: 'Manu', executionId: 'corrida-1', executionMode: 'SUPERVISADA', renewalModeRequested: 'MANUAL',
       })
       assert.equal(await cargaDeAgenteCon(tx, quien, m.poliza), null)
 
@@ -433,6 +449,73 @@ describe('herramientas MCP de alta de pólizas', () => {
 
       await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-AG-2', modalidad: 'otra' }), /SUPERVISADA o AUTONOMA/)
       await rechaza(llamar(tx, 'crear_poliza', { ...datos, numero: 'SINT-AG-2', documento_origen: 'https://drive.google.com/drive/folders/1AbC' }), /documento_origen/)
+    })
+  })
+
+  it('leer_poliza dice qué póliza rige un día, qué le falta y quién la cargó', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const leer = async (poliza_id: string, fecha?: string): Promise<Lectura> => {
+        const h = HERRAMIENTAS_MCP.find((x) => x.name === 'leer_poliza')
+        assert.ok(h !== undefined)
+        const leida = await h.ejecutar({ principal: quien, usuarioId: '', aplicacion, conexion: tx }, { poliza_id, ...(fecha === undefined ? {} : { fecha }) })
+        return JSON.parse(JSON.stringify(leida)) as Lectura
+      }
+      const { poliza_id: nueva } = await llamar<{ poliza_id: string }>(tx, 'renovar_poliza', {
+        ...alta, poliza_anterior_id: m.poliza, numero: 'SINT-FLOTA-2', compania_id: m.aseguradora, renovacion: 'SIN_CONFIRMAR',
+        inicio_vigencia: '2026-12-01', fin_vigencia: '2027-06-01', agente: 'Dot',
+      })
+
+      // La anterior ya figura Renovada, pero rige hasta su fin; la nueva figura Vigente y no empezó.
+      const anterior = await leer(m.poliza, '2026-11-30')
+      assert.equal(anterior.currentVersion?.status, 'RENEWED')
+      assert.deepEqual(anterior.en_fecha, { fecha: '2026-11-30', rige: true, situacion: 'RIGE', poliza_que_rige: null })
+      assert.deepEqual(anterior.carga, { informacion_completa: false, faltan: ['prima', 'premio', 'pdf_poliza'], agente: null })
+      const antes = await leer(nueva, '2026-11-30')
+      assert.equal(antes.currentVersion?.status, 'ACTIVE')
+      assert.deepEqual([antes.en_fecha.rige, antes.en_fecha.situacion, antes.en_fecha.poliza_que_rige?.poliza_id], [false, 'NO_EMPEZO', m.poliza])
+
+      // El día del cambio rige la nueva.
+      const cambio = await leer(m.poliza, '2026-12-01')
+      assert.deepEqual([cambio.en_fecha.rige, cambio.en_fecha.situacion], [false, 'TERMINO'])
+      assert.deepEqual(cambio.en_fecha.poliza_que_rige, {
+        poliza_id: nueva, numero: 'SINT-FLOTA-2', inicio_vigencia: '2026-12-01', fin_vigencia: '2027-06-01',
+      })
+      await tx`update policy set complete = true where id = ${nueva}`
+      const vigente = await leer(nueva, '2026-12-01')
+      assert.equal(vigente.en_fecha.rige, true)
+      assert.deepEqual([vigente.carga.informacion_completa, vigente.carga.faltan], [true, []])
+      assert.deepEqual([vigente.carga.agente?.agentName, vigente.carga.agente?.renewalModeRequested], ['Dot', 'SIN_CONFIRMAR'])
+
+      // Anulada: de acá en adelante no rige; hacia atrás no se sabe desde cuándo.
+      await tx`update policy_version set status = 'CANCELLED' where policy_id = ${m.poliza}`
+      await tx`update policy_version set term_start_date = '2020-01-01', effective_from = '2020-01-01', term_end_date = '2999-12-01' where policy_id = ${m.poliza}`
+      const anulada = async (fecha: string): Promise<unknown[]> => {
+        const { en_fecha } = await leer(m.poliza, fecha)
+        return [en_fecha.situacion, en_fecha.rige]
+      }
+      assert.deepEqual(await anulada('2020-07-01'), ['ANULADA', null])
+      assert.deepEqual(await anulada('2999-07-01'), ['ANULADA', false])
+      assert.deepEqual(await anulada('2019-07-01'), ['NO_EMPEZO', false])
+
+      assert.match((await leer(nueva)).en_fecha.fecha, /^\d{4}-\d{2}-\d{2}$/)
+      await rechaza(leer(nueva, '01/12/2026'), /AAAA-MM-DD/)
+      await rechaza(leer(nueva, '2026-02-30'), /AAAA-MM-DD/)
+    })
+  })
+
+  it('leer_poliza muestra la versión de la fecha cuando hubo una refacturación', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await llamar(tx, 'registrar_refacturacion', {
+        ...alta, poliza_id: m.poliza, desde: '2026-09-01', inicio_vigencia: '2026-09-01', fin_vigencia: '2026-12-01', numero_endoso: 1,
+      })
+      const h = HERRAMIENTAS_MCP.find((x) => x.name === 'leer_poliza')
+      const versionEn = async (fecha: string): Promise<{ id: string; versionNumber: number } | null | undefined> =>
+        ((await h?.ejecutar({ principal: quien, usuarioId: '', aplicacion, conexion: tx }, { poliza_id: m.poliza, fecha })) as Lectura).currentVersion
+      const [vieja, nueva] = [await versionEn('2026-08-31'), await versionEn('2026-09-01')]
+      assert.deepEqual([vieja?.versionNumber, nueva?.versionNumber], [1, 2])
+      assert.notEqual(vieja?.id, nueva?.id)
     })
   })
 

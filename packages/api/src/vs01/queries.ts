@@ -25,6 +25,7 @@ import {
   searchPolicies,
 } from '@del-campo/db'
 
+import type { Conexion } from '../acceso/base.ts'
 import type { Ejecutor } from '../acceso/datos.ts'
 import { conDatos } from '../acceso/datos.ts'
 import { sql } from '../db.ts'
@@ -110,7 +111,10 @@ export const policy = async (
   principal: Principal,
   policyId: string,
   asOf: string,
-): Promise<PolicyView | null> => conDatos(sql(), principal, (executor) => verPoliza(executor, policyId, asOf))
+): Promise<PolicyView | null> => policyCon(sql(), principal, policyId, asOf)
+
+export const policyCon = (conexion: Conexion, principal: Principal, policyId: string, asOf: string): Promise<PolicyView | null> =>
+  conDatos(conexion, principal, (executor) => verPoliza(executor, policyId, asOf))
 
 const verPoliza = async (executor: Ejecutor, policyId: string, asOf: string): Promise<PolicyView | null> => {
   const detail = await getPolicyDetail(executor, policyId, asOf)

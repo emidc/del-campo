@@ -426,6 +426,7 @@ describe('detalle e historial — limites de DOMAIN.md §63', () => {
       })
       assert.equal(detail.documents.length, 1)
       assert.deepEqual(Object.keys(detail).sort(), [
+        'complete',
         'currentVersion',
         'documentReferences',
         'documents',

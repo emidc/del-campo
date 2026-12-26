@@ -1,11 +1,16 @@
 // T-0062 — Las herramientas que Broker OS le ofrece a un agente. Pocas y con nombre de
 // tarea; cada una corre con el usuario dueño del token, por el mismo camino que la app.
 
-import { automotoresDePoliza } from '../clientes/automotores.ts'
+import { isDate } from '@del-campo/db'
+
+import { automotoresDePolizaCon } from '../clientes/automotores.ts'
 import { buscarEmpresas, buscarPersonas } from '../clientes/edicion.ts'
-import { comentariosDePoliza } from '../polizas/comentarios.ts'
+import { sql } from '../db.ts'
+import { cargaDeAgenteCon } from '../polizas/carga-de-agente.ts'
+import { comentariosDePolizaCon } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
-import { party, policy, searchOrSimilar } from '../vs01/queries.ts'
+import { datosQueFaltan, enFecha } from '../polizas/en-fecha.ts'
+import { party, policyCon, searchOrSimilar } from '../vs01/queries.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
 import type { ContextoDeEscritura } from './registro.ts'
@@ -124,38 +129,65 @@ const leerCliente: Herramienta<ContextoMcp> = {
   },
 }
 
+/** La fecha pedida, o el día de hoy en Mendoza si no se mandó. */
+const fechaPedida = (argumentos: Readonly<Record<string, unknown>>): string => {
+  const valor = argumentos.fecha
+  if (valor === undefined || valor === null || valor === '') return todayInMendoza()
+  if (typeof valor !== 'string' || !isDate(valor.trim())) throw new ErrorDeHerramienta('"fecha" tiene que ser AAAA-MM-DD.')
+  return valor.trim()
+}
+
 const leerPoliza: Herramienta<ContextoMcp> = {
   name: 'leer_poliza',
   description:
     'Lee el detalle de una póliza: aseguradora, titular, vigencia, versiones, endosos, automotores vinculados y comentarios del equipo. ' +
+    'Para saber si rige un día, mandar "fecha" y usar en_fecha, no el estado: una póliza RENEWED rige hasta su fin de vigencia y ' +
+    'una ACTIVE puede no haber empezado. en_fecha.rige es null si está anulada y la fecha ya pasó, porque la anulación no guarda desde ' +
+    'cuándo vale. Si no rige, en_fecha.poliza_que_rige es la anterior o la renovación que rige ese día, o null si no hay ninguna cargada. ' +
+    'currentVersion es la versión de esa fecha, con su id; si la póliza todavía no empezó, la primera. ' +
+    'carga.faltan son los datos sin cargar y carga.informacion_completa es la marca que tilda el equipo al renovar: en las ' +
+    'pólizas importadas suele estar en false. carga.agente es quién la cargó si fue un agente, o null; su renewalModeRequested ' +
+    'SIN_CONFIRMAR indica que la modalidad guardada como MANUAL no estaba confirmada al cargarla. ' +
     'documents es la lista única de archivos de la póliza y sus endosos, con su tipo (POLIZA, ENDOSO, CERTIFICADO o CARPETA): ' +
     'el PDF de la póliza está cargado sólo si hay uno de tipo POLIZA. ' +
     'currentVersion.status es el estado guardado; currentVersion.effectiveStatus es el que muestra la app hoy: una ' +
-    'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario.',
+    'póliza ACTIVE cuyo fin de vigencia ya pasó se ve EXPIRED hasta que corre el vencimiento diario. ' +
+    'Los documentos, automotores y comentarios son los de hoy, aunque se pida otra fecha.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
-    properties: { poliza_id: { type: 'string', description: 'Id de la póliza, de buscar_clientes o leer_cliente' } },
+    properties: {
+      poliza_id: { type: 'string', description: 'Id de la póliza, de buscar_clientes o leer_cliente' },
+      fecha: { type: 'string', description: 'El día a consultar, AAAA-MM-DD. Si no se manda, hoy' },
+    },
     required: ['poliza_id'],
     additionalProperties: false,
   },
-  ejecutar: async ({ principal }, argumentos) => {
+  ejecutar: async ({ principal, conexion }, argumentos) => {
     const polizaId = id(argumentos, 'poliza_id')
-    const vista = await policy(principal, polizaId, hoy())
+    const fecha = fechaPedida(argumentos)
+    const base = conexion ?? sql()
+    const vista = await policyCon(base, principal, polizaId, fecha)
     if (vista === null) throw new ErrorDeHerramienta('No existe una póliza con ese id.')
-    const automotores = (await automotoresDePoliza(principal, polizaId)).enLaPoliza.map((v) => ({
+    const { detail } = vista
+    const automotores = (await automotoresDePolizaCon(base, principal, polizaId)).enLaPoliza.map((v) => ({
       automotor_id: v.id,
       patente: v.plate,
       marca: v.brand,
       modelo: v.model,
       anio: v.year,
     }))
-    const comentarios = (await comentariosDePoliza(principal, polizaId)).map((c) => ({ autor: c.author, fecha: c.createdAt, texto: c.body }))
-    const actual = vista.detail.currentVersion
-    if (actual === null) return { ...vista.detail, automotores, comentarios }
+    const comentarios = (await comentariosDePolizaCon(base, principal, polizaId)).map((c) => ({ autor: c.author, fecha: c.createdAt, texto: c.body }))
+    const actual = detail.currentVersion
     return {
-      ...vista.detail,
-      currentVersion: { ...actual, effectiveStatus: effectiveStatus(actual.status, actual.termEndDate, todayInMendoza()) },
+      ...detail,
+      currentVersion: actual === null ? null : { ...actual, effectiveStatus: effectiveStatus(actual.status, actual.termEndDate, todayInMendoza()) },
+      en_fecha: await enFecha(base, principal, detail, fecha),
+      carga: {
+        informacion_completa: detail.complete,
+        faltan: datosQueFaltan(detail),
+        agente: await cargaDeAgenteCon(base, principal, polizaId),
+      },
       automotores,
       comentarios,
     }
