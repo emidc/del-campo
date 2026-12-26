@@ -272,10 +272,10 @@ export function Umbral({ valor }: { readonly valor: number }) {
       <Modal titulo="Umbral de «Aumento fuerte»" abierto={abierto} onCerrar={cerrar} accion={guardarUmbralDeAumento}>
         {() => (
           <div className="formulario-modal">
-            <Campo etiqueta="Aumento de prima anual, en %">
+            <Campo etiqueta="Aumento en pólizas anuales, en %">
               <input name="umbral" type="number" min={1} max={1000} step={1} defaultValue={valor} required autoFocus />
             </Campo>
-            <p className="meta campo--ancho">Una renovación con un aumento igual o mayor entra en «En riesgo». Vale para todo el equipo.</p>
+            <p className="meta campo--ancho">Una renovación con un aumento igual o mayor entra en «En riesgo» y, si es un auto, en «Autos para llamar» de Renovaciones. Las semestrales usan un límite menor, en proporción: con 40 %, 25 %. Vale para todo el equipo.</p>
           </div>
         )}
       </Modal>

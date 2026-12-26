@@ -135,7 +135,7 @@ describe('conjuntos de filtros', () => {
   })
 
   it('sin La Segunda entre las compañías, ese conjunto no se ofrece', () => {
-    assert.deepEqual(conjuntos(HOY, [{ id: 'otra', name: 'Sancor' }]).map((c) => c.nombre), ['Para empezar', 'Por vencer sin orden', 'Pago en efectivo'])
+    assert.deepEqual(conjuntos(HOY, [{ id: 'otra', name: 'Sancor' }]).map((c) => c.nombre), ['Para empezar', 'Por vencer sin orden', 'Autos para llamar', 'Pago en efectivo'])
   })
 })
 
@@ -191,5 +191,13 @@ describe('avisos por anticipación', () => {
     const f = leerFiltros({ mes: 'actuales', aviso: 'EMPEZAR' }, HOY)
     assert.equal(enlace(f, {}, HOY), '/renovaciones?mes=actuales&aviso=EMPEZAR')
     assert.deepEqual(filtrar([manual({}), item(2)], f, HOY).map((r) => r.policyNumber), ['1'])
+  })
+})
+
+describe('autos para llamar', () => {
+  it('el filtro queda en el enlace y deja sólo las pólizas marcadas', () => {
+    const f = leerFiltros({ mes: 'actuales', aviso: 'LLAMAR' }, HOY)
+    assert.equal(enlace(f, {}, HOY), '/renovaciones?mes=actuales&aviso=LLAMAR')
+    assert.deepEqual(filtrar([item(1), item(2)], f, HOY, new Set(['p2'])).map((r) => r.policyNumber), ['2'])
   })
 })

@@ -12,6 +12,7 @@ import { cifrar } from '../correo/cifrado.ts'
 import { PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { GmailDePrueba } from '../correo/testing.ts'
 import { enviarMailDeMomentoCon, prepararMailDeMomentoCon } from '../envios/momentos.ts'
+import { autosParaLlamarCon } from '../renovaciones/para-llamar.ts'
 import type { Principal } from '../session/admission.ts'
 import { guardarPermisoCon, guardarUmbralCon, marcarMomentoCon, marketingCon, noContactarCon, seguirOportunidadCon } from './marketing.ts'
 
@@ -130,6 +131,21 @@ describe('vista Marketing', () => {
       assert.equal(deAna?.tipo, 'AUTO_SIN_HOGAR')
       assert.equal(deAna.estado, 'NUEVA')
       assert.equal(vista.resultados.alcance.conMail >= 1, true)
+    })
+  })
+
+  it('un auto por vencer entra en «Autos para llamar» mientras tiene un siniestro abierto', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const auto = { policyId: m.polizaDeAna, productReference: 'Automotor', state: 'PENDIENTE' as const, termStartDate: dia(-6), termEndDate: dia(180), premium: '50000', currency: 'ARS', successor: null }
+      const marcados = async () => [...(await autosParaLlamarCon(tx, quien, [auto]))]
+      assert.deepEqual(await marcados(), [])
+      const caso = id(await tx<{ id: string }[]>`
+        insert into service_case (kind, title, party_id, policy_id, created_by_user_id)
+        select 'SINIESTRO', 'Choque', ${m.ana}, ${m.polizaDeAna}, id from app_user where email = ${VGV} returning id`)
+      assert.deepEqual(await marcados(), [[m.polizaDeAna, { motivo: 'SINIESTRO' }]])
+      await tx`update service_case set status = 'CERRADA', closed_at = now() where id = ${caso}`
+      assert.deepEqual(await marcados(), [])
     })
   })
 

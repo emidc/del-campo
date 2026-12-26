@@ -5,6 +5,7 @@ import {
   DIAS_DE_SINIESTRO,
   DIAS_ENTRE_OFERTAS,
   NOMBRES_DE_OPORTUNIDAD,
+  umbralSemestral,
   latestBatch,
   marketing,
 } from '@del-campo/api'
@@ -219,7 +220,7 @@ function ListaEnRiesgo({ lista, umbral }: { readonly lista: readonly EnRiesgo[];
       <p className="meta">Clientes para llamar. Mientras estén acá, no se les ofrece nada.</p>
       <details className="reglas">
         <summary>Qué entra</summary>
-        Pólizas anuladas o vencidas sin renovar en los últimos 60 días, sin otra del mismo ramo; renovaciones con un aumento de prima anual de {umbral} % o más;
+        Pólizas anuladas o vencidas sin renovar en los últimos 60 días, sin otra del mismo ramo; renovaciones con un aumento de prima de {umbral} % o más si la vigencia era anual, o de {umbralSemestral(umbral)} % o más si era semestral o más corta;
         siniestros abiertos hace más de {DIAS_DE_SINIESTRO} días. La cuota impaga sigue en Pagos.
       </details>
       {lista.length === 0 ? (

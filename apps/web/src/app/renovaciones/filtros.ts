@@ -72,8 +72,8 @@ export interface Filtros {
   readonly mes: string
   readonly modo?: RenewalMode | undefined
   readonly estado?: RenewalState | undefined
-  /** Las que hay que empezar o las que vencen sin la orden cargada. */
-  readonly aviso?: Aviso | undefined
+  /** Las que hay que empezar, las que vencen sin la orden cargada o los autos para llamar. */
+  readonly aviso?: Aviso | 'LLAMAR' | undefined
   readonly compania?: string | undefined
   readonly productor?: string | undefined
   readonly riesgos: readonly string[]
@@ -107,7 +107,7 @@ export const leerFiltros = (parametros: Parametros, hoy: string): Filtros => {
     mes,
     modo: modoPedido === 'MANUAL' || modoPedido === 'AUTOMATIC' ? modoPedido : undefined,
     estado: ESTADOS.find((e) => e === estadoPedido),
-    aviso: avisoPedido === 'EMPEZAR' || avisoPedido === 'URGENTE' ? avisoPedido : undefined,
+    aviso: avisoPedido === 'EMPEZAR' || avisoPedido === 'URGENTE' || avisoPedido === 'LLAMAR' ? avisoPedido : undefined,
     compania: uno(parametros.compania)?.slice(0, 40),
     productor: uno(parametros.productor)?.slice(0, 120),
     riesgos: varios(parametros.riesgo),
@@ -138,8 +138,16 @@ export const enlace = (filtros: Filtros, cambios: Partial<Filtros>, hoy: string)
   return s === '' ? '/renovaciones' : `/renovaciones?${s}`
 }
 
-/** Las renovaciones que pasan los filtros, por fin de vigencia ascendente. El mes lo aplica la consulta. */
-export const filtrar = (items: readonly RenewalItem[], f: Filtros, hoy: string): RenewalItem[] => {
+/**
+ * Las renovaciones que pasan los filtros, por fin de vigencia ascendente. El mes lo aplica la
+ * consulta. `llamar` trae las pólizas de los autos para llamar.
+ */
+export const filtrar = (
+  items: readonly RenewalItem[],
+  f: Filtros,
+  hoy: string,
+  llamar: { readonly has: (policyId: string) => boolean } = new Set<string>(),
+): RenewalItem[] => {
   const riesgos = new Set(f.riesgos.map(normalizar))
   const pago = f.pago === undefined ? undefined : normalizar(f.pago)
   const tomador = f.tomador === undefined ? undefined : normalizar(f.tomador)
@@ -148,7 +156,7 @@ export const filtrar = (items: readonly RenewalItem[], f: Filtros, hoy: string):
       (r) =>
         (f.modo === undefined || r.renewalMode === f.modo) &&
         (f.estado === undefined || r.state === f.estado) &&
-        (f.aviso === undefined || avisoDe(r, hoy) === f.aviso) &&
+        (f.aviso === undefined || (f.aviso === 'LLAMAR' ? llamar.has(r.policyId) : avisoDe(r, hoy) === f.aviso)) &&
         (f.compania === undefined || r.insurerId === f.compania) &&
         (f.productor === undefined || r.producer === f.productor) &&
         (riesgos.size === 0 || (r.productReference !== null && riesgos.has(normalizar(r.productReference)))) &&
@@ -213,6 +221,7 @@ export const conjuntos = (hoy: string, companias: readonly Compania[]): Conjunto
   const lista: Conjunto[] = [
     { nombre: 'Para empezar', filtros: { ...VACIOS, mes: ACTUALES, aviso: 'EMPEZAR' } },
     { nombre: 'Por vencer sin orden', filtros: { ...VACIOS, mes: ACTUALES, aviso: 'URGENTE' } },
+    { nombre: 'Autos para llamar', filtros: { ...VACIOS, mes: ACTUALES, aviso: 'LLAMAR' } },
   ]
   if (laSegunda !== undefined)
     lista.push({

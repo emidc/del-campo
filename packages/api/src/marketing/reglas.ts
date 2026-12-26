@@ -10,6 +10,7 @@ import type {
   MarketingSnapshot,
   OpportunityKind,
   OpportunityStatus,
+  RenewalPremium,
 } from '@del-campo/db'
 import { normalizarTelefono } from '@del-campo/db'
 
@@ -257,12 +258,32 @@ export const anualizado = (premio: string | null, dias: number): number | null =
   return Number.isFinite(n) && n > 0 && dias > 0 ? (n / dias) * 365 : null
 }
 
+/** Los dos premios de una renovación, con los días de vigencia de cada uno. */
+export type PremiosDeRenovacion = Pick<RenewalPremium, 'premium' | 'termDays' | 'currency' | 'previousPremium' | 'previousTermDays' | 'previousCurrency'>
+
+/** Hasta estos días, la vigencia cuenta como semestral. */
+const DIAS_DE_SEMESTRE = 190
+
+export const esSemestral = (dias: number): boolean => dias <= DIAS_DE_SEMESTRE
+
+/** El límite de las semestrales: 25 % cuando el anual es 40 % (Emiliano, 25/12/2026), y en esa proporción si el anual cambia. */
+export const umbralSemestral = (anual: number): number => Math.max(1, Math.round((anual * 25) / 40))
+
+/** Desde qué aumento es fuerte. Lo decide la vigencia anterior: es el tiempo que pasó entre un precio y el otro. */
+export const umbralDeAumento = (anual: number, diasAnteriores: number): number => (esSemestral(diasAnteriores) ? umbralSemestral(anual) : anual)
+
+/** Dos vigencias que duran lo mismo, salvo los días que cambian de un mes a otro. */
+export const mismaVigencia = (a: number, b: number): boolean => Math.abs(a - b) <= 5
+
 /** El aumento de la renovación, en por ciento, o `null` si no se puede comparar. */
-export const aumento = (r: MarketingSnapshot['renewals'][number]): number | null => {
+export const aumento = (r: PremiosDeRenovacion): number | null => {
   if ((r.currency ?? 'ARS') !== (r.previousCurrency ?? 'ARS')) return null
-  const nuevo = anualizado(r.premium, r.termDays)
+  // Un semestre tiene de 181 a 184 días: con la misma vigencia se comparan los precios tal cual.
+  const dias = mismaVigencia(r.termDays, r.previousTermDays) ? r.previousTermDays : r.termDays
+  const nuevo = anualizado(r.premium, dias)
   const viejo = anualizado(r.previousPremium, r.previousTermDays)
-  return nuevo === null || viejo === null ? null : ((nuevo - viejo) / viejo) * 100
+  // Redondeado: sin esto, 25 % exacto da 24,9999… y no llega al límite.
+  return nuevo === null || viejo === null ? null : Math.round((nuevo / viejo - 1) * 10_000) / 100
 }
 
 const POR_CIENTO = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 })
@@ -295,11 +316,11 @@ export const enRiesgo = (datos: MarketingSnapshot, hoy: string): EnRiesgo[] => {
 
   for (const r of datos.renewals) {
     const pct = aumento(r)
-    if (pct === null || pct < datos.strongIncreasePct) continue
+    if (pct === null || pct < umbralDeAumento(datos.strongIncreasePct, r.previousTermDays)) continue
     lista.push(
       fila(r.partyId, {
         senal: 'AUMENTO',
-        detalle: `Aumento de ${POR_CIENTO.format(pct)} % al año: ${r.productReference ?? 'póliza'} ${r.policyNumber} · ${r.insurerName}`,
+        detalle: `Aumento de ${POR_CIENTO.format(pct)} %, vigencia ${esSemestral(r.previousTermDays) ? 'semestral' : 'anual'}: ${r.productReference ?? 'póliza'} ${r.policyNumber} · ${r.insurerName}`,
         fecha: r.termStartDate,
         href: `/poliza/${r.policyId}`,
       }),

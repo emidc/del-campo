@@ -1,5 +1,5 @@
 import type { RenewalItem, RenewalMode, RenewalState } from '@del-campo/api'
-import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, ETAPAS_DE_RENOVACION, companiasActivas, enviosDePolizas, latestBatch, renovaciones } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, ESTADOS_DE_RENOVACION, ETAPAS_DE_RENOVACION, autosParaLlamar, companiasActivas, enviosDePolizas, latestBatch, renovaciones } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -9,6 +9,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { avisoDe, textoDeAviso } from './avisos'
 import { Comentario } from './Comentario'
+import { EtiquetaDeLlamado } from './EtiquetaDeLlamado'
 import { Filtro } from './Filtro'
 import type { Filtros } from './filtros'
 import {
@@ -59,7 +60,8 @@ export default async function RenovacionesPage({
     Promise.all([latestBatch(principal), renovaciones(principal, { from: desde, to: hasta }), companiasActivas(principal)]),
   )
   const enlace = (cambios: Partial<Filtros>) => enlaceCon(f, cambios, hoy)
-  const lista = filtrar(delMes, f, hoy)
+  const llamar = await consultar(autosParaLlamar(principal, delMes))
+  const lista = filtrar(delMes, f, hoy, llamar)
   const pagina = paginar(lista, f.pagina)
   const envios = await consultar(
     enviosDePolizas(
@@ -69,7 +71,7 @@ export default async function RenovacionesPage({
   )
 
   // Cada desplegable cuenta cuántas quedarían al elegir una opción, con los demás filtros puestos.
-  const sin = (cambios: Partial<Filtros>) => filtrar(delMes, { ...f, ...cambios }, hoy)
+  const sin = (cambios: Partial<Filtros>) => filtrar(delMes, { ...f, ...cambios }, hoy, llamar)
   const nombreDeCompania = new Map(delMes.map((r) => [r.insurerId, r.insurerName]))
   const companiasDelMes = opcionesDe(sin({ compania: undefined }), (r) => r.insurerId)
     .map((o) => ({ ...o, nombre: nombreDeCompania.get(o.valor) ?? o.valor }))
@@ -291,7 +293,10 @@ export default async function RenovacionesPage({
                       <Link href={`/parte/${r.holderPartyId}`}>{r.holderName ?? 'sin nombre'}</Link>
                     </td>
                     <td>{r.producer ?? '—'}</td>
-                    <td>{r.productReference ?? '—'}</td>
+                    <td>
+                      {r.productReference ?? '—'}
+                      <EtiquetaDeLlamado m={llamar.get(r.policyId)} />
+                    </td>
                     <td className="celda-comentario">
                       <Comentario poliza={r.policyId} numero={r.policyNumber} inicial={r.comment} />
                     </td>

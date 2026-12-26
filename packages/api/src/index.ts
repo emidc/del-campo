@@ -255,6 +255,8 @@ export {
   mailsAparteDeRenovacion,
   proximoPasoDeRenovacion,
 } from './renovaciones/proximo-paso.ts'
+export { autosParaLlamar } from './renovaciones/para-llamar.ts'
+export type { LlamadoPorAumento, MotivoDeLlamado } from './renovaciones/para-llamar.ts'
 export type { MailAparteDeRenovacion, PasoDeRenovacion } from './renovaciones/proximo-paso.ts'
 export type { MailDePasoDeRenovacion, ResultadoDeMailDeRenovacion } from './envios/paso-de-renovacion.ts'
 export type { MailDeSiniestro, OpcionDeDestinatario, ResultadoDeMailDeSiniestro } from './envios/siniestro.ts'
@@ -650,6 +652,7 @@ export {
   DIAS_DE_SINIESTRO,
   DIAS_ENTRE_OFERTAS,
   NOMBRES_DE_OPORTUNIDAD,
+  umbralSemestral,
   ventanaDeCumpleanos,
 } from './marketing/reglas.ts'
 export type { Aniversario, Bienvenida, Cumpleanos, EnRiesgo, EstadoDeOportunidad, Oportunidad, Resultados, Senal, Tasa } from './marketing/reglas.ts'
