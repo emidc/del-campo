@@ -19,6 +19,7 @@ import {
 import {
   enviarMailDePasoDeRenovacionCon,
   prepararMailDePasoDeRenovacionCon,
+  prepararReclamoDePolizaCon,
   type MailDePasoDeRenovacion,
   type PedidoDeMailDeRenovacion,
   type ResultadoDeMailDeRenovacion,
@@ -342,6 +343,18 @@ export const prepararMailDePasoDeRenovacion = (
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return prepararMailDePasoDeRenovacionCon(dependencias(config, baseDeLaApp()), principal, gestionId, para, aparte)
+}
+
+/** El reclamo a la compañía por la póliza nueva, con lo que se tildó en el control. */
+export const prepararReclamoDePoliza = (
+  principal: Principal,
+  gestionId: string,
+  claves: readonly string[],
+  env: Env = process.env,
+): Promise<MailDePasoDeRenovacion> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararReclamoDePolizaCon(dependencias(config, baseDeLaApp()), principal, gestionId, claves)
 }
 
 /** Envía el mail de una renovación desde el Gmail de quien está en sesión. */

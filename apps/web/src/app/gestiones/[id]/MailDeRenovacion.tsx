@@ -8,7 +8,7 @@ import { useCallback } from 'react'
 import { ModalDeMail, type TextosDelModal } from '@/app/_componentes/ModalDeMail'
 import { enviarMailDeLaRenovacion, prepararMailDeLaRenovacion } from '@/app/gestiones/mail-acciones'
 
-const TEXTOS: TextosDelModal = {
+export const TEXTOS: TextosDelModal = {
   impedimentos: {
     INEXISTENTE: 'No se encontró la gestión.',
     CERRADO: 'La gestión está cerrada.',
