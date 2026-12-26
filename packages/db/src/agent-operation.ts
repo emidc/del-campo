@@ -56,6 +56,8 @@ export interface PolicyAgentLoad extends AgentDeclaration, AgentConnection {
   readonly loadedAt: Date
   /** El integrante del equipo con cuya cuenta entró el agente. */
   readonly userName: string | null
+  /** La modalidad de renovación que pidió: `SIN_CONFIRMAR` quedó guardada como MANUAL. `null` si no la mandó. */
+  readonly renewalModeRequested: RequestedRenewalMode | null
 }
 
 /** La carga con la que un agente creó la póliza, o `null` si no la cargó un agente. */
@@ -64,7 +66,7 @@ export const getPolicyAgentLoad = async (sql: QueryExecutor, policyId: string): 
     select created_at as "loadedAt", authz.nombre_integrante(user_id) as "userName",
       connection, connected_app as "connectedApp", agent_name as "agentName", skill_name as "skillName",
       skill_version as "skillVersion", source_drive_file_id as "sourceDriveFileId", approved_by as "approvedBy",
-      execution_id as "executionId", execution_mode as "executionMode"
+      execution_id as "executionId", execution_mode as "executionMode", renewal_mode_requested as "renewalModeRequested"
     from agent_operation
     where policy_id = ${policyId} and outcome = 'CREATED' and tool in ('crear_poliza', 'renovar_poliza')
     order by created_at

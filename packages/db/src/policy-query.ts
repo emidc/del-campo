@@ -123,6 +123,8 @@ export interface PolicyDetail {
   readonly driveUrl: string | null
   /** La carpeta de la póliza en Drive, si el equipo la cargó. */
   readonly driveFolderUrl: string | null
+  /** El equipo tildó «Información completa» (0037). */
+  readonly complete: boolean
   readonly renewedFromPolicyId: string | null
   /** La póliza que esta renueva («Renueva a»). */
   readonly renewedFrom: LinkedPolicy | null
@@ -216,6 +218,7 @@ interface CandidateRow {
 interface PolicyIdentityRow extends CandidateRow {
   readonly drive_url: string | null
   readonly drive_folder_url: string | null
+  readonly complete: boolean
   readonly renewed_from_policy_id: string | null
   readonly renewed_from_number: string | null
   readonly renewed_by_id: string | null
@@ -551,6 +554,7 @@ const policyIdentity = async (
       p.policy_number,
       p.drive_url,
       p.drive_folder_url,
+      p.complete,
       p.renewed_from_policy_id,
       anterior.policy_number as renewed_from_number,
       sucesora.id as renewed_by_id,
@@ -745,6 +749,7 @@ export const getPolicyDetail = async (
     policyNumber: identity.policy_number,
     driveUrl: identity.drive_url,
     driveFolderUrl: identity.drive_folder_url,
+    complete: identity.complete,
     renewedFromPolicyId: identity.renewed_from_policy_id,
     renewedFrom: identity.renewed_from_policy_id === null || identity.renewed_from_number === null
       ? null
