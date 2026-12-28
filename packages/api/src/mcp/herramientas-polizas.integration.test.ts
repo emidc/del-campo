@@ -7,6 +7,7 @@ import { after, describe, it } from 'node:test'
 import postgres from 'postgres'
 
 import type { Principal } from '../session/admission.ts'
+import { avisosDeCargasCon, cargasSinLeerCon, marcarCargaLeidaCon } from '../polizas/avisos-de-cargas.ts'
 import { cargaDeAgenteCon } from '../polizas/carga-de-agente.ts'
 import type { ContextoPolizas } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
@@ -516,6 +517,61 @@ describe('herramientas MCP de alta de pólizas', () => {
       const [vieja, nueva] = [await versionEn('2026-08-31'), await versionEn('2026-09-01')]
       assert.deepEqual([vieja?.versionNumber, nueva?.versionNumber], [1, 2])
       assert.notEqual(vieja?.id, nueva?.id)
+    })
+  })
+
+  it('avisa a Victoria una sola vez por cada carga exitosa de Dot, y cada aviso se marca como leído', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const integrante = async (correo: string): Promise<Principal> => {
+        const u = uno(await tx<{ id: string }[]>`
+          insert into app_user (email, status, auth_provider, role) values (${correo}, 'ACTIVE', 'google', 'OPERADOR') returning id`).id
+        await tx`insert into user_credential (user_id, provider, subject) values (${u}, 'google', ${correo})`
+        return { sub: correo, email: correo, displayName: null }
+      }
+      const victoria = await integrante('victoria@delcamposeguros.com')
+      const vigencia = { inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
+      const nueva = { ...alta, ...vigencia, renovacion: 'SIN_CONFIRMAR', cliente_id: m.empresa, numero: 'SINT-AV-1', compania_id: m.aseguradora, agente: 'Dot', ejecucion_id: 'corrida-1' }
+      const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', nueva)
+      // Nada de esto avisa: reintento, conflicto, falla, comentario posterior, otro agente ni agente sin nombre.
+      assert.equal((await llamar<Conflicto>(tx, 'crear_poliza', nueva)).resultado, 'EXISTING')
+      assert.equal((await llamar<Conflicto>(tx, 'crear_poliza', { ...nueva, premio: '999' })).resultado, 'CONFLICT')
+      await rechaza(llamar(tx, 'crear_poliza', { ...nueva, numero: 'SINT-AV-X', cliente_id: '00000000-0000-4000-8000-00000000dead' }), /No existe un cliente/)
+      await llamar(tx, 'comentar_poliza', { poliza_id, texto: 'Revisar la patente.', agente: 'Dot' })
+      await llamar(tx, 'crear_poliza', { ...nueva, numero: 'SINT-AV-2', agente: 'Dorotea' })
+      await llamar(tx, 'crear_poliza', { ...nueva, numero: 'SINT-AV-3', agente: undefined })
+
+      const endoso = { ...alta, poliza_id: m.poliza, desde: '2026-09-01', inicio_vigencia: '2026-06-01', fin_vigencia: '2026-12-01', agente: 'Dot', modalidad: 'AUTONOMA', ejecucion_id: 'corrida-1' }
+      await llamar(tx, 'registrar_refacturacion', endoso)
+      assert.equal((await llamar<Conflicto>(tx, 'registrar_refacturacion', endoso)).resultado, 'EXISTING')
+      await llamar(tx, 'renovar_poliza', { ...alta, ...vigencia, poliza_anterior_id: m.poliza, numero: 'SINT-AV-4', compania_id: m.aseguradora, agente: 'Dot (ChatGPT)', ejecucion_id: 'corrida-1' })
+
+      const avisos = await avisosDeCargasCon(tx, victoria)
+      assert.deepEqual(
+        avisos?.pendientes.map((a) => [a.tool, a.agentName, a.userName, a.executionMode, a.holderName, a.insurer, a.policyNumber]),
+        [
+          ['renovar_poliza', 'Dot (ChatGPT)', 'Manu', 'SUPERVISADA', 'Bodega Sintética SA', 'Aseguradora Sintética', 'SINT-AV-4'],
+          ['registrar_refacturacion', 'Dot', 'Manu', 'AUTONOMA', 'Bodega Sintética SA', 'Aseguradora Sintética', 'SINT-FLOTA-1'],
+          ['crear_poliza', 'Dot', 'Manu', 'SUPERVISADA', 'Bodega Sintética SA', 'Aseguradora Sintética', 'SINT-AV-1'],
+        ],
+      )
+      assert.equal(await cargasSinLeerCon(tx, victoria), 3)
+
+      const primera = avisos.pendientes[2]
+      assert.ok(primera !== undefined)
+      assert.equal(primera.policyId, poliza_id)
+      await marcarCargaLeidaCon(tx, quien, primera.id)
+      assert.equal(await cargasSinLeerCon(tx, victoria), 3, 'la lectura de otro no cuenta')
+      await marcarCargaLeidaCon(tx, victoria, primera.id)
+      await marcarCargaLeidaCon(tx, victoria, primera.id)
+      await marcarCargaLeidaCon(tx, victoria, 'no-es-un-id')
+      const despues = await avisosDeCargasCon(tx, victoria)
+      assert.deepEqual([despues?.pendientes.length, despues?.leidas.map((a) => a.id)], [2, [primera.id]])
+      assert.equal(await cargasSinLeerCon(tx, victoria), 2)
+
+      // Manuel, con cuya cuenta entra Dot, no los recibe.
+      assert.equal(await avisosDeCargasCon(tx, quien), null)
+      assert.equal(await cargasSinLeerCon(tx, quien), 0)
     })
   })
 

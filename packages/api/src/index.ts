@@ -404,6 +404,10 @@ export type { PolicyDocument } from '@del-campo/db'
 export { cargaDeAgente } from './polizas/carga-de-agente.ts'
 export type { PolicyAgentLoad } from './polizas/carga-de-agente.ts'
 
+// Los avisos a Victoria de las pólizas que carga Dot (0070).
+export { TIPO_DE_CARGA, avisosDeCargas, cargasSinLeer, marcarCargaLeida } from './polizas/avisos-de-cargas.ts'
+export type { AgentLoadNotice, AvisosDeCargas } from './polizas/avisos-de-cargas.ts'
+
 // Accesos de los productores a los portales de las compañías (0056).
 export {
   MENSAJE_DE_ACCESO,

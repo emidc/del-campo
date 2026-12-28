@@ -1,5 +1,5 @@
 import type { BatchStamp } from '@del-campo/api'
-import { avisosPendientes, batchLabel, copiarCorreoAlUsar } from '@del-campo/api'
+import { avisosPendientes, batchLabel, cargasSinLeer, copiarCorreoAlUsar } from '@del-campo/api'
 import Link from 'next/link'
 import { after } from 'next/server'
 import { Suspense } from 'react'
@@ -79,12 +79,13 @@ async function Persona({ email }: { readonly email: string }) {
 }
 
 /**
- * T-0072: los mensajes sin responder cuyo aviso le llega a quien mira. Si la cuenta
- * falla, la pantalla se ve igual, sin el número.
+ * T-0072: los mensajes sin responder cuyo aviso le llega a quien mira, y en Inicio las
+ * cargas de Dot sin leer. Si una cuenta falla, la pantalla se ve igual, sin ese número.
  */
 async function NavegacionConAvisos({ pie }: { readonly pie: ReactNode }) {
-  const avisos = await avisosPendientes(await requireAdmitted()).catch(() => 0)
-  return <Navegacion avisos={{ comunicacion: avisos }} pie={pie} />
+  const principal = await requireAdmitted()
+  const [comunicacion, inicio] = await Promise.all([avisosPendientes(principal).catch(() => 0), cargasSinLeer(principal).catch(() => 0)])
+  return <Navegacion avisos={{ comunicacion, inicio }} pie={pie} />
 }
 
 /**

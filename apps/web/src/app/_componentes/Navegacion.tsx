@@ -122,7 +122,7 @@ export function Navegacion({
             </svg>
             <span>{s.texto}</span>
             {pendientes > 0 ? (
-              <span className="lateral__aviso" aria-label={`${String(pendientes)} sin responder para vos`}>
+              <span className="lateral__aviso" aria-label={`${String(pendientes)} ${s.id === 'inicio' ? 'cargas de Dot sin leer' : 'sin responder para vos'}`}>
                 {pendientes}
               </span>
             ) : null}
