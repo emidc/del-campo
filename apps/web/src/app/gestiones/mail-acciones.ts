@@ -9,6 +9,7 @@ import {
   esDestinatarioDeRenovacion,
   esMailAparteDeRenovacion,
   prepararMailDePasoDeRenovacion,
+  prepararReclamoDePoliza,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
@@ -33,6 +34,17 @@ export async function prepararMailDeLaRenovacion(
   }
 }
 
+export async function prepararReclamo(gestion: string, claves: readonly string[]): Promise<MailDePasoDeRenovacion | { readonly estado: 'ERROR' }> {
+  const principal = await requireAdmitted()
+  try {
+    return await consultar(prepararReclamoDePoliza(principal, gestion, claves.slice(0, 300)))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('renovaciones: no se pudo preparar el reclamo', error instanceof Error ? error.name : 'error')
+    return { estado: 'ERROR' }
+  }
+}
+
 const AVISOS: Readonly<Record<Exclude<ResultadoDeMailDeRenovacion['estado'], 'ENVIADO'>, string>> = {
   ...AVISOS_DE_ENVIO,
   INEXISTENTE: 'No se encontró la gestión.',
@@ -40,10 +52,19 @@ const AVISOS: Readonly<Record<Exclude<ResultadoDeMailDeRenovacion['estado'], 'EN
 }
 
 export async function enviarMailDeLaRenovacion(_previo: ResultadoDelEnvio, form: FormData): Promise<ResultadoDelEnvio> {
+  return enviar(form)
+}
+
+/** El reclamo por la póliza nueva: además del mail, deja en la historia qué se reclamó y pasa a esperar a la compañía. */
+export async function enviarReclamo(claves: readonly string[], _previo: ResultadoDelEnvio, form: FormData): Promise<ResultadoDelEnvio> {
+  return enviar(form, claves.slice(0, 300))
+}
+
+async function enviar(form: FormData, reclamar?: readonly string[]): Promise<ResultadoDelEnvio> {
   const principal = await requireAdmitted()
   const gestionId = textoDe(form, 'gestion')
   try {
-    const resultado = await consultar(enviarMailDePasoDeRenovacion(principal, { gestionId, ...(await mailDelFormulario(form)) }))
+    const resultado = await consultar(enviarMailDePasoDeRenovacion(principal, { gestionId, ...(await mailDelFormulario(form)), ...(reclamar === undefined ? {} : { reclamar }) }))
     if (resultado.estado !== 'ENVIADO') return { ok: false, error: AVISOS[resultado.estado] }
     revalidatePath(`/gestiones/${gestionId}`)
     revalidatePath('/renovaciones')
@@ -51,7 +72,7 @@ export async function enviarMailDeLaRenovacion(_previo: ResultadoDelEnvio, form:
       ok: true,
       aviso: avisoDeRegistro(resultado.sinRegistrar, {
         CORREO: 'no quedó en los correos de la gestión',
-        SEGUIMIENTO: 'no se marcó ningún requisito',
+        SEGUIMIENTO: reclamar === undefined ? 'no se marcó ningún requisito' : 'no quedó anotado el reclamo en la gestión',
       }),
     }
   } catch (error) {

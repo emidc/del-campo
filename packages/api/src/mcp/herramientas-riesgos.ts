@@ -492,6 +492,8 @@ const registrarCoberturas: Herramienta<ContextoRiesgos> = {
     'Registra lo que dice una póliza o un endoso: coberturas, sublímites, condiciones y exclusiones, cada uno con el ' +
     'documento y la página o cláusula de donde sale. Un endoso que cambia un valor es una fila nueva con reemplaza_id de ' +
     'la que cambia (leer_coberturas_poliza da los ids). Una exclusión sólo se registra si está escrita en la póliza. ' +
+    'Si la póliza renueva a otra, usar los mismos nombres de cobertura, bien y ubicación que la anterior (leerla primero): ' +
+    'Broker OS las compara para controlar la póliza nueva antes de enviarla. ' +
     'Queda sin confirmar hasta que una persona del equipo la confirme en la app.',
   soloLectura: false,
   inputSchema: {

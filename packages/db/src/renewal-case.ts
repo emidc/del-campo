@@ -22,6 +22,9 @@ export const RENEWAL_STAGE_LABELS: Readonly<Record<RenewalStage, string>> = {
 /** El requisito que dice que la renovación ya está pedida; sin él, cerca del vencimiento hay alerta. */
 export const RENEWAL_ORDER_REQUIREMENT = 'Orden cargada en la compañía'
 
+/** El control de lo que emitió la compañía, antes de enviárselo al cliente. */
+export const RENEWAL_CHECK_REQUIREMENT = 'Póliza nueva controlada contra lo acordado'
+
 /** Requisitos que cumple el broker en etapas donde después mueve otro. */
 const DEL_BROKER: ReadonlySet<string> = new Set([
   'Póliza vigente revisada: cobertura, suma, premio y siniestros',
@@ -85,5 +88,18 @@ export const setRenewalRequirement = async (
   }
   // Sólo cuando cambia a quién le toca: si alguien lo corrigió a mano, se respeta.
   const espera = renewalStepStatus(despues)
-  if (espera !== renewalStepStatus(antes)) await sql`update service_case set status = ${espera} where id = ${id}`
+  // El control es la excepción: con un reclamo esperaba a la compañía y, controlada, nos toca enviarla.
+  const reclamoResuelto = antes?.name === RENEWAL_CHECK_REQUIREMENT && despues?.name !== antes.name && gestion.status === 'ESPERANDO_COMPANIA'
+  if (espera !== renewalStepStatus(antes) || reclamoResuelto) await sql`update service_case set status = ${espera} where id = ${id}`
+}
+
+/** Deja en la historia lo que se le reclamó a la compañía y pasa a esperarla. */
+export const recordPolicyClaim = async (sql: QueryExecutor, id: string, what: string): Promise<void> => {
+  const [gestion] = await sql<{ status: ServiceCaseStatus }[]>`
+    select status from service_case where id = ${id} and kind = 'RENOVACION' and status <> 'CERRADA' for update`
+  if (gestion === undefined) throw new Error('renovación inexistente, cerrada o fuera de alcance')
+  await sql`update service_case set status = 'ESPERANDO_COMPANIA', updated_at = now() where id = ${id}`
+  await sql`
+    insert into service_case_event (service_case_id, kind, body, from_status, to_status, author_user_id)
+    values (${id}, 'ESTADO', ${what}, ${gestion.status}, 'ESPERANDO_COMPANIA', authz.usuario())`
 }

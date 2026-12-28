@@ -3,7 +3,7 @@
 // Funciones puras: el paso es el primer requisito pendiente (0069_renovacion_etapas.sql).
 
 import type { ServiceCaseRequirement, ServiceCaseStatus } from '@del-campo/db'
-import { RENEWAL_ORDER_REQUIREMENT, RENEWAL_STAGES } from '@del-campo/db'
+import { RENEWAL_CHECK_REQUIREMENT, RENEWAL_ORDER_REQUIREMENT, RENEWAL_STAGES } from '@del-campo/db'
 
 import { fechaCorta, saludoDe } from '../envios/plantillas.ts'
 
@@ -114,7 +114,7 @@ const PASOS: Readonly<Record<string, Plantilla>> = {
   'Respuesta del cliente': mailA('CLIENTE', 'Presentarle la renovación al cliente y pedirle una respuesta'),
   [CUOTAS]: mailA('CLIENTE', 'Acordar el plan de cuotas'),
   [RENEWAL_ORDER_REQUIREMENT]: mailA('COMPANIA', 'Pedirle la emisión a la compañía', 'A_CONFIRMAR'),
-  'Póliza nueva controlada contra lo acordado': interno('Controlar la póliza nueva contra lo acordado'),
+  [RENEWAL_CHECK_REQUIREMENT]: interno('Controlar la póliza nueva contra lo acordado'),
   // Ese mail ya existe y lleva la póliza: se envía desde la fila de Renovaciones.
   'Póliza nueva enviada al cliente': interno('Enviarle la póliza nueva al cliente, con el botón de mail de Renovaciones'),
 }
