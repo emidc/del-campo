@@ -1,6 +1,6 @@
 'use client'
 
-// Acciones puntuales de la tarea a cargo de otra persona («Involucrar a alguien»). La
+// Acciones puntuales de la tarea a cargo de otra persona («Asignar a alguien»). La
 // persona involucrada marca la suya como hecha; el responsable y el estado de la tarea
 // no cambian.
 
@@ -24,7 +24,7 @@ function MarcarHecha({ tarea, accion }: { readonly tarea: string; readonly accio
     <form action={enviar} className="accion-tarea__marcar">
       <input type="hidden" name="id" value={tarea} />
       <input type="hidden" name="accion" value={accion} />
-      <BotonEnviar className="boton boton--secundario">Marcar hecha</BotonEnviar>
+      <BotonEnviar className="boton boton--secundario boton--chico">Marcar hecha</BotonEnviar>
       <ErrorEnFila estado={estado} />
     </form>
   )
@@ -48,7 +48,7 @@ export function AccionesDelEquipo({
   return (
     <>
       {acciones.length === 0 ? (
-        <p className="meta">Nadie más está involucrado en esta tarea.</p>
+        <p className="meta">Pedile una parte de esta tarea a alguien del equipo. Le aparece en Asignaciones.</p>
       ) : (
         <ul className="lista">
           {acciones.map((a) => (
@@ -68,7 +68,7 @@ export function AccionesDelEquipo({
         </ul>
       )}
 
-      <h3>Involucrar a alguien</h3>
+      <h3>Asignar a alguien</h3>
       <form ref={formulario} action={enviar} className="formulario-compacto">
         <input type="hidden" name="id" value={tarea} />
         <div className="campo">
@@ -89,7 +89,7 @@ export function AccionesDelEquipo({
           <input id="descripcion" name="descripcion" required maxLength={2000} />
         </div>
         <div className="acciones">
-          <BotonEnviar>Involucrar</BotonEnviar>
+          <BotonEnviar className="boton boton--chico">Asignar</BotonEnviar>
         </div>
         <ErrorEnFila estado={estado} />
       </form>

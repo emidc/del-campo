@@ -11,6 +11,11 @@ const iniciales = (nombre: string): string =>
     .map((p) => p[0]?.toUpperCase() ?? '')
     .join('')
 
+const TONOS = 7
+
+/** Un color fijo por integrante, para distinguir de un vistazo a quienes no tienen foto. */
+const tonoDe = (usuario: string): number => Array.from(usuario).reduce((suma, letra) => (suma * 31 + letra.charCodeAt(0)) % 9973, 7) % TONOS
+
 export function Retrato({
   usuario,
   nombre,
@@ -26,7 +31,7 @@ export function Retrato({
   return conFoto ? (
     <img className="retrato" src={fotoDe(usuario)} alt="" width={tamano} height={tamano} style={estilo} />
   ) : (
-    <span className="retrato retrato--iniciales" aria-hidden="true" style={estilo}>
+    <span className="retrato retrato--iniciales" aria-hidden="true" data-tono={tonoDe(usuario)} style={estilo}>
       {iniciales(nombre)}
     </span>
   )

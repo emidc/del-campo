@@ -35,6 +35,10 @@ export interface EventoAgendado {
   readonly id: string
   /** Su link en Calendar. */
   readonly enlace: string
+  /** El día en que empieza, `YYYY-MM-DD`; `null` si Google no lo informó. */
+  readonly fecha: string | null
+  /** `HH:MM` en hora de Mendoza; `null`: todo el día. */
+  readonly hora: string | null
 }
 
 export interface Calendar {
@@ -44,6 +48,8 @@ export interface Calendar {
   crear(evento: EventoDeCalendar): Promise<string>
   /** Reemplaza el evento entero (de todo el día a con hora, también) y devuelve su link en Calendar. */
   actualizar(id: string, evento: EventoDeCalendar): Promise<string>
+  /** Corre el evento a otro día. La hora, lo que dura, el aviso y lo que se le haya escrito quedan igual. */
+  mover(id: string, fecha: string): Promise<void>
   /** Borra el evento. Si ya no estaba, no falla. */
   borrar(id: string): Promise<void>
 }
@@ -62,6 +68,31 @@ const sumarMinutos = (fecha: string, hora: string, minutos: number): string => {
   const d = new Date(`${fecha}T${hora}:00Z`)
   d.setUTCMinutes(d.getUTCMinutes() + minutos)
   return d.toISOString().slice(0, 19)
+}
+
+interface MomentoDeGoogle {
+  readonly date?: string
+  readonly dateTime?: string
+  readonly timeZone?: string
+}
+
+const EN_MENDOZA = new Intl.DateTimeFormat('sv-SE', { timeZone: ZONA, dateStyle: 'short', timeStyle: 'short' })
+
+/** El día y la hora de Mendoza de un comienzo o un fin de Google. */
+const cuandoEs = (m: MomentoDeGoogle | undefined): { readonly fecha: string | null; readonly hora: string | null } => {
+  if (m?.date !== undefined) return { fecha: m.date, hora: null }
+  if (m?.dateTime === undefined) return { fecha: null, hora: null }
+  const [fecha = null, hora = null] = EN_MENDOZA.format(new Date(m.dateTime)).split(' ')
+  return { fecha, hora }
+}
+
+const correrDias = (m: MomentoDeGoogle, dias: number): MomentoDeGoogle => {
+  const correr = (dia: string): string => {
+    const d = new Date(`${dia}T00:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + dias)
+    return d.toISOString().slice(0, 10)
+  }
+  return m.dateTime === undefined ? { ...m, date: correr(m.date ?? '') } : { ...m, dateTime: correr(m.dateTime.slice(0, 10)) + m.dateTime.slice(10) }
 }
 
 /** El cuerpo que se le manda a Calendar. Exportado para probarlo. */
@@ -108,11 +139,11 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
         privateExtendedProperty: `${CLAVE_DE_BROKER_OS}=${clave}`,
         showDeleted: 'false',
         maxResults: '1',
-        fields: 'items(id,htmlLink)',
+        fields: 'items(id,htmlLink,start)',
       })
-      const r = (await (await pedir('buscar en Calendar', `${API}?${q.toString()}`)).json()) as { items?: { id?: string; htmlLink?: string }[] }
+      const r = (await (await pedir('buscar en Calendar', `${API}?${q.toString()}`)).json()) as { items?: { id?: string; htmlLink?: string; start?: MomentoDeGoogle }[] }
       const item = r.items?.[0]
-      return item?.id === undefined ? null : { id: item.id, enlace: item.htmlLink ?? LINK_POR_DEFECTO }
+      return item?.id === undefined ? null : { id: item.id, enlace: item.htmlLink ?? LINK_POR_DEFECTO, ...cuandoEs(item.start) }
     },
     crear: async (evento) => link(await pedir('crear en Calendar', `${API}?fields=htmlLink`, { method: 'POST', body: JSON.stringify(cuerpoDeEvento(evento)) })),
     actualizar: async (id, evento) =>
@@ -122,6 +153,14 @@ export const calendarCon = (accessToken: string, fetcher: Fetch = fetch): Calend
           body: JSON.stringify(cuerpoDeEvento(evento)),
         }),
       ),
+    mover: async (id, fecha) => {
+      const url = `${API}/${encodeURIComponent(id)}`
+      const { start, end } = (await (await pedir('leer de Calendar', `${url}?fields=start,end`)).json()) as { start?: MomentoDeGoogle; end?: MomentoDeGoogle }
+      const desde = cuandoEs(start).fecha
+      if (start === undefined || end === undefined || desde === null || desde === fecha) return
+      const dias = Math.round((Date.parse(fecha) - Date.parse(desde)) / 86_400_000)
+      await pedir('mover en Calendar', `${url}?fields=id`, { method: 'PATCH', body: JSON.stringify({ start: correrDias(start, dias), end: correrDias(end, dias) }) })
+    },
     borrar: async (id) => {
       const respuesta = await fetcher(`${API}/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { authorization: `Bearer ${accessToken}` } })
       if (respuesta.status === 401) throw new PermisoRevocado()

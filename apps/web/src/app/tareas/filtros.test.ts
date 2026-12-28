@@ -3,7 +3,8 @@ import { describe, it } from 'node:test'
 
 import type { TaskSummary } from '@del-campo/api'
 
-import { agruparPorMesDeCierre, diaDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros.ts'
+import { agruparPorMesDeCierre, diaDeCierre, enlaceDeTareas, filtrarTareas, leerFiltros } from './filtros.ts'
+import { SEGMENTOS } from './senales.ts'
 
 const tarea = (cambios: Partial<TaskSummary>): TaskSummary => ({
   id: 't',
@@ -27,6 +28,8 @@ const tarea = (cambios: Partial<TaskSummary>): TaskSummary => ({
   updatedAt: '2026-12-01T00:00:00Z',
   doneAt: null,
   myPendingActions: null,
+  lastNote: null,
+  agentName: null,
   ...cambios,
 })
 
@@ -35,40 +38,21 @@ const ids = (lista: readonly TaskSummary[]): string[] => lista.map((t) => t.id)
 
 describe('filtros de tareas', () => {
   it('lee sólo valores conocidos de la dirección', () => {
-    const f = leerFiltros({ q: '  flota ', prio: 'URGENTE', vence: 'vencidas', est: 'HECHA', resp: '' })
-    assert.deepEqual(f, { q: 'flota', resp: null, prio: null, vence: 'vencidas', est: 'HECHA' })
-    assert.equal(hayFiltros(leerFiltros({ semana: '1' })), false)
-    assert.equal(hayFiltros(f), true)
+    assert.deepEqual(leerFiltros({ q: '  flota ', ver: 'hoy', resp: '' }), { q: 'flota', resp: null, ver: 'hoy' })
+    assert.equal(leerFiltros({ ver: 'cualquiera' }).ver, null)
+    assert.equal(leerFiltros({ ver: 'toString' }).ver, null)
   })
 
-  it('busca en título y cliente sin importar mayúsculas ni tildes', () => {
-    const lista = [tarea({ id: 'a' }), tarea({ id: 'b', title: 'Siniestro', partyName: 'Gestión Médica' })]
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ q: 'gestion' }), HOY)), ['b'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ q: 'FLOTA' }), HOY)), ['a'])
+  it('busca en título y cliente sin importar mayúsculas ni tildes, y por responsable', () => {
+    const lista = [tarea({ id: 'a', assignedUserId: 'u1' }), tarea({ id: 'b', title: 'Siniestro', partyName: 'Gestión Médica' })]
+    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ q: 'gestion' }))), ['b'])
+    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ q: 'FLOTA' }))), ['a'])
+    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ resp: 'u1' }))), ['a'])
   })
 
-  it('filtra por responsable, prioridad y estado', () => {
-    const lista = [
-      tarea({ id: 'a', assignedUserId: 'u1', priority: 'ALTA' }),
-      tarea({ id: 'b', status: 'TRABADA' }),
-    ]
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ resp: 'u1' }), HOY)), ['a'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ resp: 'nadie' }), HOY)), ['b'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ prio: 'sin' }), HOY)), ['b'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ est: 'TRABADA' }), HOY)), ['b'])
-  })
-
-  it('filtra por vencimiento: vencidas sin las hechas, próximos 7 días y sin fecha', () => {
-    const lista = [
-      tarea({ id: 'vencida', dueDate: '2026-12-01' }),
-      tarea({ id: 'hecha', dueDate: '2026-12-01', status: 'HECHA' }),
-      tarea({ id: 'proxima', dueDate: '2026-12-12' }),
-      tarea({ id: 'lejana', dueDate: '2026-12-20' }),
-      tarea({ id: 'sin' }),
-    ]
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ vence: 'vencidas' }), HOY)), ['vencida'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ vence: 'semana' }), HOY)), ['proxima'])
-    assert.deepEqual(ids(filtrarTareas(lista, leerFiltros({ vence: 'sin' }), HOY)), ['sin'])
+  it('cuenta para hoy también las vencidas', () => {
+    const para = (dueDate: string | null) => SEGMENTOS.hoy.entra(tarea({ dueDate }), HOY)
+    assert.deepEqual([para('2026-12-01'), para(HOY), para('2026-12-06'), para(null)], [true, true, false, false])
   })
 
   it('arma enlaces que conservan los demás parámetros', () => {

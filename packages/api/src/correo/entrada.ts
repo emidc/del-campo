@@ -46,6 +46,7 @@ import { calendarCon } from './calendar.ts'
 import {
   agendarCon,
   estadoEnCalendarCon,
+  moverEnCalendarCon,
   quitarDeCalendarCon,
   type DependenciasDeAgenda,
   type EstadoEnCalendar,
@@ -277,6 +278,12 @@ export const estadoEnCalendar = (principal: Principal, que: QueSeAgenda, id: str
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_AGENDAR' })
   return estadoEnCalendarCon(dependenciasDeAgenda(config), principal, que, id)
+}
+
+/** Corre el evento de una tarea cuando cambia su vencimiento, si estaba agendada para ese día. */
+export const moverEnCalendar = (principal: Principal, id: string, antes: string, ahora: string, env: Env = process.env): Promise<boolean> => {
+  const config = configSegura(env)
+  return config === null ? Promise.resolve(false) : moverEnCalendarCon(dependenciasDeAgenda(config), principal, id, antes, ahora)
 }
 
 /** Borra la tarea o el plazo del Calendar de quien está en sesión. */

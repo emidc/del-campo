@@ -16,16 +16,15 @@ const ESTADOS: readonly TaskStatus[] = ['PENDIENTE', 'EN_CURSO', 'TRABADA', 'EN_
 export function Tablero({
   tareas,
   nombres,
-  prioridades,
-  hoy,
+  vencimientos,
   integrantes,
   enlaces,
   abierta,
 }: {
   readonly tareas: readonly TaskSummary[]
   readonly nombres: Readonly<Record<TaskStatus, string>>
-  readonly prioridades: Readonly<Record<string, string>>
-  readonly hoy: string
+  /** El chip del vencimiento de cada tarea, por id; las que no tienen fecha no están. */
+  readonly vencimientos: Readonly<Record<string, { readonly clase: string; readonly texto: string }>>
   /** Foto y nombre de cada integrante, por id. */
   readonly integrantes: Readonly<Record<string, TeamMemberProfile>>
   /** A dónde lleva cada tarjeta, por id: la misma pantalla con su panel abierto. */
@@ -63,8 +62,6 @@ export function Tablero({
     })
   }
 
-  const fecha = (iso: string): string => iso.split('-').reverse().join('/')
-
   return (
     <>
       {error === null ? null : (
@@ -97,7 +94,9 @@ export function Tablero({
               <h2 className="tablero__titulo">
                 {nombres[estado]} <span className="meta">({columna.length})</span>
               </h2>
-              {columna.map((t) => (
+              {columna.map((t) => {
+                const vence = estadoDe(t) === 'HECHA' ? undefined : vencimientos[t.id]
+                return (
                 <article
                   key={t.id}
                   className={[
@@ -134,15 +133,12 @@ export function Tablero({
                     )}
                   </p>
                   <div className="chips">
-                    {t.dueDate === null ? null : (
-                      <span className={t.dueDate < hoy && estadoDe(t) !== 'HECHA' ? 'chip chip--alerta' : 'chip'}>
-                        Vence {fecha(t.dueDate)}
-                      </span>
-                    )}
-                    {t.priority === null ? null : <span className="chip">Prioridad {(prioridades[t.priority] ?? '').toLowerCase()}</span>}
+                    {t.priority === 'ALTA' ? <span className="chip chip--alta">Prioridad alta</span> : null}
+                    {vence === undefined ? null : <span className={vence.clase}>{vence.texto}</span>}
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </section>
           )
         })}

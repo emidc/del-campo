@@ -21,7 +21,7 @@ const renovacion = (id: string, cambios: Partial<RenewalItem>): RenewalItem => (
 const tarea = (id: string, cambios: Partial<TaskSummary>): TaskSummary => ({
   id, title: id, status: 'PENDIENTE', partyId: 'p', partyName: null, policyId: null, policyNumber: null,
   serviceCaseId: null, serviceCaseTitle: null, assignedEmail: null, assignedUserId: null, assignedName: null, assignedToMe: false, dueDate: null, priority: null, followUp: null, weekly: false,
-  createdAt: '', updatedAt: '', doneAt: null, myPendingActions: null, ...cambios,
+  createdAt: '', updatedAt: '', doneAt: null, myPendingActions: null, lastNote: null, agentName: null, ...cambios,
 })
 
 const valor = (inicio: ReturnType<typeof resumirInicio>, id: string): number => {

@@ -73,7 +73,7 @@ describe('agendar en Google Calendar', () => {
   it('busca el evento por la clave privada, en el calendario principal, sin los borrados', async () => {
     const llamadas: Llamada[] = []
     const calendar = calendarCon('at', fetchDePrueba([Response.json({ items: [{ id: 'ev1', htmlLink: 'https://calendar.google.com/ev1' }] })], llamadas))
-    assert.deepEqual(await calendar.buscar('tarea:t1'), { id: 'ev1', enlace: 'https://calendar.google.com/ev1' })
+    assert.deepEqual(await calendar.buscar('tarea:t1'), { id: 'ev1', enlace: 'https://calendar.google.com/ev1', fecha: null, hora: null })
     const url = new URL(llamadas[0]?.url ?? '')
     assert.equal(url.pathname, '/calendar/v3/calendars/primary/events')
     assert.equal(url.searchParams.get('privateExtendedProperty'), 'brokerOs=tarea:t1')
@@ -94,6 +94,26 @@ describe('agendar en Google Calendar', () => {
     assert.equal(await calendar.actualizar('ev 1', EVENTO), 'https://calendar.google.com/e2')
     assert.equal(llamadas[2]?.init?.method, 'PUT', 'reemplaza el evento entero: pasar de todo el día a con hora no choca con lo anterior')
     assert.equal(new URL(llamadas[2].url).pathname, '/calendar/v3/calendars/primary/events/ev%201')
+  })
+
+  it('informa cuándo es el evento, en hora de Mendoza, y lo corre de día sin tocar la hora ni lo que dura', async () => {
+    const llamadas: Llamada[] = []
+    const start = { dateTime: '2026-12-28T13:30:00Z', timeZone: 'America/Argentina/Mendoza' }
+    const end = { dateTime: '2026-12-28T15:00:00Z', timeZone: 'America/Argentina/Mendoza' }
+    const calendar = calendarCon(
+      'at',
+      fetchDePrueba([Response.json({ items: [{ id: 'ev1', start }] }), Response.json({ start, end }), Response.json({ id: 'ev1' }), Response.json({ items: [{ id: 'ev2', start: { date: '2026-12-31' } }] })], llamadas),
+    )
+    const evento = await calendar.buscar('tarea:t1')
+    assert.deepEqual([evento?.fecha, evento?.hora], ['2026-12-28', '10:30'])
+    await calendar.mover('ev1', '2027-01-04')
+    assert.equal(llamadas[2]?.init?.method, 'PATCH')
+    assert.deepEqual(JSON.parse(cuerpoDe(llamadas[2].init)), {
+      start: { ...start, dateTime: '2027-01-04T13:30:00Z' },
+      end: { ...end, dateTime: '2027-01-04T15:00:00Z' },
+    })
+    const todoElDia = await calendar.buscar('tarea:t2')
+    assert.deepEqual([todoElDia?.fecha, todoElDia?.hora], ['2026-12-31', null])
   })
 
   it('borra el evento; si ya no estaba, no falla', async () => {

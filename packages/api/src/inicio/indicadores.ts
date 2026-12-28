@@ -92,7 +92,7 @@ export const resumirInicio = (datos: DatosDeInicio): Inicio => {
       titulo: 'Tareas bloqueadas',
       valor: datos.tareas.filter((t) => t.status === 'TRABADA').length,
       definicion: `De las ${String(datos.tareas.length)} tareas sin hacer que ves, las marcadas como bloqueadas.`,
-      href: '/tareas?estado=TRABADA',
+      href: '/tareas?equipo=1&ver=bloqueadas',
       alerta: true,
     },
     {
