@@ -4,14 +4,17 @@ import {
   ESTADOS_DE_PROPUESTA,
   ESTADOS_DE_TAREA,
   QUOTE_CURRENCIES,
+  RENEWAL_CHECK_REQUIREMENT,
   TIPOS_DE_GESTION,
   companiasActivas,
+  controlDePoliza,
   correosDeGestion,
   formatQuotePremium,
   gestion,
   integrantesAsignables,
   integrantesDelEquipo,
   latestBatch,
+  proximoPasoDeRenovacion,
   tareas,
   todayInMendoza,
 } from '@del-campo/api'
@@ -110,6 +113,8 @@ export default async function GestionPage({
   if (g === null) notFound()
   // Los siniestros tienen su propia ficha, con etapas, requisitos e interlocutores.
   if (g.kind === 'SINIESTRO') redirect(`/siniestros/${g.id}`)
+  const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
+  const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
   const cerrada = g.status === 'CERRADA'
@@ -326,7 +331,7 @@ export default async function GestionPage({
         <div className="ficha-siniestro__principal">
           {g.kind === 'RENOVACION' && g.requirements.length > 0 ? (
             <>
-              <ProximoPaso g={g} hoy={hoy} />
+              <ProximoPaso g={g} control={control} hoy={hoy} />
               <EtapasDeRenovacion
                 g={g}
                 pedida={typeof etapaPedida === 'string' ? etapaPedida : undefined}

@@ -255,6 +255,9 @@ export {
   mailsAparteDeRenovacion,
   proximoPasoDeRenovacion,
 } from './renovaciones/proximo-paso.ts'
+export { RENEWAL_CHECK_REQUIREMENT } from '@del-campo/db'
+export { RECLAMO_EN_LA_HISTORIA, controlDePoliza } from './renovaciones/control.ts'
+export type { Comparacion, ControlDePoliza, DatoControlado } from './renovaciones/control.ts'
 export { autosParaLlamar } from './renovaciones/para-llamar.ts'
 export type { LlamadoPorAumento, MotivoDeLlamado } from './renovaciones/para-llamar.ts'
 export type { MailAparteDeRenovacion, PasoDeRenovacion } from './renovaciones/proximo-paso.ts'
@@ -577,6 +580,7 @@ export {
   prepararMailDeMomento,
   prepararMailDePago,
   prepararMailDePasoDeRenovacion,
+  prepararReclamoDePoliza,
   prepararMailDeRenovacion,
   prepararMailDeSiniestro,
   quitarDeCalendar,

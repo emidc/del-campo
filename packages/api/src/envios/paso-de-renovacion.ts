@@ -2,12 +2,13 @@
 // quien está en sesión, con un texto que la persona revisa antes de enviar, y queda como hilo
 // de la gestión y en la ficha del cliente, igual que en Siniestros.
 
-import { getOwnProfile, getServiceCase, listInsurerHandlers, setRenewalRequirement } from '@del-campo/db'
+import { RENEWAL_CHECK_REQUIREMENT, getOwnProfile, getServiceCase, listInsurerHandlers, policiesToCheck, recordPolicyClaim, setRenewalRequirement } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import type { Conexion } from '../comunicacion/persistence/database.ts'
 import { esDireccion } from '../correo/redactar.ts'
 import { esUuid } from '../polizas/edicion.ts'
+import { compararPolizas, datosTildados, mailDeCorreccion, reclamoParaLaHistoria } from '../renovaciones/control.ts'
 import {
   DESTINATARIOS_DE_RENOVACION,
   NOMBRES_DE_DESTINATARIO_DE_RENOVACION,
@@ -50,6 +51,8 @@ export interface PedidoDeMailDeRenovacion extends TextoDeMail {
   readonly gestionId: string
   /** El requisito que el envío cumple, si quien envía dejó tildado «Marcar cumplido». */
   readonly cumplir?: string | null
+  /** Lo que se le reclama a la compañía del control de la póliza nueva. */
+  readonly reclamar?: readonly string[]
 }
 
 export type ResultadoDeMailDeRenovacion =
@@ -158,6 +161,46 @@ export const prepararMailDePasoDeRenovacionCon = async (
   }
 }
 
+/** El reclamo a la compañía por lo que se tildó en el control de la póliza nueva. */
+export const prepararReclamoDePolizaCon = async (
+  deps: DependenciasDeEnvio,
+  principal: Principal,
+  gestionId: string,
+  claves: readonly string[],
+): Promise<MailDePasoDeRenovacion> => {
+  if (!esUuid(gestionId)) return { estado: 'INEXISTENTE' }
+  const leido = await leer(deps.sql, principal, gestionId)
+  if (leido === null) return { estado: 'INEXISTENTE' }
+  if (leido.renovacion.status === 'CERRADA') return { estado: 'CERRADO' }
+  const paso = proximoPasoDeRenovacion(leido.renovacion)
+  const { polizas, gestores } = await conDatos(deps.sql, principal, async (tx) => {
+    const p = await policiesToCheck(tx, gestionId)
+    return { polizas: p, gestores: p?.next ? await listInsurerHandlers(tx, p.next.insurerPartyId) : [] }
+  })
+  if (paso?.requisito?.nombre !== RENEWAL_CHECK_REQUIREMENT || !polizas?.next) return { estado: 'NO_CORRESPONDE' }
+  const datos = datosTildados(compararPolizas(polizas.previous, polizas.next), claves)
+  if (datos.length === 0) return { estado: 'NO_CORRESPONDE' }
+  const propios = await remitentesPropios(deps, leido.userId)
+  if (propios.estado !== null) return propios
+  return {
+    estado: 'LISTO',
+    gestionId,
+    paso: { que: 'Reclamarle la corrección a la compañía', para: 'COMPANIA', requisito: null, cumpleAlEnviar: 'NO', aparte: null },
+    para: 'COMPANIA',
+    opciones: [
+      {
+        destinatario: 'COMPANIA',
+        etiqueta: NOMBRES_DE_DESTINATARIO_DE_RENOVACION.COMPANIA,
+        nombre: polizas.next.insurerName,
+        mails: [],
+        sugeridos: gestores.flatMap((g) => (g.email === null ? [] : [{ mail: g.email, nombre: g.name }])),
+      },
+    ],
+    de: propios.de,
+    ...mailDeCorreccion(polizas.next, leido.renovacion.clienteNombre, datos, cierreDe(propios.de, leido.perfil)),
+  }
+}
+
 /** Envía el mail, lo guarda como hilo de la gestión y, si se pidió, cumple el requisito: la etapa avanza sola. */
 export const enviarMailDePasoDeRenovacionCon = async (
   deps: DependenciasDeEnvio,
@@ -178,6 +221,11 @@ export const enviarMailDePasoDeRenovacionCon = async (
   const anotado = await conDatos(deps.sql, principal, async (tx) => {
     await tx`update service_case set updated_at = now() where id = ${pedido.gestionId}`
     if (requisito !== undefined) await setRenewalRequirement(tx, pedido.gestionId, requisito.id, 'CUMPLIDO')
+    if (pedido.reclamar !== undefined) {
+      const polizas = await policiesToCheck(tx, pedido.gestionId)
+      const datos = polizas?.next ? datosTildados(compararPolizas(polizas.previous, polizas.next), pedido.reclamar) : []
+      await recordPolicyClaim(tx, pedido.gestionId, reclamoParaLaHistoria(datos))
+    }
   }).then(
     () => true,
     (error: unknown) => {

@@ -12,7 +12,11 @@ import { PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { GmailDePrueba } from '../correo/testing.ts'
 import type { Principal } from '../session/admission.ts'
 import type { DependenciasDeEnvio } from './mail.ts'
-import { enviarMailDePasoDeRenovacionCon, prepararMailDePasoDeRenovacionCon } from './paso-de-renovacion.ts'
+import { setRenewalRequirement } from '@del-campo/db'
+
+import { conDatos } from '../acceso/datos.ts'
+import { controlDePolizaCon } from '../renovaciones/control.ts'
+import { enviarMailDePasoDeRenovacionCon, prepararMailDePasoDeRenovacionCon, prepararReclamoDePolizaCon } from './paso-de-renovacion.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -78,7 +82,7 @@ const sembrar = async (tx: postgres.TransactionSql) => {
     values ('RENOVACION', 'Renovación', ${ana}, ${poliza}, '2027-02-10', ${pilar}, ${pilar}) returning id`)
   const aviso = id(await tx<{ id: string }[]>`
     select id from service_case_requirement where service_case_id = ${caso} and name = 'Cliente avisado del vencimiento'`)
-  return { pilar, ana, caso, aviso }
+  return { pilar, ana, insurer, poliza, caso, aviso }
 }
 
 const dependencias = (tx: postgres.TransactionSql, gmail: GmailDePrueba): DependenciasDeEnvio => ({
@@ -147,6 +151,57 @@ describe('El mail del próximo paso de la renovación', () => {
       await tx`update service_case set status = 'CERRADA', closed_at = now() where id = ${m.caso}`
       assert.deepEqual(await enviarMailDePasoDeRenovacionCon(dependencias(tx, gmail), principal(PILAR), pedido), { estado: 'CERRADO' })
       assert.deepEqual(gmail.enviados, [])
+    })
+  })
+
+  it('controla la póliza nueva, le reclama a la compañía sin cumplir el paso y, ya controlada, nos toca enviarla', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const gmail = new GmailDePrueba(PILAR)
+      const deps = dependencias(tx, gmail)
+      const control = () => controlDePolizaCon(tx, principal(PILAR), m.caso)
+      assert.equal((await control())?.nueva, null)
+      const cubrir = async (poliza: string, desde: string, franquicia: string) => {
+        await tx`
+          insert into policy_coverage (policy_id, kind, coverage, deductible, effective_from, source_document, source_location, created_by_user_id)
+          values (${poliza}, 'COBERTURA', 'Todo riesgo', ${franquicia}, ${desde}, 'Póliza.pdf', 'pág. 2', ${m.pilar})`
+      }
+      const nueva = id(await tx<{ id: string }[]>`
+        insert into policy (insurer_id, policy_number, renewed_from_policy_id) values (${m.insurer}, 'SINT-2', ${m.poliza}) returning id`)
+      await tx`
+        insert into policy_version (policy_id, version_number, effective_from, holder_party_id, term_start_date, term_end_date, renewal_mode, source_event_type, product_reference)
+        values (${nueva}, 1, '2027-02-10', ${m.ana}, '2027-02-10', '2028-02-10', 'MANUAL', 'ISSUANCE', 'Automotor')`
+      await cubrir(m.poliza, '2026-02-10', 'USD 500')
+      await cubrir(nueva, '2027-02-10', 'USD 5.000')
+      const franquicia = (await control())?.nueva?.comparacion.revisar[0]
+      assert.equal(franquicia?.aviso, 'Franquicia más alta')
+
+      // Antes del paso de control no hay nada para reclamar.
+      assert.deepEqual(await prepararReclamoDePolizaCon(deps, principal(PILAR), m.caso, [franquicia.clave]), { estado: 'NO_CORRESPONDE' })
+      await tx`
+        update service_case_requirement set done_at = now(), done_by_user_id = ${m.pilar}
+        where service_case_id = ${m.caso} and name not in ('Póliza nueva controlada contra lo acordado', 'Póliza nueva enviada al cliente')`
+      const mail = await prepararReclamoDePolizaCon(deps, principal(PILAR), m.caso, [franquicia.clave])
+      assert.equal(mail.estado, 'LISTO')
+      assert.match(mail.asunto, /SINT-2/)
+      assert.match(mail.cuerpo, /Todo riesgo: franquicia: dice USD 5\.000\. La póliza anterior tenía: USD 500/)
+      assert.deepEqual(mail.opciones.map((o) => [o.mails, o.sugeridos.map((g) => g.mail)]), [[[], ['laura@aseguradora.test']]])
+
+      const enviado = await enviarMailDePasoDeRenovacionCon(deps, principal(PILAR), {
+        gestionId: m.caso, para: ['laura@aseguradora.test'], asunto: mail.asunto, cuerpo: mail.cuerpo, reclamar: [franquicia.clave],
+      })
+      assert.equal(enviado.estado, 'ENVIADO')
+      assert.deepEqual(enviado.sinRegistrar, [])
+      const estado = async () => (await tx<{ status: string }[]>`select status from service_case where id = ${m.caso}`)[0]?.status
+      assert.equal(await estado(), 'ESPERANDO_COMPANIA')
+      const [evento] = await tx<{ body: string }[]>`select body from service_case_event where service_case_id = ${m.caso} and to_status = 'ESPERANDO_COMPANIA'`
+      assert.equal(evento?.body, 'Reclamo por la póliza nueva: Todo riesgo: franquicia')
+      const [paso] = await tx<{ id: string; hecho: boolean }[]>`
+        select id, done_at is not null as hecho from service_case_requirement
+        where service_case_id = ${m.caso} and name = 'Póliza nueva controlada contra lo acordado'`
+      assert.equal(paso?.hecho, false)
+      await conDatos(tx, principal(PILAR), (t) => setRenewalRequirement(t, m.caso, paso.id, 'CUMPLIDO'))
+      assert.equal(await estado(), 'EN_CURSO')
     })
   })
 })

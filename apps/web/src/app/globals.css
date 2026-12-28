@@ -7049,6 +7049,72 @@ button.valor-oculto__boton {
   font-weight: 600;
 }
 
+/* El control de la póliza nueva: ocupa todo el ancho del próximo paso. */
+.proximo-paso__control {
+  width: 100%;
+}
+
+.control-poliza table {
+  min-width: 520px;
+  table-layout: fixed;
+}
+
+.control-poliza caption {
+  padding: 12px 0 2px;
+  color: var(--marca-profunda);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+}
+
+.control-poliza thead th:first-child {
+  width: 104px;
+}
+
+.control-poliza thead th:nth-child(2) {
+  width: 36%;
+}
+
+.control-poliza tbody th {
+  color: var(--tinta);
+  font-size: inherit;
+  font-weight: 550;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.control-poliza__aviso,
+.control-poliza th .meta,
+.control-poliza td .meta {
+  display: block;
+  font-weight: 400;
+}
+
+.control-poliza .chip {
+  margin-top: 4px;
+  white-space: nowrap;
+}
+
+.control-poliza__casilla input {
+  width: 18px;
+  height: 18px;
+  margin: 3px;
+  accent-color: var(--acento);
+  cursor: pointer;
+}
+
+.control-poliza__antes {
+  color: var(--tinta-suave);
+}
+
+.control-poliza__ahora {
+  font-weight: 600;
+}
+
+.control-poliza .reglas {
+  margin-top: 12px;
+}
+
 /* ── Gestores de una compañía ──────────────────────────────────────────────── */
 
 .gestores__datos {
