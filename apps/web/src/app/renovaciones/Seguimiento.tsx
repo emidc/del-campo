@@ -312,7 +312,7 @@ export function Seguimiento({
                 <Campo etiqueta="Rige desde">
                   <input name="desde" type="date" defaultValue={hoy} required />
                 </Campo>
-                <CamposDelAlta v={actuales} />
+                <CamposDelAlta v={actuales} importesNuevos />
                 <CampoDrive etiqueta="Endoso en Google Drive" />
               </div>
             </>

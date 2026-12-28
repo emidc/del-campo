@@ -14,6 +14,8 @@ import { Campo, CampoDrive, CamposDelAlta, ModalDeFormulario } from '../Formular
 
 import { CampoPago } from './PagoDeEndoso'
 
+const REFACTURACION = 'REFACTURACION'
+
 export function AgregarEndoso({
   poliza,
   numeroDePoliza,
@@ -32,7 +34,8 @@ export function AgregarEndoso({
   readonly tipos: readonly { readonly code: string; readonly label: string }[]
 }) {
   const [abierto, setAbierto] = useState(false)
-  const cerrar = () => { setAbierto(false); }
+  const [tipo, setTipo] = useState(REFACTURACION)
+  const cerrar = () => { setAbierto(false); setTipo(REFACTURACION) }
   return (
     <>
       <button
@@ -53,7 +56,7 @@ export function AgregarEndoso({
               <input type="hidden" name="poliza" value={poliza} />
               <div className="formulario-modal">
                 <Campo etiqueta="Tipo de endoso">
-                  <select name="tipo" defaultValue="REFACTURACION" required autoFocus>
+                  <select name="tipo" value={tipo} onChange={(e) => { setTipo(e.target.value) }} required autoFocus>
                     {tipos.map((t) => (
                       <option key={t.code} value={t.code}>
                         {t.label}
@@ -67,7 +70,7 @@ export function AgregarEndoso({
                 <Campo etiqueta="Rige desde">
                   <input name="desde" type="date" defaultValue={hoy} required />
                 </Campo>
-                <CamposDelAlta v={actuales} />
+                <CamposDelAlta v={actuales} importesNuevos={tipo === REFACTURACION} />
                 <Campo etiqueta="Factura">
                   <input name="factura" maxLength={40} />
                 </Campo>

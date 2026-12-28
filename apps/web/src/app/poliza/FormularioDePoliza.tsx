@@ -46,8 +46,22 @@ export interface Valores {
   readonly renovacion: string
 }
 
-/** Los campos del alta de una póliza, comunes a renovar, refacturar y editar un endoso. */
-export const CamposDelAlta = ({ v }: { readonly v: Valores }) => (
+const CampoImporte = ({ etiqueta, name, valor, nuevo }: { readonly etiqueta: string; readonly name: string; readonly valor: string; readonly nuevo: boolean }) => (
+  <Campo etiqueta={etiqueta}>
+    {nuevo ? (
+      <input key="nuevo" name={name} inputMode="decimal" placeholder={valor === '' ? undefined : `Anterior: ${valor}`} required />
+    ) : (
+      <input key="actual" name={name} inputMode="decimal" defaultValue={valor} />
+    )}
+  </Campo>
+)
+
+/**
+ * Los campos del alta de una póliza, comunes a renovar, refacturar y editar un endoso. Una
+ * refacturación trae otra prima y otro premio: con `importesNuevos` no se precargan, se
+ * piden, y el anterior queda como referencia.
+ */
+export const CamposDelAlta = ({ v, importesNuevos = false }: { readonly v: Valores; readonly importesNuevos?: boolean }) => (
   <>
     <Campo etiqueta="Inicio de vigencia">
       <input name="inicio" type="date" defaultValue={v.inicio} required />
@@ -61,12 +75,8 @@ export const CamposDelAlta = ({ v }: { readonly v: Valores }) => (
     <Campo etiqueta="Tipo de riesgo">
       <input name="riesgo" defaultValue={v.riesgo} maxLength={120} />
     </Campo>
-    <Campo etiqueta="Prima">
-      <input name="prima" inputMode="decimal" defaultValue={v.prima} />
-    </Campo>
-    <Campo etiqueta="Premio">
-      <input name="premio" inputMode="decimal" defaultValue={v.premio} />
-    </Campo>
+    <CampoImporte etiqueta="Prima" name="prima" valor={v.prima} nuevo={importesNuevos} />
+    <CampoImporte etiqueta="Premio" name="premio" valor={v.premio} nuevo={importesNuevos} />
     <Campo etiqueta="Suma asegurada">
       <input name="suma" inputMode="decimal" defaultValue={v.suma} />
     </Campo>
