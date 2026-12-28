@@ -403,9 +403,9 @@ export type { PolicyComment, ResultadoDeComentarioDePoliza } from './polizas/com
 
 export type { PolicyDocument } from '@del-campo/db'
 
-// Qué agente cargó la póliza (0064).
-export { cargaDeAgente } from './polizas/carga-de-agente.ts'
-export type { PolicyAgentLoad } from './polizas/carga-de-agente.ts'
+// Qué agente cargó la póliza (0064) o creó la tarea (0071).
+export { cargaDeAgente, origenDeTarea } from './polizas/carga-de-agente.ts'
+export type { AgentOrigin, PolicyAgentLoad } from './polizas/carga-de-agente.ts'
 
 // Los avisos a Victoria de las pólizas que carga Dot (0070).
 export { TIPO_DE_CARGA, avisosDeCargas, cargasSinLeer, marcarCargaLeida } from './polizas/avisos-de-cargas.ts'

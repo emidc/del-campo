@@ -9,6 +9,7 @@ import {
   TASK_STATUSES,
   gestiones,
   latestBatch,
+  origenDeTarea,
   responsablesPosibles,
   tarea,
 } from '@del-campo/api'
@@ -19,6 +20,7 @@ import { AgendarEnCalendar } from '@/app/_componentes/AgendarEnCalendar'
 import { errorDeAgenda } from '@/app/agenda/errores'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
+import { CargaDeAgente } from '@/app/_componentes/CargaDeAgente'
 import { CampoEditable, EliminarConDialogo, TituloEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { comentar, editarCampo, eliminar, pasar, renombrar } from '@/app/tareas/acciones'
@@ -42,7 +44,7 @@ export default async function TareaPage({
   const principal = await requireAdmitted()
   const { id } = await params
   const sinAgendar = (await searchParams).agenda
-  const [lote, t] = await consultar(Promise.all([latestBatch(principal), tarea(principal, id)]))
+  const [lote, t, origen] = await consultar(Promise.all([latestBatch(principal), tarea(principal, id), origenDeTarea(principal, id)]))
   if (t === null) notFound()
   const [integrantes, gestionesDelCliente] = await consultar(
     Promise.all([
@@ -73,6 +75,7 @@ export default async function TareaPage({
             {t.followUp === null ? null : <span className="chip">{SEGUIMIENTOS_DE_TAREA[t.followUp]}</span>}
             {t.dueDate === null ? null : <span className="chip">Vence {fecha(t.dueDate)}</span>}
           </div>
+          {origen === null ? null : <CargaDeAgente carga={origen} verbo="Creada" />}
         </div>
         <div className="fila">
           <EliminarConDialogo boton="Eliminar tarea" titulo={`¿Eliminar la tarea «${t.title}»?`} accion={eliminar} ocultos={{ id: t.id }}>
