@@ -1,4 +1,4 @@
-import { ESTADOS_DE_GESTION, TIPOS_DE_EVENTO, TIPOS_DE_GESTION, inicio, latestBatch, misProximosEventos } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, TIPOS_DE_EVENTO, TIPOS_DE_GESTION, avisosDeCargas, inicio, latestBatch, misProximosEventos } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -7,6 +7,8 @@ import { hoyEnMendoza } from '@/app/calendario/hoy'
 import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, fechaLarga } from '@/lib/formato'
 import { consultar, perfilPropio, requireAdmitted } from '@/lib/sesion'
+
+import { CargasDeDot } from './CargasDeDot'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,8 +28,8 @@ export default async function InicioPage() {
   const principal = await requireAdmitted()
   const hoy = fechaDeHoy()
   const hoyLocal = hoyEnMendoza()
-  const [lote, datos, perfil, eventos] = await consultar(
-    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal)]),
+  const [lote, datos, perfil, eventos, cargas] = await consultar(
+    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal), avisosDeCargas(principal)]),
   )
 
   // El nombre guardado en Equipo; si nadie lo cargó, el de la cuenta de Google.
@@ -160,6 +162,8 @@ export default async function InicioPage() {
             <Link href="/calendario">Ver el calendario</Link>
           </p>
         </section>
+
+        {cargas === null ? null : <CargasDeDot avisos={cargas} />}
       </div>
 
       <h2 className="sr">Indicadores</h2>

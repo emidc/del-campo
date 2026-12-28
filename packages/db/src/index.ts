@@ -328,6 +328,9 @@ export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-r
 // Lo que carga un agente por el MCP (0064).
 export { findAgentComment, getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
 export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad, RequestedRenewalMode } from './agent-operation.ts'
+// Los avisos de lo que cargó Dot, con su lectura (0070).
+export { countUnreadAgentLoads, listAgentLoadNotices, markAgentLoadRead } from './agent-load-notice.ts'
+export type { AgentLoadNotice, LoadTool } from './agent-load-notice.ts'
 export { driveFileId } from './zoho-links/drive-url.ts'
 
 // Pólizas y contactos editables desde la app (0023).

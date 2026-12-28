@@ -515,6 +515,35 @@ h3 {
   color: var(--marca-profunda);
 }
 
+/* Las cargas de Dot en Inicio: a lo ancho, con el botón para marcarlas a la derecha. */
+.tarjeta--cargas {
+  grid-column: 1 / -1;
+}
+
+.carga-de-dot {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.carga-de-dot form {
+  flex: none;
+}
+
+.lista--cargas {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+@media (max-width: 600px) {
+  .carga-de-dot {
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+  }
+}
+
 /* ── Formulario de búsqueda ────────────────────────────────────────────────── */
 
 .buscador {
