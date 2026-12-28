@@ -7,13 +7,14 @@ import type { Principal } from '@del-campo/api'
 import {
   AVISOS_DE_AGENDA,
   agendarEnCalendar,
+  asignarParteDeTarea,
   cambiarEstadoTarea,
   cambiarGestionTarea,
   cambiarPrioridadTarea,
   cambiarSeguimientoTarea,
   cambiarVencimientoTarea,
   comentarTarea,
-  completarAccionDeTarea,
+  contarAsignacion,
   crearProspecto,
   crearTarea,
   eliminarTarea,
@@ -23,13 +24,16 @@ import {
   esUuid,
   buscarEmpresas,
   buscarPersonas,
-  involucrarEnTarea,
+  hacerAsignacion,
   isProspectOrigin,
   marcarTareaDeLaSemana,
   moverEnCalendar,
   pasarTarea,
   polizasParaTarea,
+  quitarAsignacion,
+  reabrirAsignacion,
   renombrarTarea,
+  sumarClienteATarea,
   tarea as leerTarea,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
@@ -189,26 +193,57 @@ export async function renombrar(_previo: Resultado, form: FormData): Promise<Res
   return { ok: true }
 }
 
-export async function involucrar(_previo: Resultado, form: FormData): Promise<Resultado> {
+/** Le pide a un integrante una parte de la tarea. */
+export async function asignar(datos: { readonly tarea: string; readonly persona: string; readonly que: string; readonly vence: string }): Promise<Resultado> {
   const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const persona = texto(form, 'persona')
-  const descripcion = texto(form, 'descripcion')
-  if (!esUuid(id)) return fallo('No se encontró la tarea.')
-  if (!esUuid(persona)) return fallo('Elegí a quién asignarle.')
-  if (descripcion === '') return fallo('Describí qué tiene que hacer.')
-  if (!(await intentar(involucrarEnTarea(principal, id, persona, descripcion.slice(0, 2000))))) return fallo(FALLO)
-  releer(id)
+  const que = datos.que.trim()
+  const vence = datos.vence === '' ? null : datos.vence
+  if (!esUuid(datos.tarea)) return fallo('No se encontró la tarea.')
+  if (!esUuid(datos.persona)) return fallo('Elegí para quién es.')
+  if (que === '') return fallo('Escribí qué hay que hacer.')
+  if (vence !== null && !FECHA.test(vence)) return fallo('La fecha no es válida.')
+  if (!(await intentar(asignarParteDeTarea(principal, datos.tarea, datos.persona, que.slice(0, 2000), vence)))) return fallo(FALLO)
+  releer(datos.tarea)
   return { ok: true }
 }
 
-export async function marcarAccionHecha(_previo: Resultado, form: FormData): Promise<Resultado> {
+/** La persona asignada marca su parte hecha, o la vuelve a pendiente. */
+export async function marcarAsignacion(tarea: string, asignacion: string, hecha: boolean): Promise<Resultado> {
   const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const accion = texto(form, 'accion')
-  if (!esUuid(id) || !esUuid(accion)) return fallo('No se encontró la acción.')
-  if (!(await intentar(completarAccionDeTarea(principal, accion)))) return fallo('No se pudo marcar. Sólo la persona asignada puede hacerlo.')
-  releer(id)
+  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (!(await intentar(hecha ? hacerAsignacion(principal, asignacion) : reabrirAsignacion(principal, asignacion)))) {
+    return fallo('No se pudo guardar. Sólo la persona asignada puede marcarla.')
+  }
+  releer(tarea)
+  return { ok: true }
+}
+
+export async function contarComoQuedo(tarea: string, asignacion: string, comoQuedo: string): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (comoQuedo.trim() === '') return fallo('Escribí cómo quedó.')
+  if (!(await intentar(contarAsignacion(principal, asignacion, comoQuedo.slice(0, 2000))))) return fallo(FALLO)
+  releer(tarea)
+  return { ok: true }
+}
+
+/** Quien pidió la asignación la quita, si todavía no se hizo. */
+export async function quitarParte(tarea: string, asignacion: string): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (!(await intentar(quitarAsignacion(principal, asignacion)))) return fallo('No se pudo quitar. Puede que ya esté hecha.')
+  releer(tarea)
+  return { ok: true }
+}
+
+/** Le carga el cliente a una tarea que se creó sin uno. */
+export async function sumarCliente(tarea: string, parte: string): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  if (!esUuid(tarea) || !esUuid(parte)) return fallo('Elegí el cliente de la lista.')
+  if (!(await intentar(sumarClienteATarea(principal, tarea, parte)))) {
+    return fallo('No se pudo sumar el cliente. Tiene que poder verlo quien lleva la tarea.')
+  }
+  releer(tarea)
   return { ok: true }
 }
 

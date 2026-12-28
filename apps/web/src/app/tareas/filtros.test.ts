@@ -27,7 +27,7 @@ const tarea = (cambios: Partial<TaskSummary>): TaskSummary => ({
   createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
   doneAt: null,
-  myPendingActions: null,
+  assignees: [],
   lastNote: null,
   agentName: null,
   ...cambios,

@@ -2,7 +2,6 @@ import {
   ACTIVITY_MAX,
   CATEGORIAS_DE_PROVEEDOR,
   MANUAL_PROVIDER_CATEGORIES,
-  ESTADOS_DE_TAREA,
   ORIGENES_DE_PROSPECTO,
   PROSPECT_ORIGINS,
   DESCRIPTION_MAX,
@@ -46,6 +45,7 @@ import { Suspense } from 'react'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { CampoEditable, EliminarConDialogo, NombreEditable } from '@/app/_componentes/Edicion'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
+import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fechaDeHoy } from '@/lib/criterios'
 import { cambiarCategoria } from '@/app/clientes/proveedores/acciones'
 import { FilaDeGestion } from '@/app/gestiones/FilaDeGestion'
@@ -724,30 +724,7 @@ export default async function PartePage({
           {susTareas.length === 0 ? (
             <p className="meta">Este cliente no tiene tareas.</p>
           ) : (
-            <div className="desborde">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Tarea</th>
-                    <th>Estado</th>
-                    <th>Vence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {susTareas.map((t) => (
-                    <tr key={t.id}>
-                      <td>
-                        <Link href={`/tareas/${t.id}`}>{t.title}</Link>
-                      </td>
-                      <td className={t.status === 'TRABADA' ? 'pendiente' : undefined}>{ESTADOS_DE_TAREA[t.status]}</td>
-                      <td className={t.dueDate !== null && t.dueDate < asOf && t.status !== 'HECHA' ? 'pendiente' : undefined}>
-                        {fecha(t.dueDate)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ListaDeTareas tareas={susTareas} equipo={integrantes} hoy={hoyEnMendoza} />
           )}
         </section>
       ) : null}

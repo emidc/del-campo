@@ -33,7 +33,7 @@ export const leerFiltros = (parametros: Parametros): Filtros => {
 }
 
 /** Sin mayúsculas ni tildes: «gestion» encuentra «Gestión». */
-const normalizar = (texto: string): string =>
+export const normalizar = (texto: string): string =>
   texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** Lo buscado y el responsable. Los filtros con número se cuentan y se aplican sobre esto. */

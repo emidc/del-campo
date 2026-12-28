@@ -17,6 +17,8 @@ import { EliminarConDialogo, TituloEditable } from '@/app/_componentes/Edicion'
 import { etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { errorDeAgenda } from '@/app/agenda/errores'
 import { eliminar, pasar, renombrar } from '@/app/tareas/acciones'
+import { Asignaciones } from '@/app/tareas/Asignaciones'
+import { asignacionesDeTarea } from '@/app/tareas/asignaciones-de-tarea'
 import { AvisosDeTareas } from '@/app/tareas/AvisosDeTareas'
 import { BarraDeTarea } from '@/app/tareas/BarraDeTarea'
 import { CalendarDeTarea } from '@/app/tareas/CalendarDeTarea'
@@ -25,11 +27,10 @@ import { DatosDeTarea } from '@/app/tareas/DatosDeTarea'
 import { diaDeCierre } from '@/app/tareas/filtros'
 import { renglonesDeHistoria } from '@/app/tareas/historia'
 import { HistoriaConNota } from '@/app/tareas/HistoriaConNota'
-import { vencimientoDeTarea } from '@/app/tareas/senales'
+import { atajosDeFecha, vencimientoDeTarea } from '@/app/tareas/senales'
 import { fechaDeHoy } from '@/lib/criterios'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
-import { AccionesDelEquipo } from './AccionesDelEquipo'
 import { Historia } from './Historia'
 
 export const dynamic = 'force-dynamic'
@@ -94,13 +95,21 @@ export default async function TareaPage({
           nombres={ESTADOS_DE_TAREA}
           vence={chipDeVencimiento(vencimientoDeTarea(t, hoy))}
           cerrada={t.doneAt === null ? null : diaDeCierre(t.doneAt)}
+          sinHacer={t.actions.filter((a) => a.status === 'PENDIENTE').length}
         />
 
         <div className="ficha-siniestro">
           <div className="ficha-siniestro__principal">
             <section className="tarjeta">
-              <h2>Asignaciones</h2>
-              <AccionesDelEquipo tarea={t.id} acciones={t.actions} integrantes={opcionesDeIntegrantes} />
+              <Asignaciones
+                tarea={t.id}
+                asignaciones={asignacionesDeTarea(t.actions, hoy)}
+                equipo={equipo}
+                integrantes={integrantes}
+                yo={principal.email}
+                atajos={atajosDeFecha(hoy)}
+                cerrada={t.status === 'HECHA'}
+              />
             </section>
             <section className="tarjeta">
               <HistoriaConNota id={t.id}>

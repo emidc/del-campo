@@ -2,7 +2,6 @@ import type { QuoteOption, ServiceCaseEvent, TeamMember } from '@del-campo/api'
 import {
   ESTADOS_DE_GESTION,
   ESTADOS_DE_PROPUESTA,
-  ESTADOS_DE_TAREA,
   QUOTE_CURRENCIES,
   RENEWAL_CHECK_REQUIREMENT,
   TIPOS_DE_GESTION,
@@ -42,6 +41,7 @@ import {
   responderCotizacion,
   tomar,
 } from '@/app/gestiones/acciones'
+import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fecha, fechaHora } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -554,18 +554,7 @@ export default async function GestionPage({
             {tareasDeLaGestion.length === 0 ? (
               <p className="meta">Sin tareas.</p>
             ) : (
-              <ul className="tareas-siniestro">
-                {tareasDeLaGestion.map((t) => (
-                  <li key={t.id}>
-                    <Link href={`/tareas/${t.id}`}>{t.title}</Link>
-                    <span className="meta">
-                      {' '}
-                      · {ESTADOS_DE_TAREA[t.status]} · {t.assignedToMe ? 'vos' : (t.assignedName ?? t.assignedEmail ?? 'sin responsable')}
-                      {t.dueDate === null ? null : ` · vence ${fecha(t.dueDate)}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <ListaDeTareas tareas={tareasDeLaGestion} equipo={equipo} hoy={hoy} />
             )}
           </section>
         </aside>

@@ -10,6 +10,7 @@ import {
   TASK_FOLLOW_UPS,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  asignacionesPropias,
   conteoDeTareas,
   esUuid,
   gestiones,
@@ -30,9 +31,11 @@ import { fechaDeHoy } from '@/lib/criterios'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { AltaRapida } from './AltaRapida'
+import { GRUPOS_DE_ASIGNACIONES, filtrarAsignaciones, leerGrupo, type GrupoDeAsignaciones } from './grupos-de-asignaciones'
 import { AvisosDeTareas } from './AvisosDeTareas'
 import { BarraDeFiltros } from './BarraDeFiltros'
 import { chipDeVencimiento } from './ChipDeVencimiento'
+import { FilaDeAsignacion } from './FilaDeAsignacion'
 import { FilaDeTarea } from './FilaDeTarea'
 import { agruparPorMesDeCierre, enlaceDeTareas, filtrarTareas, leerFiltros } from './filtros'
 import { NuevaTarea } from './NuevaTarea'
@@ -76,14 +79,14 @@ export default async function TareasPage({
   }
   const alcance = { onlyMine: pestana === 'mias', ...(parte === undefined ? {} : { partyId: parte }) }
   const abierta = uno(parametros.tarea)
-  const [lote, delaPestana, semanaHechas, integrantes, conteo, detalle] = await consultar(
+  const [lote, delaPestana, propias, semanaHechas, integrantes, conteo, detalle] = await consultar(
     Promise.all([
       latestBatch(principal),
-      tareas(principal, {
+      pestana === 'asignaciones' ? Promise.resolve([]) : tareas(principal, {
         ...alcance,
         ...(pestana === 'hechas' ? { onlyDone: true, limit: TOPE_DE_HECHAS } : {}),
-        ...(pestana === 'asignaciones' ? { involved: true } : {}),
       }),
+      pestana === 'asignaciones' ? asignacionesPropias(principal) : Promise.resolve([]),
       // El tablero de la semana muestra también lo que ya se hizo.
       vista === 'tablero' && filtros.ver === 'semana' ? tareas(principal, { ...alcance, weekly: true, status: 'HECHA' }) : Promise.resolve([]),
       integrantesDelEquipo(principal),
@@ -117,7 +120,6 @@ export default async function TareasPage({
   const pestanaHref = (base: Readonly<Record<string, string>>) =>
     enlaceDeTareas({}, { vista: uno(parametros.vista) ?? null, q: filtros.q, ...base })
   const etiquetas = etiquetasDeIntegrantes(integrantes)
-  const porId = new Map(integrantes.map((i) => [i.userId, i]))
 
   const enlace = (etiqueta: string, activo: boolean, href: string) => (
     <Link key={href} href={href} aria-current={activo ? 'page' : undefined}>
@@ -140,12 +142,14 @@ export default async function TareasPage({
       key={t.id}
       t={t}
       hoy={hoy}
-      responsable={t.assignedUserId === null ? undefined : porId.get(t.assignedUserId)}
+      equipo={integrantes}
       href={abrir(t.id)}
       abierta={detalle?.id === t.id}
-      asignacion={pestana === 'asignaciones'}
     />
   )
+  const grupo = leerGrupo(uno(parametros.grupo))
+  const asignaciones = filtrarAsignaciones(propias, filtros.q)
+  const delGrupo = asignaciones.filter(GRUPOS_DE_ASIGNACIONES[grupo].entra)
   const segmentos: readonly Ver[] = [
     'hoy',
     'alta',
@@ -157,7 +161,7 @@ export default async function TareasPage({
     pestana === 'hechas'
       ? `${String(lista.length)} ${lista.length === 1 ? 'hecha' : 'hechas'}`
       : pestana === 'asignaciones'
-        ? `${String(lista.length)} ${lista.length === 1 ? 'tarea de otro donde te toca algo' : 'tareas de otros donde te toca algo'}`
+        ? `${String(asignaciones.filter(GRUPOS_DE_ASIGNACIONES.mias.entra).length)} para vos · ${String(asignaciones.filter(GRUPOS_DE_ASIGNACIONES.pedidas.entra).length)} que pediste`
         : `${String(buscadas.length)} ${buscadas.length === 1 ? 'abierta' : 'abiertas'} · ${String(cuantas('hoy'))} para hoy`
 
   return (
@@ -198,6 +202,21 @@ export default async function TareasPage({
               {segmento('Todas', buscadas.length, ver === null, null)}
               {segmentos.map((s) => segmento(SEGMENTOS[s].etiqueta, cuantas(s), ver === s, s))}
             </nav>
+          ) : pestana === 'asignaciones' ? (
+            <nav className="segmentos" aria-label="Asignaciones">
+              {(Object.keys(GRUPOS_DE_ASIGNACIONES) as GrupoDeAsignaciones[]).map((g) => (
+                <Link
+                  key={g}
+                  href={enlaceDeTareas(parametros, { grupo: g === 'mias' ? null : g, tarea: null })}
+                  scroll={false}
+                  className={grupo === g ? 'segmento segmento--activo' : 'segmento'}
+                  aria-current={grupo === g ? 'true' : undefined}
+                >
+                  {GRUPOS_DE_ASIGNACIONES[g].etiqueta}{' '}
+                  <span className="segmento__cuenta">{asignaciones.filter(GRUPOS_DE_ASIGNACIONES[g].entra).length}</span>
+                </Link>
+              ))}
+            </nav>
           ) : null}
           <div className="barra-siniestro__grupo">
             <BarraDeFiltros
@@ -234,7 +253,17 @@ export default async function TareasPage({
           </p>
         ) : null}
 
-        {lista.length === 0 ? (
+        {pestana === 'asignaciones' ? (
+          delGrupo.length === 0 ? (
+            <p className="estado">{filtros.q === '' ? GRUPOS_DE_ASIGNACIONES[grupo].vacio : `Ninguna asignación con «${filtros.q}».`}</p>
+          ) : (
+            <ul className="lista-gestiones">
+              {delGrupo.map((a) => (
+                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={integrantes} href={abrir(a.taskId)} abierta={detalle?.id === a.taskId} />
+              ))}
+            </ul>
+          )
+        ) : lista.length === 0 ? (
           <p className="estado">
             {filtros.q !== ''
               ? `Ninguna tarea con «${filtros.q}».`
@@ -242,13 +271,11 @@ export default async function TareasPage({
                 ? 'No hay tareas de la semana. Se marcan en los datos de cada tarea.'
                 : ver !== null || filtros.resp !== null
                   ? 'Ninguna tarea con este filtro.'
-                  : pestana === 'asignaciones'
-                    ? 'No tenés asignaciones pendientes en tareas de otros.'
-                    : pestana === 'hechas'
-                      ? 'Todavía no hay tareas hechas.'
-                      : pestana === 'mias'
-                        ? 'No tenés tareas abiertas.'
-                        : 'No hay tareas abiertas.'}
+                  : pestana === 'hechas'
+                    ? 'Todavía no hay tareas hechas.'
+                    : pestana === 'mias'
+                      ? 'No tenés tareas abiertas.'
+                      : 'No hay tareas abiertas.'}
           </p>
         ) : vista === 'tablero' ? (
           <Tablero
@@ -302,6 +329,7 @@ export default async function TareasPage({
             integrantes={responsablesDelPanel}
             gestiones={gestionesDelPanel}
             hoy={hoy}
+            yo={principal.email}
             cerrar={cerrar}
           />
         )}

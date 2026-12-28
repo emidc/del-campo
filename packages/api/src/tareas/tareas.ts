@@ -4,6 +4,7 @@
 import type {
   NewTask,
   TaskAction,
+  TaskAssignment,
   TaskCounts,
   TaskPolicyOption,
   TaskDetail,
@@ -33,11 +34,16 @@ import {
   involveInTask,
   listPartyPolicyOptions,
   listTaskAssignees,
+  listTaskAssignments,
   listTasks,
   listTeamMembers,
+  removeTaskAction,
   renameTask,
+  reopenTaskAction,
+  setTaskActionOutcome,
   setTaskDueDate,
   setTaskFollowUp,
+  setTaskParty,
   setTaskPriority,
   setTaskServiceCase,
   setTaskWeekly,
@@ -49,7 +55,7 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { NewTask, TaskAction, TaskCounts, TaskPolicyOption, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
+export type { NewTask, TaskAction, TaskAssignment, TaskCounts, TaskPolicyOption, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
 export { PRIORIDADES_DE_TAREA, SEGUIMIENTOS_DE_TAREA, TASK_FOLLOW_UPS, TASK_PRIORITIES, TASK_STATUSES }
 
 export const ESTADOS_DE_TAREA: Readonly<Record<TaskStatus, string>> = {
@@ -118,11 +124,34 @@ export const cambiarSeguimientoTarea = async (
   seguimiento: TaskFollowUp | null,
 ): Promise<void> => conDatos(sql(), principal, (ejecutor) => setTaskFollowUp(ejecutor, id, seguimiento))
 
-export const involucrarEnTarea = async (principal: Principal, id: string, usuario: string, descripcion: string): Promise<string> =>
-  conDatos(sql(), principal, (ejecutor) => involveInTask(ejecutor, id, usuario, descripcion))
+/** Le pide a un integrante una parte de la tarea, con su fecha si la tiene. */
+export const asignarParteDeTarea = async (
+  principal: Principal,
+  id: string,
+  usuario: string,
+  descripcion: string,
+  vence: string | null,
+): Promise<string> => conDatos(sql(), principal, (ejecutor) => involveInTask(ejecutor, id, usuario, descripcion, vence))
 
-export const completarAccionDeTarea = async (principal: Principal, accion: string): Promise<void> =>
-  conDatos(sql(), principal, (ejecutor) => completeTaskAction(ejecutor, accion))
+/** Las asignaciones que le pidieron a quien está en sesión y las que pidió. */
+export const asignacionesPropias = async (principal: Principal): Promise<TaskAssignment[]> =>
+  conDatos(sql(), principal, (ejecutor) => listTaskAssignments(ejecutor))
+
+export const hacerAsignacion = async (principal: Principal, asignacion: string): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => completeTaskAction(ejecutor, asignacion))
+
+export const reabrirAsignacion = async (principal: Principal, asignacion: string): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => reopenTaskAction(ejecutor, asignacion))
+
+export const contarAsignacion = async (principal: Principal, asignacion: string, texto: string): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => setTaskActionOutcome(ejecutor, asignacion, texto))
+
+export const quitarAsignacion = async (principal: Principal, asignacion: string): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => removeTaskAction(ejecutor, asignacion))
+
+/** Le carga el cliente a una tarea que se creó sin cliente. */
+export const sumarClienteATarea = async (principal: Principal, id: string, parte: string): Promise<void> =>
+  conDatos(sql(), principal, (ejecutor) => setTaskParty(ejecutor, id, parte))
 
 export const eliminarTarea = async (principal: Principal, id: string): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => deleteTask(ejecutor, id))

@@ -20,6 +20,7 @@ import { fecha } from '@/lib/formato'
 import { AtajosDeVencimiento } from './AtajosDeVencimiento'
 import { CasillaSemanal } from './CasillaSemanal'
 import { atajosDeFecha } from './senales'
+import { SumarCliente } from './SumarCliente'
 
 export function DatosDeTarea({
   t,
@@ -93,7 +94,7 @@ export function DatosDeTarea({
         {t.followUp === null ? 'Sin seguimiento' : SEGUIMIENTOS_DE_TAREA[t.followUp]}
       </CampoEditable>
       <dt>Cliente</dt>
-      <dd className="nombre">{t.partyId === null ? 'Sin cliente' : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}</dd>
+      <dd className="nombre">{t.partyId === null ? <SumarCliente id={t.id} /> : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}</dd>
       {t.policyId === null ? null : (
         <>
           <dt>Póliza</dt>
