@@ -74,6 +74,8 @@ export interface Hecho {
   readonly polizaId?: string
   readonly clienteId?: string
   readonly comentarioId?: string
+  /** La tarea que se creó o se encontró, con la clave del hallazgo. */
+  readonly tarea?: { readonly id: string | null; readonly clave: string }
   /** La modalidad de renovación que pidió el agente y la que quedó guardada. */
   readonly renovacion?: { readonly pedida: RequestedRenewalMode | null; readonly guardada: 'MANUAL' | 'AUTOMATIC' | null }
   readonly advertencias?: readonly Advertencia[]
@@ -110,6 +112,8 @@ export const escritura = <C extends ContextoDeEscritura>(h: Escritura<C>): Herra
           commentId: hecho.comentarioId ?? null,
           renewalModeRequested: hecho.renovacion?.pedida ?? null,
           renewalModeSaved: hecho.renovacion?.guardada ?? null,
+          taskId: hecho.tarea?.id ?? null,
+          taskKey: hecho.tarea?.clave ?? null,
         }),
       )
       return {

@@ -1,13 +1,13 @@
 // «Cargada por Dot · 23/12/2026 · cuenta de Manuel · supervisada», con el detalle plegado.
-// Separa lo que sabe el servidor (cuenta y aplicación) de lo que declaró el agente.
+// En una tarea, «Creada por…». Separa lo que sabe el servidor (cuenta y aplicación) de lo que declaró el agente.
 
-import type { PolicyAgentLoad } from '@del-campo/api'
+import type { AgentOrigin } from '@del-campo/api'
 
 import { instante } from '@/lib/formato'
 
-export function CargaDeAgente({ carga }: { readonly carga: PolicyAgentLoad }) {
+export function CargaDeAgente({ carga, verbo = 'Cargada' }: { readonly carga: AgentOrigin; readonly verbo?: 'Cargada' | 'Creada' }) {
   const resumen = [
-    `Cargada por ${carga.agentName ?? 'un agente'}`,
+    `${verbo} por ${carga.agentName ?? 'un agente'}`,
     instante(carga.loadedAt).slice(0, 10),
     `cuenta de ${carga.userName ?? 'alguien del equipo'}`,
     carga.executionMode === 'AUTONOMA' ? 'autónoma' : 'supervisada',

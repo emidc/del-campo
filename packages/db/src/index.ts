@@ -326,8 +326,11 @@ export { findEndorsementByNumber, findEndorsementsByDocument, findPolicyByNumber
 export type { Difference, ExistingEndorsement, ExistingPolicy } from './policy-repeat.ts'
 
 // Lo que carga un agente por el MCP (0064).
-export { findAgentComment, getPolicyAgentLoad, recordAgentOperation } from './agent-operation.ts'
-export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOutcome, PolicyAgentLoad, RequestedRenewalMode } from './agent-operation.ts'
+export { findAgentComment, getPolicyAgentLoad, getTaskAgentOrigin, recordAgentOperation } from './agent-operation.ts'
+export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOrigin, AgentOutcome, PolicyAgentLoad, RequestedRenewalMode } from './agent-operation.ts'
+// Las tareas que crea un agente, una por hallazgo (0071).
+export { claimTaskFinding, cleanTaskKey, listTaskBackgrounds } from './agent-task.ts'
+export type { TaskBackground, TaskFinding, TaskForFinding } from './agent-task.ts'
 // Los avisos de lo que cargó Dot, con su lectura (0070).
 export { countUnreadAgentLoads, listAgentLoadNotices, markAgentLoadRead } from './agent-load-notice.ts'
 export type { AgentLoadNotice, LoadTool } from './agent-load-notice.ts'

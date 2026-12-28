@@ -102,6 +102,10 @@ export interface TaskFilter {
   /** Sólo aquellas en las que la persona fue involucrada y tiene su acción pendiente. */
   readonly involved?: boolean
   readonly partyId?: string
+  readonly policyId?: string
+  readonly assignedUserId?: string
+  /** En el título, el comentario del alta, el cliente o el número de póliza; sin distinguir mayúsculas ni tildes. */
+  readonly text?: string
   readonly serviceCaseId?: string
   readonly status?: TaskStatus
   /** Sólo las marcadas como tareas de la semana, en cualquier estado. */
@@ -227,7 +231,8 @@ const perfil = (r: PerfilRow): TeamMemberProfile => ({ userId: r.id, email: r.em
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Promise<TaskSummary[]> => {
-  for (const id of [filter.partyId, filter.serviceCaseId]) if (id !== undefined && !UUID.test(id)) return []
+  for (const id of [filter.partyId, filter.policyId, filter.assignedUserId, filter.serviceCaseId]) if (id !== undefined && !UUID.test(id)) return []
+  const buscado = (filter.text ?? '').trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
   const rows = await sql<SummaryRow[]>`
     ${seleccion(sql)}
     where (${filter.includeDone === true || filter.onlyDone === true || filter.weekly === true || filter.status === 'HECHA'} or t.status <> 'HECHA')
@@ -238,6 +243,12 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
       and (${filter.involved !== true} or exists (
         select 1 from task_action a where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA'))
       and (${filter.partyId ?? null}::uuid is null or t.party_id = ${filter.partyId ?? null}::uuid)
+      and (${filter.policyId ?? null}::uuid is null or t.policy_id = ${filter.policyId ?? null}::uuid)
+      and (${filter.assignedUserId ?? null}::uuid is null or t.assigned_user_id = ${filter.assignedUserId ?? null}::uuid)
+      ${buscado === '' ? sql`` : sql`and position(${buscado} in translate(lower(concat_ws(' ',
+        t.title, p.policy_number, pp.first_name, pp.last_name, op.trade_name, op.legal_name, pa.display_name_cache,
+        (select e.body from task_event e where e.task_id = t.id and e.kind = 'ALTA' order by e.created_at limit 1)
+      )), 'áéíóúüñ', 'aeiouun')) > 0`}
       and (${filter.serviceCaseId ?? null}::uuid is null or t.service_case_id = ${filter.serviceCaseId ?? null}::uuid)
     order by
       ${filter.onlyDone === true ? sql`t.done_at desc` : sql`(t.status = 'HECHA'), t.due_date nulls last, t.updated_at desc`}
