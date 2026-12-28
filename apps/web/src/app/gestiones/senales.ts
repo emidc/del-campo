@@ -22,16 +22,19 @@ export interface Vencimiento {
 const diaYMes = (iso: string, hoy: string): string =>
   iso.slice(0, 4) === hoy.slice(0, 4) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
 
-/** Cómo viene el vencimiento de una gestión abierta; `null` si no tiene fecha o está cerrada. */
-export const vencimientoDe = (g: Pick<ServiceCaseSummary, 'dueDate' | 'status'>, hoy: string): Vencimiento | null => {
-  if (g.dueDate === null || g.status === 'CERRADA') return null
-  const faltan = diasEntre(hoy, g.dueDate)
+/** Cómo viene un vencimiento, de una gestión o de una tarea. */
+export const vencimientoDeFecha = (dueDate: string, hoy: string): Vencimiento => {
+  const faltan = diasEntre(hoy, dueDate)
   if (faltan < 0) return { tipo: 'VENCIDA', texto: faltan === -1 ? 'Venció ayer' : `Vencida hace ${String(-faltan)} d` }
   if (faltan === 0) return { tipo: 'POR_VENCER', texto: 'Vence hoy' }
   if (faltan === 1) return { tipo: 'POR_VENCER', texto: 'Vence mañana' }
   if (faltan <= DIAS_POR_VENCER) return { tipo: 'POR_VENCER', texto: `Vence en ${String(faltan)} días` }
-  return { tipo: 'EN_FECHA', texto: `Vence ${diaYMes(g.dueDate, hoy)}` }
+  return { tipo: 'EN_FECHA', texto: `Vence ${diaYMes(dueDate, hoy)}` }
 }
+
+/** Cómo viene el vencimiento de una gestión abierta; `null` si no tiene fecha o está cerrada. */
+export const vencimientoDe = (g: Pick<ServiceCaseSummary, 'dueDate' | 'status'>, hoy: string): Vencimiento | null =>
+  g.dueDate === null || g.status === 'CERRADA' ? null : vencimientoDeFecha(g.dueDate, hoy)
 
 /** Días sin movimiento de una gestión abierta, si son al menos `DIAS_QUIETA`. */
 export const diasQuieta = (g: Pick<ServiceCaseSummary, 'updatedAt' | 'status'>, hoy: string): number | null => {

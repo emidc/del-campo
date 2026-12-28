@@ -578,6 +578,7 @@ export {
   enviarMailDeSiniestro,
   enviosDePolizas,
   estadoEnCalendar,
+  moverEnCalendar,
   guardarCorreoReciente,
   miCasilla,
   misCorreosRecientes,

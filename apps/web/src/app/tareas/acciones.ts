@@ -3,6 +3,7 @@
 // T-0052 — Acciones de las tareas. Cada una vuelve a pasar por el guard de sesión y por
 // `conDatos`: lo que la persona puede escribir lo decide RLS, no el formulario.
 
+import type { Principal } from '@del-campo/api'
 import {
   AVISOS_DE_AGENDA,
   agendarEnCalendar,
@@ -25,14 +26,18 @@ import {
   involucrarEnTarea,
   isProspectOrigin,
   marcarTareaDeLaSemana,
+  moverEnCalendar,
   pasarTarea,
   polizasParaTarea,
   renombrarTarea,
+  tarea as leerTarea,
 } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
+import { errorDeAgenda } from '@/app/agenda/errores'
 import type { Resultado } from '@/app/_componentes/Edicion'
+import { fecha } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
 const texto = (form: FormData, campo: string): string => {
@@ -119,6 +124,15 @@ const releer = (id: string): void => {
   revalidatePath('/tareas')
 }
 
+/** Guarda el vencimiento y, si la tarea estaba en el Google Calendar de quien lo cambia, corre el evento. */
+const cambiarVencimiento = async (principal: Principal, id: string, valor: string | null): Promise<Resultado> => {
+  const antes = (await consultar(leerTarea(principal, id)))?.dueDate ?? null
+  if (!(await intentar(cambiarVencimientoTarea(principal, id, valor)))) return fallo(FALLO)
+  const movida = antes !== null && valor !== null && (await consultar(moverEnCalendar(principal, id, antes, valor)))
+  releer(id)
+  return movida ? { ok: true, aviso: `También se movió en tu Google Calendar al ${fecha(valor)}.` } : { ok: true }
+}
+
 /** Un dato de la ficha: estado, vencimiento, prioridad, seguimiento o responsable. */
 export async function editarCampo(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
@@ -134,8 +148,7 @@ export async function editarCampo(_previo: Resultado, form: FormData): Promise<R
       break
     case 'vencimiento':
       if (valor !== null && !FECHA.test(valor)) return fallo('La fecha no es válida.')
-      escritura = cambiarVencimientoTarea(principal, id, valor)
-      break
+      return cambiarVencimiento(principal, id, valor)
     case 'prioridad':
       if (valor !== null && !esPrioridadDeTarea(valor)) return fallo('Elegí Alta, Media o Baja.')
       escritura = cambiarPrioridadTarea(principal, id, valor)
@@ -182,7 +195,7 @@ export async function involucrar(_previo: Resultado, form: FormData): Promise<Re
   const persona = texto(form, 'persona')
   const descripcion = texto(form, 'descripcion')
   if (!esUuid(id)) return fallo('No se encontró la tarea.')
-  if (!esUuid(persona)) return fallo('Elegí a quién involucrar.')
+  if (!esUuid(persona)) return fallo('Elegí a quién asignarle.')
   if (descripcion === '') return fallo('Describí qué tiene que hacer.')
   if (!(await intentar(involucrarEnTarea(principal, id, persona, descripcion.slice(0, 2000))))) return fallo(FALLO)
   releer(id)
@@ -194,7 +207,7 @@ export async function marcarAccionHecha(_previo: Resultado, form: FormData): Pro
   const id = texto(form, 'id')
   const accion = texto(form, 'accion')
   if (!esUuid(id) || !esUuid(accion)) return fallo('No se encontró la acción.')
-  if (!(await intentar(completarAccionDeTarea(principal, accion)))) return fallo('No se pudo marcar. Sólo la persona involucrada puede hacerlo.')
+  if (!(await intentar(completarAccionDeTarea(principal, accion)))) return fallo('No se pudo marcar. Sólo la persona asignada puede hacerlo.')
   releer(id)
   return { ok: true }
 }
@@ -277,6 +290,50 @@ export async function crearDesdeListado(_previo: Resultado, form: FormData): Pro
     }
   }
   redirect(destino)
+}
+
+export type TareaRapida =
+  | { readonly ok: true; readonly id: string; readonly aviso: string }
+  | { readonly ok: false; readonly error: string }
+
+/** El alta en una línea de la lista: qué, para cuándo y si va a Google Calendar. Queda a nombre de quien la crea. */
+export async function crearRapida(datos: { readonly titulo: string; readonly vence: string; readonly agendar: boolean }): Promise<TareaRapida> {
+  const principal = await requireAdmitted()
+  const titulo = datos.titulo.trim()
+  const vence = datos.vence === '' ? null : datos.vence
+  if (titulo === '') return { ok: false, error: 'Escribí qué hay que hacer.' }
+  if (vence !== null && !FECHA.test(vence)) return { ok: false, error: 'La fecha no es válida.' }
+  let id: string
+  try {
+    id = await consultar(
+      crearTarea(principal, {
+        title: titulo.slice(0, 200),
+        partyId: null,
+        policyId: null,
+        serviceCaseId: null,
+        dueDate: vence,
+        assignedUserId: null,
+        comment: null,
+      }),
+    )
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('tarea: no se pudo crear', error)
+    return { ok: false, error: 'No se pudo crear la tarea. Probá de nuevo en un momento.' }
+  }
+  revalidatePath('/tareas')
+  if (!datos.agendar || vence === null) return { ok: true, id, aviso: 'Tarea creada a tu nombre.' }
+  const agenda = await consultar(agendarEnCalendar(principal, { que: 'TAREA', id, fecha: vence, hora: null, aviso: 1 })).catch(() => ({
+    estado: 'ERROR' as const,
+  }))
+  return {
+    ok: true,
+    id,
+    aviso:
+      agenda.estado === 'AGENDADO' || agenda.estado === 'ACTUALIZADO'
+        ? 'Tarea creada y guardada en tu Google Calendar.'
+        : `Tarea creada, pero no se guardó en Google Calendar. ${errorDeAgenda(agenda.estado)}`,
+  }
 }
 
 export interface PolizaParaElegir {

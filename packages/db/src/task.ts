@@ -50,6 +50,10 @@ export interface TaskSummary {
   readonly doneAt: string | null
   /** Lo que la persona que consulta tiene pendiente en la tarea por haber sido involucrada; `null` si nada. */
   readonly myPendingActions: string | null
+  /** Lo último que alguien escribió en la tarea: el comentario del alta o uno posterior. */
+  readonly lastNote: string | null
+  /** El agente que la creó por el MCP, si no la creó una persona. */
+  readonly agentName: string | null
 }
 
 /** Cuántas tareas encuentra cada pestaña de la pantalla Tareas. */
@@ -130,6 +134,8 @@ export interface NewTask {
 }
 
 interface SummaryRow {
+  readonly last_note: string | null
+  readonly agent_name: string | null
   readonly id: string
   readonly title: string
   readonly status: TaskStatus
@@ -175,6 +181,8 @@ const resumen = (row: SummaryRow): TaskSummary => ({
   updatedAt: row.updated_at,
   doneAt: row.done_at,
   myPendingActions: row.my_pending_actions,
+  lastNote: row.last_note,
+  agentName: row.agent_name,
 })
 
 const seleccion = (sql: QueryExecutor) => sql`
@@ -202,7 +210,12 @@ const seleccion = (sql: QueryExecutor) => sql`
     t.updated_at::text as updated_at,
     t.done_at::text as done_at,
     (select string_agg(a.description, ' · ' order by a.created_at, a.id) from task_action a
-      where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA') as my_pending_actions
+      where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA') as my_pending_actions,
+    (select e.body from task_event e
+      where e.task_id = t.id and e.kind in ('ALTA', 'COMENTARIO', 'ESTADO') and e.body is not null
+      order by e.created_at desc, e.id desc limit 1) as last_note,
+    (select o.agent_name from agent_operation o
+      where o.task_id = t.id and o.tool = 'crear_tarea' and o.outcome = 'CREATED' order by o.created_at limit 1) as agent_name
   from task t
   left join party pa on pa.id = t.party_id
   left join person_profile pp on pp.party_id = t.party_id

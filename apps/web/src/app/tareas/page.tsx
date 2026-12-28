@@ -23,17 +23,21 @@ import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Paginacion } from '@/app/_componentes/Paginacion'
-import { PersonaEnLista, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
-import { fechaDeHoy } from '@/lib/criterios'
+import { etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
+import { vencimientoDeFecha } from '@/app/gestiones/senales'
 import { paginar } from '@/app/renovaciones/filtros'
-import { fecha } from '@/lib/formato'
+import { fechaDeHoy } from '@/lib/criterios'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
+import { AltaRapida } from './AltaRapida'
+import { AvisosDeTareas } from './AvisosDeTareas'
 import { BarraDeFiltros } from './BarraDeFiltros'
-import { CasillaSemanal } from './CasillaSemanal'
-import { PARAMETROS_DE_FILTRO, agruparPorMesDeCierre, diaDeCierre, enlaceDeTareas, filtrarTareas, hayFiltros, leerFiltros } from './filtros'
+import { chipDeVencimiento } from './ChipDeVencimiento'
+import { FilaDeTarea } from './FilaDeTarea'
+import { agruparPorMesDeCierre, enlaceDeTareas, filtrarTareas, leerFiltros } from './filtros'
 import { NuevaTarea } from './NuevaTarea'
 import { PanelDeTarea } from './PanelDeTarea'
+import { SEGMENTOS, agruparPorFecha, atajosDeFecha, type Ver } from './senales'
 import { Tablero } from './Tablero'
 
 export const dynamic = 'force-dynamic'
@@ -43,7 +47,7 @@ const uno = (valor: string | string[] | undefined): string | undefined => (Array
 /** Las hechas sólo crecen: se traen las últimas cerradas, y si hay más se avisa. */
 const TOPE_DE_HECHAS = 2000
 
-type Pestana = 'todas' | 'mias' | 'asignaciones' | 'bloqueadas' | 'semana' | 'hechas'
+type Pestana = 'mias' | 'asignaciones' | 'equipo' | 'hechas'
 
 export default async function TareasPage({
   searchParams,
@@ -56,34 +60,32 @@ export default async function TareasPage({
   const pestana: Pestana =
     uno(parametros.hechas) === '1'
       ? 'hechas'
-      : uno(parametros.semana) === '1'
-      ? 'semana'
-      : uno(parametros.mias) === '1'
-        ? 'mias'
-        : uno(parametros.asignaciones) === '1'
-          ? 'asignaciones'
-          : uno(parametros.estado) === 'TRABADA'
-          ? 'bloqueadas'
-          : 'todas'
-  // En el tablero, «Mis tareas» es el filtro por defecto; «Todas» muestra las de todo el equipo.
-  const semanaDeTodos = pestana === 'semana' && uno(parametros.todas) === '1'
-  // La semana se ve como tablero; las demás pestañas, como lista, salvo que se elija otra vista.
-  // Las hechas, siempre como lista.
-  const vista =
-    pestana !== 'hechas' && (uno(parametros.vista) ?? (pestana === 'semana' ? 'tablero' : 'lista')) === 'tablero' ? 'tablero' : 'lista'
-  const filtros = leerFiltros(parametros)
+      : uno(parametros.asignaciones) === '1'
+        ? 'asignaciones'
+        : uno(parametros.equipo) === '1' || parte !== undefined
+          ? 'equipo'
+          : 'mias'
+  const abiertas = pestana === 'mias' || pestana === 'equipo'
+  const vista = abiertas && uno(parametros.vista) === 'tablero' ? 'tablero' : 'lista'
+  const leidos = leerFiltros(parametros)
+  // El responsable se elige sólo en Equipo; los filtros con número, donde se ven.
+  const filtros = {
+    ...leidos,
+    resp: pestana === 'equipo' ? leidos.resp : null,
+    ver: abiertas && !(pestana === 'mias' && leidos.ver === 'sin') ? leidos.ver : null,
+  }
+  const alcance = { onlyMine: pestana === 'mias', ...(parte === undefined ? {} : { partyId: parte }) }
   const abierta = uno(parametros.tarea)
-  const [lote, delaPestana, integrantes, conteo, detalle] = await consultar(
+  const [lote, delaPestana, semanaHechas, integrantes, conteo, detalle] = await consultar(
     Promise.all([
       latestBatch(principal),
       tareas(principal, {
-        onlyMine: pestana === 'mias' || (pestana === 'semana' && !semanaDeTodos),
+        ...alcance,
         ...(pestana === 'hechas' ? { onlyDone: true, limit: TOPE_DE_HECHAS } : {}),
         ...(pestana === 'asignaciones' ? { involved: true } : {}),
-        ...(pestana === 'semana' ? { weekly: true } : {}),
-        ...(pestana === 'bloqueadas' ? { status: 'TRABADA' as const } : {}),
-        ...(parte === undefined ? {} : { partyId: parte }),
       }),
+      // El tablero de la semana muestra también lo que ya se hizo.
+      vista === 'tablero' && filtros.ver === 'semana' ? tareas(principal, { ...alcance, weekly: true, status: 'HECHA' }) : Promise.resolve([]),
       integrantesDelEquipo(principal),
       conteoDeTareas(principal),
       abierta !== undefined && esUuid(abierta) ? tarea(principal, abierta) : Promise.resolve(null),
@@ -99,19 +101,21 @@ export default async function TareasPage({
           ]),
         )
   const hoy = fechaDeHoy()
-  const lista = filtrarTareas(delaPestana, filtros, hoy)
-  const filtrando = hayFiltros(filtros)
-  // En lista, de a 100 filas. El tablero muestra todas.
+  const buscadas = filtrarTareas(delaPestana, filtros)
+  const cuantas = (ver: Ver): number => buscadas.filter((t) => SEGMENTOS[ver].entra(t, hoy)).length
+  const { ver } = filtros
+  const lista = [
+    ...(ver === null ? buscadas : buscadas.filter((t) => SEGMENTOS[ver].entra(t, hoy))),
+    ...filtrarTareas(semanaHechas, filtros),
+  ]
   const pedida = Number(uno(parametros.pagina) ?? '1')
   const pagina = paginar(lista, Number.isInteger(pedida) && pedida > 0 ? pedida : 1)
   const enlaceDePagina = (n: number) => enlaceDeTareas(parametros, { pagina: n === 1 ? null : String(n), tarea: null })
   const abrir = (id: string) => enlaceDeTareas(parametros, { tarea: id })
   const cerrar = enlaceDeTareas(parametros, { tarea: null })
-  // Las pestañas cambian qué tareas se traen; la vista y los filtros se conservan.
-  const conservados = Object.fromEntries(['vista', ...PARAMETROS_DE_FILTRO].map((p) => [p, uno(parametros[p]) ?? null]))
-  // Estado y vencimiento no se llevan a Hechas ni se traen de ahí: allá no se pueden elegir.
+  // Al cambiar de pestaña se conservan la vista y lo buscado.
   const pestanaHref = (base: Readonly<Record<string, string>>) =>
-    enlaceDeTareas({}, { ...conservados, ...(pestana === 'hechas' || 'hechas' in base ? { est: null, vence: null } : {}), ...base })
+    enlaceDeTareas({}, { vista: uno(parametros.vista) ?? null, q: filtros.q, ...base })
   const etiquetas = etiquetasDeIntegrantes(integrantes)
   const porId = new Map(integrantes.map((i) => [i.userId, i]))
 
@@ -120,222 +124,188 @@ export default async function TareasPage({
       {etiqueta}
     </Link>
   )
-  const vistaHref = (v: 'lista' | 'tablero') => enlaceDeTareas(parametros, { vista: v, tarea: null })
+  const segmento = (etiqueta: string, cuenta: number, activo: boolean, valor: Ver | null) => (
+    <Link
+      key={etiqueta}
+      href={enlaceDeTareas(parametros, { ver: activo ? null : valor, tarea: null })}
+      scroll={false}
+      className={['segmento', activo ? 'segmento--activo' : '', cuenta === 0 && !activo ? 'segmento--cero' : ''].join(' ').trim()}
+      aria-current={activo ? 'true' : undefined}
+    >
+      {etiqueta} <span className="segmento__cuenta">{cuenta}</span>
+    </Link>
+  )
+  const fila = (t: TaskSummary) => (
+    <FilaDeTarea
+      key={t.id}
+      t={t}
+      hoy={hoy}
+      responsable={t.assignedUserId === null ? undefined : porId.get(t.assignedUserId)}
+      href={abrir(t.id)}
+      abierta={detalle?.id === t.id}
+      asignacion={pestana === 'asignaciones'}
+    />
+  )
+  const segmentos: readonly Ver[] = [
+    'hoy',
+    'alta',
+    'semana',
+    ...(pestana === 'equipo' ? ['sin' as const] : []),
+    ...(ver === 'bloqueadas' || cuantas('bloqueadas') > 0 ? ['bloqueadas' as const] : []),
+  ]
+  const resumen =
+    pestana === 'hechas'
+      ? `${String(lista.length)} ${lista.length === 1 ? 'hecha' : 'hechas'}`
+      : pestana === 'asignaciones'
+        ? `${String(lista.length)} ${lista.length === 1 ? 'tarea de otro donde te toca algo' : 'tareas de otros donde te toca algo'}`
+        : `${String(buscadas.length)} ${buscadas.length === 1 ? 'abierta' : 'abiertas'} · ${String(cuantas('hoy'))} para hoy`
 
   return (
-    <main
-      className={[
-        pestana === 'semana' || vista === 'tablero' ? 'envoltorio envoltorio--ancho' : 'envoltorio',
-        detalle === null ? '' : 'con-panel',
-      ].join(' ').trim()}
-    >
-      <Cabecera lote={lote} email={principal.email} />
+    <main className={`envoltorio envoltorio--ancho gestiones tareas${detalle === null ? '' : ' con-panel'}`}>
+      <AvisosDeTareas>
+        <Cabecera lote={lote} email={principal.email} />
 
-      <header className="encabezado">
-        <div>
-          <p className="antetitulo">Tareas</p>
-          <h1>
-            {pestana === 'semana' ? 'Tareas de la semana' : 'Tareas'} (
-            {filtrando ? `${String(lista.length)} de ${String(delaPestana.length)}` : lista.length})
-          </h1>
-        </div>
-        <div className="fila">
-          <NuevaTarea
-            origenes={PROSPECT_ORIGINS.map((o) => ({ valor: o, etiqueta: ORIGENES_DE_PROSPECTO[o] }))}
-            estados={TASK_STATUSES.map((e) => ({ valor: e, etiqueta: ESTADOS_DE_TAREA[e] }))}
-            prioridades={TASK_PRIORITIES.map((p) => ({ valor: p, etiqueta: PRIORIDADES_DE_TAREA[p] }))}
-            seguimientos={TASK_FOLLOW_UPS.map((f) => ({ valor: f, etiqueta: SEGUIMIENTOS_DE_TAREA[f] }))}
-            avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
-            integrantes={integrantes
-              .filter((i) => i.email !== principal.email)
-              .map((i) => ({ userId: i.userId, etiqueta: etiquetas.get(i) ?? i.name }))}
-          />
-        </div>
-      </header>
-      <nav className="pestanas" aria-label="Pestañas de tareas">
-        {enlace(`Todas (${String(conteo.todas)})`, pestana === 'todas' && parte === undefined, pestanaHref({}))}
-        {enlace(`Mis tareas (${String(conteo.mias)})`, pestana === 'mias', pestanaHref({ mias: '1' }))}
-        {enlace(`Asignaciones (${String(conteo.asignaciones)})`, pestana === 'asignaciones', pestanaHref({ asignaciones: '1' }))}
-        {enlace(`Bloqueadas (${String(conteo.bloqueadas)})`, pestana === 'bloqueadas', pestanaHref({ estado: 'TRABADA' }))}
-        {enlace(`Tareas de la semana (${String(conteo.semana)})`, pestana === 'semana', pestanaHref({ semana: '1' }))}
-        {enlace(`Hechas (${String(conteo.hechas)})`, pestana === 'hechas', pestanaHref({ hechas: '1' }))}
-      </nav>
+        <header className="encabezado">
+          <div>
+            <p className="antetitulo">Tareas</p>
+            <h1>Tareas</h1>
+            <p className="meta">{resumen}</p>
+          </div>
+          <div className="fila">
+            <NuevaTarea
+              origenes={PROSPECT_ORIGINS.map((o) => ({ valor: o, etiqueta: ORIGENES_DE_PROSPECTO[o] }))}
+              estados={TASK_STATUSES.map((e) => ({ valor: e, etiqueta: ESTADOS_DE_TAREA[e] }))}
+              prioridades={TASK_PRIORITIES.map((p) => ({ valor: p, etiqueta: PRIORIDADES_DE_TAREA[p] }))}
+              seguimientos={TASK_FOLLOW_UPS.map((f) => ({ valor: f, etiqueta: SEGUIMIENTOS_DE_TAREA[f] }))}
+              avisos={['', ...AVISOS_DE_AGENDA.map(String)].map((valor) => ({ valor, etiqueta: ETIQUETAS_DE_AVISO[valor] ?? valor }))}
+              integrantes={integrantes
+                .filter((i) => i.email !== principal.email)
+                .map((i) => ({ userId: i.userId, etiqueta: etiquetas.get(i) ?? i.name }))}
+            />
+          </div>
+        </header>
 
-      <div className="barra-tareas">
-        <BarraDeFiltros
-          integrantes={integrantes.map((i) => ({ valor: i.userId, etiqueta: etiquetas.get(i) ?? i.name }))}
-          prioridades={TASK_PRIORITIES.map((p) => ({ valor: p, etiqueta: PRIORIDADES_DE_TAREA[p] }))}
-          estados={TASK_STATUSES.filter((e) => e !== 'HECHA').map((e) => ({ valor: e, etiqueta: ESTADOS_DE_TAREA[e] }))}
-          conEstado={vista === 'lista' && pestana !== 'hechas'}
-          conVencimiento={pestana !== 'hechas'}
-        />
-        {pestana === 'hechas' ? null : (
-          <nav className="vistas" aria-label="Cómo ver las tareas">
-            <Link href={vistaHref('lista')} aria-current={vista === 'lista' ? 'page' : undefined}>
-              Lista
-            </Link>
-            <Link href={vistaHref('tablero')} aria-current={vista === 'tablero' ? 'page' : undefined}>
-              Tablero
-            </Link>
-          </nav>
-        )}
-      </div>
-
-      {pestana === 'semana' ? (
-        <nav className="chips" aria-label="Qué tareas de la semana mostrar" style={{ margin: '0 0 14px' }}>
-          <Link
-            href={enlaceDeTareas(parametros, { todas: null, tarea: null })}
-            className={semanaDeTodos ? 'chip' : 'chip chip--activo'}
-            aria-current={semanaDeTodos ? undefined : 'page'}
-          >
-            Mis tareas
-          </Link>
-          <Link
-            href={enlaceDeTareas(parametros, { todas: '1', tarea: null })}
-            className={semanaDeTodos ? 'chip chip--activo' : 'chip'}
-            aria-current={semanaDeTodos ? 'page' : undefined}
-          >
-            Todas
-          </Link>
+        <nav className="pestanas" aria-label="Tareas">
+          {enlace(`Mis tareas (${String(conteo.mias)})`, pestana === 'mias', pestanaHref({}))}
+          {enlace(`Asignaciones (${String(conteo.asignaciones)})`, pestana === 'asignaciones', pestanaHref({ asignaciones: '1' }))}
+          {enlace(`Equipo (${String(conteo.todas)})`, pestana === 'equipo' && parte === undefined, pestanaHref({ equipo: '1' }))}
+          {enlace(`Hechas (${String(conteo.hechas)})`, pestana === 'hechas', pestanaHref({ hechas: '1' }))}
         </nav>
-      ) : null}
-      {parte === undefined ? null : <p className="meta">Mostrando las tareas de un cliente.</p>}
-      {pestana === 'hechas' && conteo.hechas > delaPestana.length ? (
-        <p className="meta">
-          Se muestran las últimas {delaPestana.length} tareas cerradas de {conteo.hechas}.
-        </p>
-      ) : null}
 
-      {lista.length === 0 ? (
-        <p className="estado">
-          {filtrando
-            ? 'Ninguna tarea coincide con los filtros.'
-            : pestana === 'semana'
-              ? 'No hay tareas de la semana. Tildá «Tarea de la semana» en Mis tareas o en el panel de una tarea.'
-              : pestana === 'asignaciones'
-                ? 'No tenés acciones pendientes en tareas de otros.'
-                : pestana === 'hechas'
-                  ? 'Todavía no hay tareas hechas.'
-                  : 'No hay tareas para mostrar.'}
-        </p>
-      ) : vista === 'tablero' ? (
-        <Tablero
-          key={lista.map((t) => `${t.id}:${t.status}`).join(',')}
-          tareas={lista}
-          nombres={ESTADOS_DE_TAREA}
-          prioridades={PRIORIDADES_DE_TAREA}
-          hoy={hoy}
-          integrantes={Object.fromEntries(integrantes.map((i) => [i.userId, i]))}
-          enlaces={Object.fromEntries(lista.map((t) => [t.id, abrir(t.id)]))}
-          abierta={detalle?.id ?? null}
-        />
-      ) : pestana === 'hechas' ? (
-        <>
-          <div className="desborde">
-            <table className="tabla-tareas">
-              <thead>
-                <tr>
-                  <th>Tarea</th>
-                  <th>Cliente</th>
-                  <th>Prioridad</th>
-                  <th>Responsable</th>
-                  <th>Cerrada</th>
-                </tr>
-              </thead>
-              {agruparPorMesDeCierre(pagina.filas).map((mes) => (
-                <tbody key={mes.clave}>
-                  <tr className="fila-de-grupo">
-                    <th colSpan={5} scope="colgroup">
-                      {mes.etiqueta}
-                    </th>
-                  </tr>
-                  {mes.tareas.map((t) => (
-                    <tr key={t.id} className={detalle?.id === t.id ? 'fila--abierta' : undefined}>
-                      <td>
-                        <Link href={abrir(t.id)} scroll={false} aria-current={detalle?.id === t.id ? 'true' : undefined}>
-                          {t.title}
-                        </Link>
-                      </td>
-                      <td>{t.partyId === null ? '—' : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}</td>
-                      <td>{t.priority === null ? '—' : PRIORIDADES_DE_TAREA[t.priority]}</td>
-                      <td>
-                        {t.assignedUserId === null ? (
-                          '—'
-                        ) : (
-                          <PersonaEnLista integrante={porId.get(t.assignedUserId)} reemplazo={t.assignedName ?? 'integrante dado de baja'} />
-                        )}
-                      </td>
-                      <td>{t.doneAt === null ? '—' : diaDeCierre(t.doneAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              ))}
-            </table>
-          </div>
-          <Paginacion {...pagina} total={lista.length} enlace={enlaceDePagina} />
-        </>
-      ) : (
-        <>
-          <div className="desborde">
-            <table className="tabla-tareas">
-              <thead>
-                <tr>
-                  <th>Tarea</th>
-                  {pestana === 'asignaciones' ? <th>Qué tenés que hacer</th> : null}
-                  <th>Cliente</th>
-                  <th>Estado</th>
-                  <th>Prioridad</th>
-                  <th>Responsable</th>
-                  <th>Vence</th>
-                  {pestana === 'mias' ? <th>Tarea de la semana</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {pagina.filas.map((t: TaskSummary) => (
-                  <tr key={t.id} className={detalle?.id === t.id ? 'fila--abierta' : undefined}>
-                    <td>
-                      <Link href={abrir(t.id)} scroll={false} aria-current={detalle?.id === t.id ? 'true' : undefined}>
-                        {t.title}
-                      </Link>
-                      {t.serviceCaseTitle === null ? null : <span className="meta"> · {t.serviceCaseTitle}</span>}
-                    </td>
-                    {pestana === 'asignaciones' ? <td style={{ whiteSpace: 'pre-wrap' }}>{t.myPendingActions}</td> : null}
-                    <td>{t.partyId === null ? '—' : <Link href={`/parte/${t.partyId}`}>{t.partyName ?? 'sin nombre'}</Link>}</td>
-                    <td className={t.status === 'TRABADA' ? 'pendiente' : undefined}>{ESTADOS_DE_TAREA[t.status]}</td>
-                    <td>{t.priority === null ? '—' : PRIORIDADES_DE_TAREA[t.priority]}</td>
-                    <td>
-                      {t.assignedUserId === null ? (
-                        '—'
-                      ) : (
-                        <PersonaEnLista integrante={porId.get(t.assignedUserId)} reemplazo={t.assignedName ?? 'integrante dado de baja'} />
-                      )}
-                    </td>
-                    <td className={t.dueDate !== null && t.dueDate < hoy && t.status !== 'HECHA' ? 'pendiente' : undefined}>
-                      {fecha(t.dueDate)}
-                    </td>
-                    {pestana === 'mias' ? (
-                      <td>
-                        <CasillaSemanal key={String(t.weekly)} tarea={t.id} semanal={t.weekly} />
-                      </td>
-                    ) : null}
-                  </tr>
+        <div className="barra-tablero">
+          {abiertas ? (
+            <nav className="segmentos" aria-label="Para atender">
+              {segmento('Todas', buscadas.length, ver === null, null)}
+              {segmentos.map((s) => segmento(SEGMENTOS[s].etiqueta, cuantas(s), ver === s, s))}
+            </nav>
+          ) : null}
+          <div className="barra-siniestro__grupo">
+            <BarraDeFiltros
+              integrantes={pestana === 'equipo' ? integrantes.map((i) => ({ valor: i.userId, etiqueta: etiquetas.get(i) ?? i.name })) : null}
+            />
+            {abiertas ? (
+              <nav className="segmentos" aria-label="Cómo ver las tareas">
+                {(['lista', 'tablero'] as const).map((v) => (
+                  <Link
+                    key={v}
+                    href={enlaceDeTareas(parametros, { vista: v === 'lista' ? null : v, tarea: null })}
+                    className={vista === v ? 'segmento segmento--activo' : 'segmento'}
+                    aria-current={vista === v ? 'true' : undefined}
+                  >
+                    {v === 'lista' ? 'Lista' : 'Tablero'}
+                  </Link>
                 ))}
-              </tbody>
-            </table>
+              </nav>
+            ) : null}
           </div>
-          <Paginacion {...pagina} total={lista.length} enlace={enlaceDePagina} />
-        </>
-      )}
+        </div>
 
-      {detalle === null ? null : (
-        <PanelDeTarea
-          key={detalle.id}
-          tarea={detalle}
-          integrantes={responsablesDelPanel}
-          gestiones={gestionesDelPanel}
-          cerrar={cerrar}
-        />
-      )}
+        {abiertas && parte === undefined ? (
+          <AltaRapida atajos={atajosDeFecha(hoy)} abrir={enlaceDeTareas(parametros, { tarea: 'ID' }).replace(/ID$/, '')} />
+        ) : null}
+        {parte === undefined ? null : (
+          <p className="meta">
+            Mostrando las tareas de un cliente. <Link href="/tareas?equipo=1">Ver todas</Link>
+          </p>
+        )}
+        {pestana === 'hechas' && conteo.hechas > delaPestana.length ? (
+          <p className="meta">
+            Se muestran las últimas {delaPestana.length} tareas cerradas de {conteo.hechas}.
+          </p>
+        ) : null}
+
+        {lista.length === 0 ? (
+          <p className="estado">
+            {filtros.q !== ''
+              ? `Ninguna tarea con «${filtros.q}».`
+              : ver === 'semana'
+                ? 'No hay tareas de la semana. Se marcan en los datos de cada tarea.'
+                : ver !== null || filtros.resp !== null
+                  ? 'Ninguna tarea con este filtro.'
+                  : pestana === 'asignaciones'
+                    ? 'No tenés asignaciones pendientes en tareas de otros.'
+                    : pestana === 'hechas'
+                      ? 'Todavía no hay tareas hechas.'
+                      : pestana === 'mias'
+                        ? 'No tenés tareas abiertas.'
+                        : 'No hay tareas abiertas.'}
+          </p>
+        ) : vista === 'tablero' ? (
+          <Tablero
+            key={lista.map((t) => `${t.id}:${t.status}`).join(',')}
+            tareas={lista}
+            nombres={ESTADOS_DE_TAREA}
+            vencimientos={Object.fromEntries(
+              lista.flatMap((t) => (t.dueDate === null ? [] : [[t.id, chipDeVencimiento(vencimientoDeFecha(t.dueDate, hoy))]])),
+            )}
+            integrantes={Object.fromEntries(integrantes.map((i) => [i.userId, i]))}
+            enlaces={Object.fromEntries(lista.map((t) => [t.id, abrir(t.id)]))}
+            abierta={detalle?.id ?? null}
+          />
+        ) : pestana === 'hechas' ? (
+          <>
+            {agruparPorMesDeCierre(pagina.filas).map((mes) => (
+              <section key={mes.clave}>
+                <h2 className="grupo-de-tareas">
+                  {mes.etiqueta} <span>{mes.tareas.length}</span>
+                </h2>
+                <ul className="lista-gestiones">{mes.tareas.map(fila)}</ul>
+              </section>
+            ))}
+            <Paginacion {...pagina} total={lista.length} enlace={enlaceDePagina} />
+          </>
+        ) : (
+          agruparPorFecha(lista, hoy).map((g) =>
+            g.clave === 'DESPUES' ? (
+              <details key={g.clave} className="grupo-plegado">
+                <summary className="grupo-de-tareas">
+                  {g.etiqueta} <span>{g.tareas.length}</span>
+                </summary>
+                <ul className="lista-gestiones">{g.tareas.map(fila)}</ul>
+              </details>
+            ) : (
+              <section key={g.clave}>
+                <h2 className="grupo-de-tareas">
+                  {g.etiqueta} <span>{g.tareas.length}</span>
+                </h2>
+                <ul className="lista-gestiones">{g.tareas.map(fila)}</ul>
+              </section>
+            ),
+          )
+        )}
+
+        {detalle === null ? null : (
+          <PanelDeTarea
+            key={detalle.id}
+            tarea={detalle}
+            equipo={integrantes}
+            integrantes={responsablesDelPanel}
+            gestiones={gestionesDelPanel}
+            hoy={hoy}
+            cerrar={cerrar}
+          />
+        )}
+      </AvisosDeTareas>
     </main>
   )
 }

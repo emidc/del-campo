@@ -13,7 +13,7 @@ import { cifrar } from '../correo/cifrado.ts'
 import { PERMISO_DE_CALENDAR, PERMISO_DE_DRIVE, PERMISO_DE_GMAIL } from '../correo/config.ts'
 import { PermisoRevocado } from '../correo/gmail.ts'
 import type { Principal } from '../session/admission.ts'
-import { agendarCon, estadoEnCalendarCon, quitarDeCalendarCon, type DependenciasDeAgenda } from './agendar.ts'
+import { agendarCon, estadoEnCalendarCon, moverEnCalendarCon, quitarDeCalendarCon, type DependenciasDeAgenda } from './agendar.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 if (databaseUrl === undefined || databaseUrl === '') {
@@ -86,7 +86,14 @@ class CalendarDePrueba implements Calendar {
 
   buscar(clave: string): Promise<EventoAgendado | null> {
     if (this.falla !== null) return Promise.reject(this.falla)
-    return Promise.resolve(this.eventos.has(clave) ? { id: `ev-${clave}`, enlace: `https://calendar.google.com/ev-${clave}` } : null)
+    return Promise.resolve(this.eventos.has(clave) ? { id: `ev-${clave}`, enlace: `https://calendar.google.com/ev-${clave}`, fecha: this.eventos.get(clave)?.fecha ?? null, hora: this.eventos.get(clave)?.hora ?? null } : null)
+  }
+
+  mover(idDelEvento: string, fecha: string): Promise<void> {
+    const clave = idDelEvento.replace(/^ev-/, '')
+    const evento = this.eventos.get(clave)
+    if (evento !== undefined) this.eventos.set(clave, { ...evento, fecha })
+    return Promise.resolve()
   }
 
   borrar(idDelEvento: string): Promise<void> {
@@ -133,6 +140,24 @@ describe('Agendar en Google Calendar', () => {
       assert.equal(segundo.estado, 'ACTUALIZADO')
       assert.equal(calendar.eventos.size, 1)
       assert.equal(calendar.eventos.get(`tarea:${m.tarea}`)?.hora, '10:30')
+    })
+  })
+
+  it('si cambia el vencimiento, corre el evento que estaba en ese día y deja el que se agendó para otro', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const calendar = new CalendarDePrueba()
+      const deps = dependencias(tx, calendar)
+      const dia = () => calendar.eventos.get(`tarea:${m.tarea}`)
+
+      assert.equal(await moverEnCalendarCon(deps, principal(VGV), m.tarea, '2026-12-20', '2026-12-23'), false, 'sin agendar no hay qué mover')
+      await agendarCon(deps, principal(VGV), { que: 'TAREA', id: m.tarea, fecha: '2026-12-20', hora: '10:30', aviso: 1 })
+      assert.equal(await moverEnCalendarCon(deps, principal(VGV), m.tarea, '2026-12-20', '2026-12-23'), true)
+      assert.deepEqual([dia()?.fecha, dia()?.hora], ['2026-12-23', '10:30'])
+      assert.equal(await moverEnCalendarCon(deps, principal(VGV), m.tarea, '2026-12-20', '2026-12-28'), false, 'está en otro día')
+      assert.equal(dia()?.fecha, '2026-12-23')
+      calendar.falla = new Error('Google caído')
+      assert.equal(await moverEnCalendarCon(deps, principal(VGV), m.tarea, '2026-12-23', '2026-12-28'), false)
     })
   })
 
@@ -193,6 +218,8 @@ describe('Agendar en Google Calendar', () => {
       assert.deepEqual(await estadoEnCalendarCon(deps, principal(VGV), 'TAREA', m.tarea), {
         estado: 'AGENDADO',
         enlace: `https://calendar.google.com/ev-tarea:${m.tarea}`,
+        fecha: '2026-12-20',
+        hora: null,
       })
       // Sin permiso de Calendar no se sabe: se ofrece agendar.
       assert.deepEqual(await estadoEnCalendarCon(deps, principal(MJC), 'TAREA', m.tarea), { estado: 'SIN_AGENDAR' })

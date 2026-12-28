@@ -2,82 +2,47 @@
 // se pueda compartir y sobreviva a recargar; se aplican sobre la lista que ya trajo la
 // pestaña, que para un equipo de ocho personas es chica.
 
-import type { TaskPriority, TaskStatus, TaskSummary } from '@del-campo/api'
+import type { TaskSummary } from '@del-campo/api'
+
+import { SEGMENTOS, type Ver } from './senales.ts'
 
 export type Parametros = Readonly<Record<string, string | string[] | undefined>>
-
-export type Vencimiento = 'vencidas' | 'semana' | 'sin'
 
 export interface Filtros {
   /** Texto en el título, el cliente, la gestión o la póliza. */
   readonly q: string
-  /** Un integrante por id, o `nadie` para las que no tienen responsable. */
+  /** Un integrante por id. */
   readonly resp: string | null
-  readonly prio: TaskPriority | 'sin' | null
-  readonly vence: Vencimiento | null
-  readonly est: TaskStatus | null
+  /** El filtro con número elegido: «Para hoy», «Prioridad alta»… */
+  readonly ver: Ver | null
 }
-
-/** Los parámetros que son filtros: los que se borran con «Limpiar filtros». */
-export const PARAMETROS_DE_FILTRO = ['q', 'resp', 'prio', 'vence', 'est'] as const
-
-const PRIORIDADES = ['ALTA', 'MEDIA', 'BAJA', 'sin'] as const
-const VENCIMIENTOS = ['vencidas', 'semana', 'sin'] as const
-const ESTADOS = ['PENDIENTE', 'EN_CURSO', 'TRABADA', 'EN_REVISION', 'HECHA'] as const
 
 const uno = (valor: string | string[] | undefined): string => {
   const crudo = Array.isArray(valor) ? valor[0] : valor
   return crudo === undefined ? '' : crudo.trim()
 }
 
-const entre = <T extends string>(valores: readonly T[], valor: string): T | null =>
-  (valores as readonly string[]).includes(valor) ? (valor as T) : null
-
 export const leerFiltros = (parametros: Parametros): Filtros => {
   const resp = uno(parametros.resp)
+  const ver = uno(parametros.ver)
   return {
     q: uno(parametros.q).slice(0, 80),
     resp: resp === '' ? null : resp,
-    prio: entre(PRIORIDADES, uno(parametros.prio)),
-    vence: entre(VENCIMIENTOS, uno(parametros.vence)),
-    est: entre(ESTADOS, uno(parametros.est)),
+    ver: Object.hasOwn(SEGMENTOS, ver) ? (ver as Ver) : null,
   }
 }
-
-export const hayFiltros = (f: Filtros): boolean =>
-  f.q !== '' || f.resp !== null || f.prio !== null || f.vence !== null || f.est !== null
 
 /** Sin mayúsculas ni tildes: «gestion» encuentra «Gestión». */
 const normalizar = (texto: string): string =>
   texto.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-const sumarDias = (iso: string, dias: number): string => {
-  const d = new Date(`${iso}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + dias)
-  return d.toISOString().slice(0, 10)
-}
-
-export const filtrarTareas = (lista: readonly TaskSummary[], f: Filtros, hoy: string): TaskSummary[] => {
+/** Lo buscado y el responsable. Los filtros con número se cuentan y se aplican sobre esto. */
+export const filtrarTareas = (lista: readonly TaskSummary[], f: Pick<Filtros, 'q' | 'resp'>): TaskSummary[] => {
   const buscado = normalizar(f.q)
-  const enUnaSemana = sumarDias(hoy, 7)
   return lista.filter((t) => {
-    if (buscado !== '') {
-      const donde = [t.title, t.partyName, t.serviceCaseTitle, t.policyNumber].filter((v) => v !== null).join(' ')
-      if (!normalizar(donde).includes(buscado)) return false
-    }
-    if (f.resp === 'nadie' ? t.assignedUserId !== null : f.resp !== null && t.assignedUserId !== f.resp) return false
-    if (f.prio === 'sin' ? t.priority !== null : f.prio !== null && t.priority !== f.prio) return false
-    if (f.est !== null && t.status !== f.est) return false
-    switch (f.vence) {
-      case 'vencidas':
-        return t.dueDate !== null && t.dueDate < hoy && t.status !== 'HECHA'
-      case 'semana':
-        return t.dueDate !== null && t.dueDate >= hoy && t.dueDate <= enUnaSemana
-      case 'sin':
-        return t.dueDate === null
-      case null:
-        return true
-    }
+    if (f.resp !== null && t.assignedUserId !== f.resp) return false
+    const donde = [t.title, t.partyName, t.serviceCaseTitle, t.policyNumber].filter((v) => v !== null).join(' ')
+    return normalizar(donde).includes(buscado)
   })
 }
 

@@ -12,7 +12,7 @@ import { IconoCheck, IconoCruz, IconoLapiz } from './Iconos'
 import { LARGO_MAXIMO_DE_NOMBRE, decidirNombre } from './titulo-editable'
 
 export type Resultado =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly aviso?: string }
   | { readonly ok: false; readonly error: string; readonly siguiente?: number }
   | null
 export type Accion = (previo: Resultado, form: FormData) => Promise<Resultado>

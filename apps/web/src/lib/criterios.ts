@@ -19,7 +19,10 @@ const texto = (valor: ValorDeParametro): string => {
   return crudo === undefined ? '' : crudo.trim()
 }
 
-export const fechaDeHoy = (): string => new Date().toISOString().slice(0, 10)
+const DIA_DE_MENDOZA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Mendoza', dateStyle: 'short' })
+
+/** El día de hoy en Mendoza, `YYYY-MM-DD`: a las 22 h todavía es hoy, aunque en UTC ya sea mañana. */
+export const fechaDeHoy = (ahora: Date = new Date()): string => DIA_DE_MENDOZA.format(ahora)
 
 export interface Valores {
   readonly nombre: string

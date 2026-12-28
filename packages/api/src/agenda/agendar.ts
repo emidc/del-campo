@@ -2,9 +2,10 @@
 // pronunciarse sobre un siniestro (30 días de recibida la documentación, art. 56 de la Ley
 // de Seguros 17.418). Va al calendario de quien toca el botón, con su permiso (D-0092). Si
 // ya estaba agendado, se actualiza el mismo evento: Broker OS lo encuentra por una propiedad
-// privada, así que volver a tocar el botón nunca duplica. Broker OS no lee el calendario ni
-// lo sincroniza: si alguien mueve el evento en Calendar, queda como lo dejó. Sólo lo busca
-// por esa propiedad, para mostrar en la ficha si ya está agendado, y lo borra si se pide.
+// privada, así que volver a tocar el botón nunca duplica. Si cambia el vencimiento de una
+// tarea, el evento se corre con ella. Al revés no: si alguien mueve el evento en Calendar,
+// queda como lo dejó. Broker OS sólo lo busca por esa propiedad, para mostrar en la ficha si
+// ya está agendado, y lo borra si se pide.
 
 import { TIPOS_DE_EVENTO, getServiceCase, getTask, getTeamEvent } from '@del-campo/db'
 
@@ -183,7 +184,7 @@ export const agendarCon = async (deps: DependenciasDeAgenda, principal: Principa
 
 export type EstadoEnCalendar =
   /** Está en el calendario de quien consulta. */
-  | { readonly estado: 'AGENDADO'; readonly enlace: string }
+  | { readonly estado: 'AGENDADO'; readonly enlace: string; readonly fecha: string | null; readonly hora: string | null }
   /** No está, o no se puede saber (sin Gmail conectado, sin permiso, Google caído): se ofrece agendar. */
   | { readonly estado: 'SIN_AGENDAR' }
 
@@ -194,11 +195,30 @@ export const estadoEnCalendarCon = async (deps: DependenciasDeAgenda, principal:
   // Es sólo una lectura: si Google falla no se marca la casilla para reconectar; eso lo hace agendar o borrar.
   try {
     const r = await (await listo.calendar()).buscar(listo.contenido.clave)
-    return r === null ? { estado: 'SIN_AGENDAR' } : { estado: 'AGENDADO', enlace: r.enlace }
+    return r === null ? { estado: 'SIN_AGENDAR' } : { estado: 'AGENDADO', enlace: r.enlace, fecha: r.fecha, hora: r.hora }
   } catch (error) {
     console.error(`[agenda] no se consultó: ${motivoDe(error)}`)
     return { estado: 'SIN_AGENDAR' }
   }
+}
+
+/**
+ * Cambió el vencimiento de una tarea: si estaba agendada para el día en que vencía, el evento
+ * se corre al nuevo. Si se agendó para otro día, a propósito, no se toca. Sólo en el
+ * calendario de quien hace el cambio. Nunca falla: el vencimiento ya quedó guardado.
+ */
+export const moverEnCalendarCon = async (deps: DependenciasDeAgenda, principal: Principal, id: string, antes: string, ahora: string): Promise<boolean> => {
+  if (antes === ahora || !FECHA.test(ahora)) return false
+  const listo = await prepararCon(deps, principal, 'TAREA', id)
+  if (listo.fallo !== null) return false
+  const r = await conGoogle(deps, listo.casilla, 'movió', async () => {
+    const calendar = await listo.calendar()
+    const existente = await calendar.buscar(listo.contenido.clave)
+    if (existente?.fecha !== antes) return false
+    await calendar.mover(existente.id, ahora)
+    return true
+  })
+  return r === true
 }
 
 export type ResultadoDeQuitar = { readonly estado: 'BORRADO' } | { readonly estado: FalloDeAgenda }

@@ -135,6 +135,8 @@ describe('tareas (0017)', () => {
       assert.equal(nueva.status, 'PENDIENTE')
       assert.equal(nueva.assignedToMe, true)
       assert.equal(nueva.partyName, 'Ana Sintética')
+      assert.equal(nueva.lastNote, 'La empresa lo pidió por teléfono')
+      assert.equal(nueva.agentName, null)
 
       await changeTaskStatus(tx, id, 'TRABADA', 'Falta el CUIT')
       assert.deepEqual((await listTasks(tx, { status: 'TRABADA' })).map((t) => t.id), [id])
