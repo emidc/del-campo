@@ -23,6 +23,11 @@ import {
   getTask,
   involveInTask,
   listTaskAssignees,
+  listTaskAssignments,
+  removeTaskAction,
+  reopenTaskAction,
+  setTaskActionOutcome,
+  setTaskParty,
   listTasks,
   listTeamMembers,
   renameTask,
@@ -290,11 +295,10 @@ describe('tareas (0017)', () => {
       assert.ok(antes)
       assert.deepEqual(antes.actions.map((a) => [a.description, a.status, a.assignedToMe]), [['Pedir la inspección del vehículo', 'PENDIENTE', true]])
       // Asignaciones: op2 la ve con su acción pendiente, y el conteo coincide con la lista.
-      const asignadas = await listTasks(tx, { involved: true })
-      assert.deepEqual(asignadas.map((x) => [x.id, x.myPendingActions]), [[id, 'Pedir la inspección del vehículo']])
+      assert.deepEqual((await listTaskAssignments(tx)).map((x) => [x.taskId, x.description, x.partyName]), [[id, 'Pedir la inspección del vehículo', 'Ana Sintética']])
       assert.equal((await countTasks(tx)).asignaciones, 1)
       await completeTaskAction(tx, accion)
-      assert.deepEqual(await listTasks(tx, { involved: true }), [])
+      assert.deepEqual((await listTaskAssignments(tx)).map((x) => x.status), ['HECHA'])
       assert.equal((await countTasks(tx)).asignaciones, 0)
 
       const t = await getTask(tx, id)
@@ -307,8 +311,64 @@ describe('tareas (0017)', () => {
       assert.equal(t.assignedEmail, 'op@sintetico.test')
       assert.deepEqual(
         t.events.filter((e) => e.kind === 'ACCION').map((e) => e.body),
-        ['Involucró a op2@sintetico.test: Pedir la inspección del vehículo', 'Hizo: Pedir la inspección del vehículo'],
+        ['Le asignó a op2@sintetico.test: Pedir la inspección del vehículo', 'Hizo: Pedir la inspección del vehículo'],
       )
+    })
+  })
+
+  it('una asignación tiene fecha y cómo quedó; la reabre quien la hizo y la quita quien la pidió (0072)', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const rechaza = async (accion: () => Promise<unknown>, motivo: RegExp) => {
+        await tx`savepoint s1`
+        await assert.rejects(accion(), motivo)
+        await tx`rollback to savepoint s1`
+      }
+      await como(tx, m.op)
+      const id = await createTask(tx, {
+        title: 'Visita a la obra', partyId: m.cliente, policyId: null, serviceCaseId: null,
+        dueDate: null, assignedUserId: null, comment: null,
+      })
+      const accion = await involveInTask(tx, id, m.op2, 'Confirmar el horario', '2026-12-29')
+      const otra = await involveInTask(tx, id, m.admin, 'Imprimir la póliza')
+      const [pedida] = await listTaskAssignments(tx)
+      assert.deepEqual([pedida?.dueDate, pedida?.requestedByMe, pedida?.assignedToMe], ['2026-12-29', true, false])
+
+      await como(tx, m.op2)
+      await rechaza(() => removeTaskAction(tx, otra), /no la pediste/)
+      await completeTaskAction(tx, accion)
+      await setTaskActionOutcome(tx, accion, 'A las 9')
+      assert.deepEqual((await getTask(tx, id))?.assignees.map((a) => [a.userId, a.done]), [[m.op2, true], [m.admin, false]])
+      assert.equal((await listTaskAssignments(tx))[0]?.outcome, 'A las 9')
+
+      await como(tx, m.op)
+      await rechaza(() => reopenTaskAction(tx, accion), /no es tuya/)
+      await rechaza(() => removeTaskAction(tx, accion), /ya está hecha/)
+      await removeTaskAction(tx, otra)
+      assert.deepEqual((await getTask(tx, id))?.actions.map((a) => a.id), [accion])
+
+      await como(tx, m.op2)
+      await reopenTaskAction(tx, accion)
+      const [vuelta] = await listTaskAssignments(tx)
+      assert.deepEqual([vuelta?.status, vuelta?.outcome], ['PENDIENTE', null])
+      await changeTaskStatus(tx, id, 'HECHA', null)
+      assert.deepEqual(await listTaskAssignments(tx), [], 'lo pendiente de una tarea hecha ya no se pide')
+    })
+  })
+
+  it('a una tarea creada sin cliente se le puede cargar uno, una sola vez (0072)', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await como(tx, m.op)
+      const id = await createTask(tx, {
+        title: 'Llamar', partyId: null, policyId: null, serviceCaseId: null,
+        dueDate: null, assignedUserId: null, comment: null,
+      })
+      await setTaskParty(tx, id, m.cliente)
+      const t = await getTask(tx, id)
+      assert.equal(t?.partyName, 'Ana Sintética')
+      assert.equal(t.events.at(-1)?.body, 'Cliente: Ana Sintética')
+      await assert.rejects(setTaskParty(tx, id, m.cliente), /ya tiene cliente/)
     })
   })
 

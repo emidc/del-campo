@@ -16,6 +16,7 @@ export function BarraDeTarea({
   nombres,
   vence,
   cerrada,
+  sinHacer,
   cerrar,
 }: {
   readonly id: string
@@ -25,6 +26,8 @@ export function BarraDeTarea({
   readonly vence: { readonly clase: string; readonly texto: string }
   /** El día en que se cerró, si está hecha. */
   readonly cerrada: string | null
+  /** Cuántas de sus asignaciones siguen pendientes. */
+  readonly sinHacer: number
   /** A dónde ir al marcarla hecha: la lista sin el panel. */
   readonly cerrar?: string
 }) {
@@ -37,7 +40,7 @@ export function BarraDeTarea({
     if (enCurso || hacia === estado) return
     iniciar(async () => {
       setVisto(hacia)
-      const pudo = await pasarA(id, estado, hacia)
+      const pudo = await pasarA(id, estado, hacia, sinHacer)
       if (pudo && hacia === 'HECHA' && cerrar !== undefined) router.replace(cerrar, { scroll: false })
     })
   }

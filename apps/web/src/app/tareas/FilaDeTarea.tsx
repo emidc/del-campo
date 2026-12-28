@@ -4,7 +4,7 @@
 import type { TaskSummary, TeamMemberProfile } from '@del-campo/api'
 import Link from 'next/link'
 
-import { IconoReloj } from '@/app/_componentes/Iconos'
+import { IconoLista, IconoReloj } from '@/app/_componentes/Iconos'
 import { Retrato } from '@/app/_componentes/Retrato'
 
 import { chipDeVencimiento } from './ChipDeVencimiento'
@@ -15,31 +15,30 @@ import { urgenciaDeTarea, vencimientoDeTarea } from './senales'
 export function FilaDeTarea({
   t,
   hoy,
-  responsable,
+  equipo,
   href,
-  abierta,
-  asignacion = false,
+  abierta = false,
 }: {
   readonly t: TaskSummary
   readonly hoy: string
-  readonly responsable: TeamMemberProfile | undefined
+  readonly equipo: readonly TeamMemberProfile[]
   readonly href: string
-  readonly abierta: boolean
-  /** En Asignaciones: muestra qué parte te toca, y no se marca hecha la tarea de otro. */
-  readonly asignacion?: boolean
+  readonly abierta?: boolean
 }) {
   const hecha = t.status === 'HECHA'
+  const responsable = equipo.find((i) => i.userId === t.assignedUserId)
+  const partes = t.assignees.length
+  const listas = t.assignees.filter((a) => a.done).length
   const vence = vencimientoDeTarea(t, hoy)
   const chip = chipDeVencimiento(vence)
   const nombre = responsable?.name ?? t.assignedName
   const detalle = [t.policyNumber === null ? null : `Póliza ${t.policyNumber}`, t.serviceCaseTitle].filter((x) => x !== null)
-  const texto = asignacion ? t.myPendingActions : t.lastNote
   return (
     <li
-      className={['fila-gestion', 'fila-tarea', asignacion ? 'fila-tarea--sin-circulo' : '', hecha ? 'fila-gestion--cerrada' : '', abierta ? 'fila-tarea--abierta' : ''].join(' ').replace(/ +/g, ' ').trim()}
+      className={`fila-gestion fila-tarea${hecha ? ' fila-gestion--cerrada' : ''}${abierta ? ' fila-tarea--abierta' : ''}`}
       data-urgencia={urgenciaDeTarea(t, hoy) ?? undefined}
     >
-      {asignacion ? null : <MarcarHecha id={t.id} titulo={t.title} estado={t.status} />}
+      <MarcarHecha id={t.id} titulo={t.title} estado={t.status} sinHacer={partes - listas} />
       <div className="fila-gestion__texto">
         <Link href={href} scroll={false} className="fila-gestion__titulo" aria-current={abierta ? 'true' : undefined}>
           {t.title}
@@ -48,12 +47,7 @@ export function FilaDeTarea({
           <strong>{t.partyId === null ? 'Interna, sin cliente' : (t.partyName ?? 'Sin nombre')}</strong>
           {detalle.map((d) => ` · ${d}`).join('')}
         </p>
-        {texto === null ? null : (
-          <p className="fila-gestion__resultado fila-tarea__nota">
-            {asignacion ? <strong>Te toca: </strong> : null}
-            {texto}
-          </p>
-        )}
+        {t.lastNote === null ? null : <p className="fila-gestion__resultado fila-tarea__nota">{t.lastNote}</p>}
       </div>
       <p className="fila-gestion__chips">
         {hecha ? <span className="chip chip--hecha">Hecha{t.doneAt === null ? '' : ` ${diaDeCierre(t.doneAt)}`}</span> : null}
@@ -61,6 +55,22 @@ export function FilaDeTarea({
         {t.status === 'TRABADA' ? <span className="chip chip--vencido">Bloqueada</span> : null}
         {t.status === 'EN_REVISION' ? <span className="chip">En revisión</span> : null}
         {t.priority === 'ALTA' && !hecha ? <span className="chip chip--alta">Prioridad alta</span> : null}
+        {partes === 0 || hecha ? null : (
+          <>
+            <span className={listas === partes ? 'chip chip--hecha' : 'chip'} title="Asignaciones hechas">
+              <IconoLista />
+              {listas} de {partes}
+              <span className="sr"> asignaciones hechas</span>
+            </span>
+            <span className="pila" aria-hidden="true">
+              {t.assignees.slice(0, 4).map((a, n) => (
+                <span key={n} title={a.name ?? undefined} className={a.done ? 'pila__lista' : undefined}>
+                  <Retrato usuario={a.userId} nombre={a.name ?? '?'} conFoto={equipo.find((i) => i.userId === a.userId)?.hasPhoto ?? false} tamano={22} />
+                </span>
+              ))}
+            </span>
+          </>
+        )}
         {vence === null ? null : (
           <span className={chip.clase}>
             <IconoReloj />

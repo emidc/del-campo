@@ -6,7 +6,6 @@ import {
   CLAIM_EVENT_TYPES,
   CLAIM_STAGES,
   ESTADOS_DE_GESTION,
-  ESTADOS_DE_TAREA,
   ETAPAS_DE_SINIESTRO,
   ETIQUETAS_DE_AVISO,
   ROLES_DE_INTERLOCUTOR,
@@ -39,6 +38,7 @@ import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplega
 import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCheck, IconoCopiar, IconoCorreo, IconoReloj, IconoTelefono, IconoWhatsapp } from '@/app/_componentes/Iconos'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
+import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fecha, fechaHora, importe, importeEditable } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
 
@@ -1029,18 +1029,7 @@ export default async function SiniestroPage({
             {susTareas.length === 0 ? (
               <p className="meta">Sin tareas.</p>
             ) : (
-              <ul className="tareas-siniestro">
-                {susTareas.map((t) => (
-                  <li key={t.id}>
-                    <Link href={`/tareas/${t.id}`}>{t.title}</Link>
-                    <span className="meta">
-                      {' '}
-                      · {ESTADOS_DE_TAREA[t.status]} · {t.assignedToMe ? 'vos' : (t.assignedName ?? t.assignedEmail ?? 'sin responsable')}
-                      {t.dueDate === null ? null : ` · vence ${fecha(t.dueDate)}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <ListaDeTareas tareas={susTareas} equipo={equipo} hoy={hoy} />
             )}
           </section>
         </aside>

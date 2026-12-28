@@ -9,22 +9,27 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { createContext, useContext, useEffect, useMemo, useState, useTransition } from 'react'
 
+import type { Resultado } from '@/app/_componentes/Edicion'
 import { comentar, editarCampo } from '@/app/tareas/acciones'
+
+interface Contar {
+  readonly etiqueta: string
+  readonly guardar: (texto: string) => Promise<Resultado>
+}
 
 interface Aviso {
   readonly texto: string
   readonly error?: boolean
-  /** Vuelve la tarea al estado que tenía. */
-  readonly deshacer?: { readonly id: string; readonly estado: TaskStatus }
-  /** La tarea que se acaba de cerrar: se puede contar cómo terminó. */
-  readonly contar?: string
+  readonly deshacer?: () => Promise<Resultado>
+  /** Lo que se acaba de cerrar se puede contar: cómo terminó o cómo quedó. */
+  readonly contar?: Contar
   readonly abrir?: string
 }
 
 interface Avisos {
   readonly avisar: (aviso: Aviso) => void
-  /** Guarda el estado y avisa. Devuelve si se pudo. */
-  readonly pasarA: (id: string, desde: TaskStatus, hacia: TaskStatus) => Promise<boolean>
+  /** Guarda el estado de una tarea y avisa. Devuelve si se pudo. `sinHacer`: sus asignaciones pendientes. */
+  readonly pasarA: (id: string, desde: TaskStatus, hacia: TaskStatus, sinHacer?: number) => Promise<boolean>
 }
 
 const Contexto = createContext<Avisos | null>(null)
@@ -35,16 +40,27 @@ export const useAvisos = (): Avisos => {
   return avisos
 }
 
-const guardarEstado = async (id: string, estado: TaskStatus): Promise<string | null> => {
+const guardarEstado = async (id: string, estado: TaskStatus): Promise<Resultado> => {
   const form = new FormData()
   form.set('id', id)
   form.set('campo', 'estado')
   form.set('valor', estado)
-  const resultado = await editarCampo(null, form)
-  return resultado?.ok === false ? resultado.error : null
+  return editarCampo(null, form)
 }
 
-function ContarComoTermino({ id, alTerminar }: { readonly id: string; readonly alTerminar: (aviso: Aviso | null) => void }) {
+const contarTarea = async (id: string, texto: string): Promise<Resultado> => {
+  const form = new FormData()
+  form.set('id', id)
+  form.set('comentario', texto)
+  try {
+    await comentar(form)
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'No se pudo guardar la nota. Probá de nuevo desde la tarea.' }
+  }
+}
+
+function FormularioDeContar({ contar, alTerminar }: { readonly contar: Contar; readonly alTerminar: (aviso: Aviso | null) => void }) {
   const [enviando, iniciar] = useTransition()
   return (
     <form
@@ -58,17 +74,13 @@ function ContarComoTermino({ id, alTerminar }: { readonly id: string; readonly a
         e.preventDefault()
         const form = new FormData(e.currentTarget)
         iniciar(async () => {
-          try {
-            await comentar(form)
-            alTerminar({ texto: 'Guardado en la historia.' })
-          } catch {
-            alTerminar({ texto: 'No se pudo guardar la nota. Probá de nuevo desde la tarea.', error: true })
-          }
+          const texto = form.get('comentario')
+          const r = await contar.guardar(typeof texto === 'string' ? texto : '')
+          alTerminar(r?.ok === false ? { texto: r.error, error: true } : { texto: 'Guardado en la historia.' })
         })
       }}
     >
-      <input type="hidden" name="id" value={id} />
-      <input name="comentario" required maxLength={2000} autoFocus aria-label="Cómo terminó" placeholder="¿Cómo terminó?" />
+      <input name="comentario" required maxLength={2000} autoFocus aria-label={contar.etiqueta} placeholder={`${contar.etiqueta}…`} />
       <button type="submit" disabled={enviando}>
         Guardar
       </button>
@@ -78,7 +90,7 @@ function ContarComoTermino({ id, alTerminar }: { readonly id: string; readonly a
 
 export function AvisosDeTareas({ children }: { readonly children: ReactNode }) {
   const [aviso, setAviso] = useState<Aviso | null>(null)
-  const [contando, setContando] = useState<string | null>(null)
+  const [contando, setContando] = useState<Contar | null>(null)
   const [enCurso, iniciar] = useTransition()
 
   useEffect(() => {
@@ -98,12 +110,19 @@ export function AvisosDeTareas({ children }: { readonly children: ReactNode }) {
     }
     return {
       avisar,
-      pasarA: async (id, desde, hacia) => {
-        const error = await guardarEstado(id, hacia)
-        if (error !== null) avisar({ texto: error, error: true })
-        else if (hacia === 'HECHA') avisar({ texto: 'Tarea hecha.', deshacer: { id, estado: desde }, contar: id })
-        else if (desde === 'HECHA') avisar({ texto: 'Tarea reabierta.', deshacer: { id, estado: desde } })
-        return error === null
+      pasarA: async (id, desde, hacia, sinHacer = 0) => {
+        const r = await guardarEstado(id, hacia)
+        const deshacer = () => guardarEstado(id, desde)
+        if (r?.ok === false) avisar({ texto: r.error, error: true })
+        else if (hacia === 'HECHA') {
+          const quedan = sinHacer === 0 ? '' : sinHacer === 1 ? ' Quedó 1 asignación sin hacer.' : ` Quedaron ${String(sinHacer)} asignaciones sin hacer.`
+          avisar({
+            texto: `Tarea hecha.${quedan}`,
+            deshacer,
+            contar: { etiqueta: 'Contar cómo terminó', guardar: (texto) => contarTarea(id, texto) },
+          })
+        } else if (desde === 'HECHA') avisar({ texto: 'Tarea reabierta.', deshacer })
+        return r?.ok !== false
       },
     }
   }, [])
@@ -116,8 +135,8 @@ export function AvisosDeTareas({ children }: { readonly children: ReactNode }) {
       <div aria-live="polite">
         {contando !== null ? (
           <div className="toast">
-            <ContarComoTermino
-              id={contando}
+            <FormularioDeContar
+              contar={contando}
               alTerminar={(siguiente) => {
                 setContando(null)
                 setAviso(siguiente)
@@ -133,8 +152,8 @@ export function AvisosDeTareas({ children }: { readonly children: ReactNode }) {
                 disabled={enCurso}
                 onClick={() => {
                   iniciar(async () => {
-                    const error = await guardarEstado(deshacer.id, deshacer.estado)
-                    setAviso(error === null ? null : { texto: error, error: true })
+                    const r = await deshacer()
+                    setAviso(r?.ok === false ? { texto: r.error, error: true } : null)
                   })
                 }}
               >
@@ -149,7 +168,7 @@ export function AvisosDeTareas({ children }: { readonly children: ReactNode }) {
                   setContando(contar)
                 }}
               >
-                Contar cómo terminó
+                {contar.etiqueta}
               </button>
             )}
             {aviso.abrir === undefined ? null : (

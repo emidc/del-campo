@@ -132,6 +132,13 @@ export const IconoReloj = () => (
   </Trazo>
 )
 
+/** Las partes de una tarea: una lista con tildes. */
+export const IconoLista = () => (
+  <Trazo>
+    <path d="M4 7l1.5 1.5L8 6M4 16l1.5 1.5L8 15M12 7.5h8M12 16.5h8" />
+  </Trazo>
+)
+
 /** Google Calendar: una hoja de almanaque. */
 export const IconoCalendario = () => (
   <Trazo>

@@ -48,18 +48,19 @@ export interface TaskSummary {
   readonly createdAt: string
   readonly updatedAt: string
   readonly doneAt: string | null
-  /** Lo que la persona que consulta tiene pendiente en la tarea por haber sido involucrada; `null` si nada. */
-  readonly myPendingActions: string | null
+  /** A quiénes se les asignó una parte de la tarea, y si ya la hicieron. */
+  readonly assignees: readonly { readonly userId: string; readonly name: string | null; readonly done: boolean }[]
   /** Lo último que alguien escribió en la tarea: el comentario del alta o uno posterior. */
   readonly lastNote: string | null
   /** El agente que la creó por el MCP, si no la creó una persona. */
   readonly agentName: string | null
 }
 
-/** Cuántas tareas encuentra cada pestaña de la pantalla Tareas. */
+/** Cuánto encuentra cada pestaña de la pantalla Tareas. */
 export interface TaskCounts {
   readonly todas: number
   readonly mias: number
+  /** Las asignaciones pendientes de quien consulta, en tareas sin hacer. */
   readonly asignaciones: number
   readonly bloqueadas: number
   /** Las de la semana a mi nombre, que es lo que abre la pestaña. */
@@ -67,16 +68,30 @@ export interface TaskCounts {
   readonly hechas: number
 }
 
-/** Una acción puntual de la tarea a cargo de otra persona («Involucrar a alguien»). */
+/** Una asignación: una parte de la tarea que se le pide a un integrante. */
 export interface TaskAction {
   readonly id: string
   readonly description: string
   readonly status: 'PENDIENTE' | 'HECHA'
-  readonly assignedEmail: string | null
+  readonly dueDate: string | null
+  /** Cómo quedó, si quien la hizo lo contó. */
+  readonly outcome: string | null
+  readonly assignedUserId: string
   readonly assignedName: string | null
   readonly assignedToMe: boolean
+  /** Quién la pidió. */
+  readonly requestedByUserId: string
+  readonly requestedByName: string | null
+  readonly requestedByMe: boolean
   readonly createdAt: string
   readonly doneAt: string | null
+}
+
+/** Una asignación con la tarea de la que es parte, para listarla sola. */
+export interface TaskAssignment extends TaskAction {
+  readonly taskId: string
+  readonly taskTitle: string
+  readonly partyName: string | null
 }
 
 export interface TaskEvent {
@@ -103,8 +118,6 @@ export interface TaskFilter {
   /** Cuántas como mucho; por defecto, 500. */
   readonly limit?: number
   readonly onlyMine?: boolean
-  /** Sólo aquellas en las que la persona fue involucrada y tiene su acción pendiente. */
-  readonly involved?: boolean
   readonly partyId?: string
   readonly policyId?: string
   readonly assignedUserId?: string
@@ -156,7 +169,7 @@ interface SummaryRow {
   readonly created_at: string
   readonly updated_at: string
   readonly done_at: string | null
-  readonly my_pending_actions: string | null
+  readonly assignees: TaskSummary['assignees']
 }
 
 const resumen = (row: SummaryRow): TaskSummary => ({
@@ -180,7 +193,7 @@ const resumen = (row: SummaryRow): TaskSummary => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   doneAt: row.done_at,
-  myPendingActions: row.my_pending_actions,
+  assignees: row.assignees,
   lastNote: row.last_note,
   agentName: row.agent_name,
 })
@@ -209,8 +222,10 @@ const seleccion = (sql: QueryExecutor) => sql`
     t.created_at::text as created_at,
     t.updated_at::text as updated_at,
     t.done_at::text as done_at,
-    (select string_agg(a.description, ' · ' order by a.created_at, a.id) from task_action a
-      where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA') as my_pending_actions,
+    (select coalesce(json_agg(json_build_object(
+        'userId', a.assigned_user_id, 'name', authz.nombre_integrante(a.assigned_user_id), 'done', a.status = 'HECHA'
+      ) order by a.created_at, a.id), '[]'::json)
+      from task_action a where a.task_id = t.id) as assignees,
     (select e.body from task_event e
       where e.task_id = t.id and e.kind in ('ALTA', 'COMENTARIO', 'ESTADO') and e.body is not null
       order by e.created_at desc, e.id desc limit 1) as last_note,
@@ -253,8 +268,6 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
       and (${filter.weekly !== true} or t.weekly)
       and (${filter.status ?? null}::text is null or t.status = ${filter.status ?? null}::text)
       and (${filter.onlyMine !== true} or t.assigned_user_id = authz.usuario())
-      and (${filter.involved !== true} or exists (
-        select 1 from task_action a where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA'))
       and (${filter.partyId ?? null}::uuid is null or t.party_id = ${filter.partyId ?? null}::uuid)
       and (${filter.policyId ?? null}::uuid is null or t.policy_id = ${filter.policyId ?? null}::uuid)
       and (${filter.assignedUserId ?? null}::uuid is null or t.assigned_user_id = ${filter.assignedUserId ?? null}::uuid)
@@ -276,14 +289,77 @@ export const countTasks = async (sql: QueryExecutor): Promise<TaskCounts> => {
     select
       count(*) filter (where t.status <> 'HECHA')::int as todas,
       count(*) filter (where t.status <> 'HECHA' and t.assigned_user_id = authz.usuario())::int as mias,
-      count(*) filter (where t.status <> 'HECHA' and exists (
-        select 1 from task_action a where a.task_id = t.id and a.assigned_user_id = authz.usuario() and a.status <> 'HECHA'))::int as asignaciones,
+      (select count(*) from task_action a join task ta on ta.id = a.task_id
+        where a.assigned_user_id = authz.usuario() and a.status = 'PENDIENTE' and ta.status <> 'HECHA')::int as asignaciones,
       count(*) filter (where t.status = 'TRABADA')::int as bloqueadas,
       count(*) filter (where t.weekly and t.assigned_user_id = authz.usuario())::int as semana,
       count(*) filter (where t.status = 'HECHA')::int as hechas
     from task t
   `
   return row ?? { todas: 0, mias: 0, asignaciones: 0, bloqueadas: 0, semana: 0, hechas: 0 }
+}
+
+interface AccionRow {
+  readonly id: string
+  readonly description: string
+  readonly status: TaskAction['status']
+  readonly due_date: string | null
+  readonly outcome: string | null
+  readonly assigned_user_id: string
+  readonly assigned_name: string | null
+  readonly assigned_to_me: boolean
+  readonly created_by_user_id: string
+  readonly requested_by_name: string | null
+  readonly requested_by_me: boolean
+  readonly created_at: string
+  readonly done_at: string | null
+}
+
+const columnasDeAccion = (sql: QueryExecutor) => sql`
+  a.id, a.description, a.status, to_char(a.due_date, 'YYYY-MM-DD') as due_date, a.outcome,
+  a.assigned_user_id, authz.nombre_integrante(a.assigned_user_id) as assigned_name,
+  coalesce(a.assigned_user_id = authz.usuario(), false) as assigned_to_me,
+  a.created_by_user_id, authz.nombre_integrante(a.created_by_user_id) as requested_by_name,
+  coalesce(a.created_by_user_id = authz.usuario(), false) as requested_by_me,
+  a.created_at::text as created_at, a.done_at::text as done_at
+`
+
+const accion = (a: AccionRow): TaskAction => ({
+  id: a.id,
+  description: a.description,
+  status: a.status,
+  dueDate: a.due_date,
+  outcome: a.outcome,
+  assignedUserId: a.assigned_user_id,
+  assignedName: a.assigned_name,
+  assignedToMe: a.assigned_to_me,
+  requestedByUserId: a.created_by_user_id,
+  requestedByName: a.requested_by_name,
+  requestedByMe: a.requested_by_me,
+  createdAt: a.created_at,
+  doneAt: a.done_at,
+})
+
+/**
+ * Las asignaciones que le pidieron a quien consulta y las que pidió: las pendientes de
+ * tareas sin hacer, por fecha, y las últimas 100 hechas, la más reciente primero.
+ */
+export const listTaskAssignments = async (sql: QueryExecutor): Promise<TaskAssignment[]> => {
+  const consulta = (hechas: boolean) => sql<(AccionRow & { task_id: string; task_title: string; party_name: string | null })[]>`
+    select ${columnasDeAccion(sql)}, t.id as task_id, t.title as task_title,
+      coalesce(nullif(btrim(concat_ws(' ', pp.first_name, pp.last_name)), ''), op.trade_name, op.legal_name, pa.display_name_cache) as party_name
+    from task_action a
+    join task t on t.id = a.task_id
+    left join party pa on pa.id = t.party_id
+    left join person_profile pp on pp.party_id = t.party_id
+    left join organization_profile op on op.party_id = t.party_id
+    where (a.assigned_user_id = authz.usuario() or a.created_by_user_id = authz.usuario())
+      and ${hechas ? sql`a.status = 'HECHA'` : sql`a.status = 'PENDIENTE' and t.status <> 'HECHA'`}
+    order by ${hechas ? sql`a.done_at desc` : sql`a.due_date nulls last, a.created_at`}, a.id
+    limit ${hechas ? 100 : 500}
+  `
+  const filas = [...(await consulta(false)), ...(await consulta(true))]
+  return filas.map((f) => ({ ...accion(f), taskId: f.task_id, taskTitle: f.task_title, partyName: f.party_name }))
 }
 
 export const getTask = async (sql: QueryExecutor, id: string): Promise<TaskDetail | null> => {
@@ -309,39 +385,12 @@ export const getTask = async (sql: QueryExecutor, id: string): Promise<TaskDetai
     where e.task_id = ${id}
     order by e.created_at, e.id
   `
-  const actions = await sql<
-    {
-      id: string
-      description: string
-      status: TaskAction['status']
-      assigned_email: string | null
-      assigned_name: string | null
-      assigned_to_me: boolean
-      created_at: string
-      done_at: string | null
-    }[]
-  >`
-    select a.id, a.description, a.status,
-      authz.correo_integrante(a.assigned_user_id) as assigned_email,
-      authz.nombre_integrante(a.assigned_user_id) as assigned_name,
-      coalesce(a.assigned_user_id = authz.usuario(), false) as assigned_to_me,
-      a.created_at::text as created_at, a.done_at::text as done_at
-    from task_action a
-    where a.task_id = ${id}
-    order by a.created_at, a.id
+  const actions = await sql<AccionRow[]>`
+    select ${columnasDeAccion(sql)} from task_action a where a.task_id = ${id} order by a.created_at, a.id
   `
   return {
     ...resumen(row),
-    actions: actions.map((a) => ({
-      id: a.id,
-      description: a.description,
-      status: a.status,
-      assignedEmail: a.assigned_email,
-      assignedName: a.assigned_name,
-      assignedToMe: a.assigned_to_me,
-      createdAt: a.created_at,
-      doneAt: a.done_at,
-    })),
+    actions: actions.map(accion),
     events: events.map((e) => ({
       id: e.id,
       kind: e.kind,
@@ -516,47 +565,94 @@ export const setTaskFollowUp = async (sql: QueryExecutor, id: string, followUp: 
   await registrarCambio(sql, id, `Seguimiento: ${followUp === null ? 'sin seguimiento' : SEGUIMIENTOS_DE_TAREA[followUp]}`)
 }
 
+const registrarAccion = async (sql: QueryExecutor, id: string, texto: string): Promise<void> => {
+  await sql`
+    insert into task_event (task_id, kind, body, author_user_id)
+    values (${id}, 'ACCION', ${texto}, authz.usuario())
+  `
+  await tocar(sql, id)
+}
+
 /**
- * Involucra a un integrante en una acción puntual de la tarea. El responsable y el estado
- * de la tarea no cambian. Devuelve el id de la acción.
+ * Le asigna a un integrante una parte de la tarea, con su fecha si la tiene. El responsable
+ * y el estado de la tarea no cambian. Devuelve el id de la asignación.
  */
 export const involveInTask = async (
   sql: QueryExecutor,
   id: string,
   userId: string,
   description: string,
+  dueDate: string | null = null,
 ): Promise<string> => {
   const texto = description.trim()
   if (texto === '') throw new Error('falta describir qué tiene que hacer')
+  if (dueDate !== null && !FECHA.test(dueDate)) throw new Error('fecha inválida')
   const [fila] = await sql<{ id: string }[]>`
-    insert into task_action (task_id, assigned_user_id, description, created_by_user_id)
-    values (${id}, ${userId}, ${texto}, authz.usuario())
+    insert into task_action (task_id, assigned_user_id, description, due_date, created_by_user_id)
+    values (${id}, ${userId}, ${texto}, ${dueDate}, authz.usuario())
     returning id
   `
-  if (fila === undefined) throw new Error('la acción no se creó')
-  const [destino] = await sql<{ email: string | null }[]>`select authz.nombre_integrante(${userId}::uuid) as email`
-  await sql`
-    insert into task_event (task_id, kind, body, author_user_id)
-    values (${id}, 'ACCION', ${`Involucró a ${destino?.email ?? 'un integrante'}: ${texto}`}, authz.usuario())
-  `
-  await tocar(sql, id)
+  if (fila === undefined) throw new Error('la asignación no se creó')
+  const [destino] = await sql<{ nombre: string | null }[]>`select authz.nombre_integrante(${userId}::uuid) as nombre`
+  await registrarAccion(sql, id, `Le asignó a ${destino?.nombre ?? 'un integrante'}: ${texto}`)
   return fila.id
 }
 
-/** La persona involucrada marca su acción como hecha. RLS rechaza a cualquier otra. */
+/** La persona asignada marca su parte como hecha. RLS rechaza a cualquier otra. */
 export const completeTaskAction = async (sql: QueryExecutor, actionId: string): Promise<void> => {
-  if (!UUID.test(actionId)) throw new Error('acción inexistente')
+  if (!UUID.test(actionId)) throw new Error('asignación inexistente')
   const [fila] = await sql<{ task_id: string; description: string }[]>`
     update task_action set status = 'HECHA', done_at = now()
     where id = ${actionId} and status = 'PENDIENTE'
     returning task_id, description
   `
-  if (fila === undefined) throw new Error('la acción no existe, ya está hecha o no es tuya')
-  await sql`
-    insert into task_event (task_id, kind, body, author_user_id)
-    values (${fila.task_id}, 'ACCION', ${`Hizo: ${fila.description}`}, authz.usuario())
+  if (fila === undefined) throw new Error('la asignación no existe, ya está hecha o no es tuya')
+  await registrarAccion(sql, fila.task_id, `Hizo: ${fila.description}`)
+}
+
+/** Vuelve a pendiente una asignación propia que se había marcado hecha. */
+export const reopenTaskAction = async (sql: QueryExecutor, actionId: string): Promise<void> => {
+  if (!UUID.test(actionId)) throw new Error('asignación inexistente')
+  const [fila] = await sql<{ task_id: string; description: string }[]>`
+    update task_action set status = 'PENDIENTE', done_at = null, outcome = null
+    where id = ${actionId} and status = 'HECHA'
+    returning task_id, description
   `
-  await tocar(sql, fila.task_id)
+  if (fila === undefined) throw new Error('la asignación no existe, está pendiente o no es tuya')
+  await registrarAccion(sql, fila.task_id, `Volvió a dejar pendiente: ${fila.description}`)
+}
+
+/** Quien hizo la asignación cuenta cómo quedó. */
+export const setTaskActionOutcome = async (sql: QueryExecutor, actionId: string, outcome: string): Promise<void> => {
+  const texto = outcome.trim()
+  if (!UUID.test(actionId) || texto === '') throw new Error('asignación o texto inválidos')
+  const [fila] = await sql<{ task_id: string; description: string }[]>`
+    update task_action set outcome = ${texto}
+    where id = ${actionId} and status = 'HECHA'
+    returning task_id, description
+  `
+  if (fila === undefined) throw new Error('la asignación no existe, está pendiente o no es tuya')
+  await registrarAccion(sql, fila.task_id, `Contó cómo quedó «${fila.description}»: ${texto}`)
+}
+
+/** Quien pidió la asignación la quita, mientras esté pendiente. RLS rechaza a cualquier otro. */
+export const removeTaskAction = async (sql: QueryExecutor, actionId: string): Promise<void> => {
+  if (!UUID.test(actionId)) throw new Error('asignación inexistente')
+  const [fila] = await sql<{ task_id: string; description: string; nombre: string | null }[]>`
+    delete from task_action where id = ${actionId} and status = 'PENDIENTE'
+    returning task_id, description, authz.nombre_integrante(assigned_user_id) as nombre
+  `
+  if (fila === undefined) throw new Error('la asignación no existe, ya está hecha o no la pediste')
+  await registrarAccion(sql, fila.task_id, `Le quitó la asignación a ${fila.nombre ?? 'un integrante'}: ${fila.description}`)
+}
+
+/** Le carga el cliente a una tarea que se creó sin cliente. Cambiar uno ya cargado no se puede. */
+export const setTaskParty = async (sql: QueryExecutor, id: string, partyId: string): Promise<void> => {
+  if (!UUID.test(id) || !UUID.test(partyId)) throw new Error('tarea o cliente inexistente')
+  const filas = await sql`update task set party_id = ${partyId}, updated_at = now() where id = ${id} and party_id is null returning id`
+  if (filas.length === 0) throw new Error('la tarea no existe o ya tiene cliente')
+  const [fila] = await sql<SummaryRow[]>`${seleccion(sql)} where t.id = ${id}`
+  await registrarCambio(sql, id, `Cliente: ${fila?.party_name ?? 'sin nombre'}`)
 }
 
 /** Borra la tarea para siempre, con sus acciones y su historia. */

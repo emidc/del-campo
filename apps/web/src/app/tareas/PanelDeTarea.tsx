@@ -1,6 +1,6 @@
 // Panel lateral de una tarea, abierto desde la lista o el tablero con `?tarea=<id>`: el
-// estado, Google Calendar y la historia a la vista; los datos, plegados en un renglón. Lo
-// demás (asignaciones, pasar con comentario, eliminar) queda en la ficha completa.
+// estado, Google Calendar, las asignaciones y la historia a la vista; los datos, plegados en un renglón. Lo
+// demás (pasar con comentario, eliminar) queda en la ficha completa.
 
 import type { ServiceCaseSummary, TaskDetail, TeamMemberProfile } from '@del-campo/api'
 import { ESTADOS_DE_TAREA } from '@del-campo/api'
@@ -12,6 +12,8 @@ import { Retrato } from '@/app/_componentes/Retrato'
 import { renombrar } from '@/app/tareas/acciones'
 
 import { Historia } from './[id]/Historia'
+import { Asignaciones } from './Asignaciones'
+import { asignacionesDeTarea } from './asignaciones-de-tarea'
 import { BarraDeTarea } from './BarraDeTarea'
 import { CalendarDeTarea } from './CalendarDeTarea'
 import { CerrarConEscape } from './CerrarConEscape'
@@ -20,7 +22,7 @@ import { DatosDeTarea } from './DatosDeTarea'
 import { diaDeCierre } from './filtros'
 import { renglonesDeHistoria } from './historia'
 import { HistoriaConNota } from './HistoriaConNota'
-import { vencimientoDeTarea } from './senales'
+import { atajosDeFecha, vencimientoDeTarea } from './senales'
 
 export function PanelDeTarea({
   tarea: t,
@@ -28,6 +30,7 @@ export function PanelDeTarea({
   integrantes,
   gestiones,
   hoy,
+  yo,
   cerrar,
 }: {
   readonly tarea: TaskDetail
@@ -37,6 +40,8 @@ export function PanelDeTarea({
   readonly integrantes: readonly TeamMemberProfile[]
   readonly gestiones: readonly ServiceCaseSummary[]
   readonly hoy: string
+  /** El correo de quien está en sesión. */
+  readonly yo: string
   /** La misma pantalla sin el panel. */
   readonly cerrar: string
 }) {
@@ -66,9 +71,20 @@ export function PanelDeTarea({
           nombres={ESTADOS_DE_TAREA}
           vence={chipDeVencimiento(vencimientoDeTarea(t, hoy))}
           cerrada={t.doneAt === null ? null : diaDeCierre(t.doneAt)}
+          sinHacer={t.actions.filter((a) => a.status === 'PENDIENTE').length}
           cerrar={cerrar}
         />
         {t.status === 'HECHA' ? null : <CalendarDeTarea id={t.id} fecha={t.dueDate ?? hoy} />}
+
+        <Asignaciones
+          tarea={t.id}
+          asignaciones={asignacionesDeTarea(t.actions, hoy)}
+          equipo={equipo}
+          integrantes={integrantes}
+          yo={yo}
+          atajos={atajosDeFecha(hoy)}
+          cerrada={t.status === 'HECHA'}
+        />
 
         <details className="pliegue">
           <summary>
@@ -95,7 +111,7 @@ export function PanelDeTarea({
 
       <footer className="panel-tarea__pie">
         <Link href={`/tareas/${t.id}`}>Abrir ficha completa</Link>
-        <span className="meta">Asignaciones, pasar con comentario y eliminar</span>
+        <span className="meta">Pasar con comentario y eliminar</span>
       </footer>
     </aside>
   )

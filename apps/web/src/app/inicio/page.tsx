@@ -1,9 +1,12 @@
-import { ESTADOS_DE_GESTION, TIPOS_DE_EVENTO, TIPOS_DE_GESTION, avisosDeCargas, inicio, latestBatch, misProximosEventos } from '@del-campo/api'
+import { ESTADOS_DE_GESTION, TIPOS_DE_EVENTO, TIPOS_DE_GESTION, asignacionesPropias, avisosDeCargas, inicio, integrantesDelEquipo, latestBatch, misProximosEventos } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Retrato } from '@/app/_componentes/Retrato'
 import { hoyEnMendoza } from '@/app/calendario/hoy'
+import { FilaDeAsignacion } from '@/app/tareas/FilaDeAsignacion'
+import { GRUPOS_DE_ASIGNACIONES } from '@/app/tareas/grupos-de-asignaciones'
+import { ListaDeTareas, MarcoDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, fechaLarga } from '@/lib/formato'
 import { consultar, perfilPropio, requireAdmitted } from '@/lib/sesion'
@@ -28,9 +31,11 @@ export default async function InicioPage() {
   const principal = await requireAdmitted()
   const hoy = fechaDeHoy()
   const hoyLocal = hoyEnMendoza()
-  const [lote, datos, perfil, eventos, cargas] = await consultar(
-    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal), avisosDeCargas(principal)]),
+  const [lote, datos, perfil, eventos, cargas, equipo, propias] = await consultar(
+    Promise.all([latestBatch(principal), inicio(principal, hoy), perfilPropio(), misProximosEventos(principal, hoyLocal), avisosDeCargas(principal), integrantesDelEquipo(principal), asignacionesPropias(principal)]),
   )
+
+  const pedidas = propias.filter(GRUPOS_DE_ASIGNACIONES.mias.entra)
 
   // El nombre guardado en Equipo; si nadie lo cargó, el de la cuenta de Google.
   const guardado = perfil?.hasDisplayName === true ? perfil.name : principal.displayName
@@ -56,25 +61,7 @@ export default async function InicioPage() {
           {datos.misTareas.length === 0 ? (
             <p className="meta">No tenés tareas sin hacer.</p>
           ) : (
-            <ul className="lista">
-              {datos.misTareas.slice(0, TOPE).map((t) => {
-                const cuando = motivo(t.dueDate, hoy)
-                const trabada = t.status === 'TRABADA'
-                return (
-                  <li key={t.id}>
-                    <Link href={`/tareas/${t.id}`} className="nombre">
-                      {t.title}
-                    </Link>
-                    <p className="meta">
-                      <span className={trabada || cuando.urgente ? 'pendiente' : undefined}>
-                        {trabada ? `Bloqueada · ${cuando.texto}` : cuando.texto}
-                      </span>
-                      {t.partyId === null ? null : ` · ${t.partyName ?? 'sin nombre'}`}
-                    </p>
-                  </li>
-                )
-              })}
-            </ul>
+            <ListaDeTareas tareas={datos.misTareas.slice(0, TOPE)} equipo={equipo} hoy={hoy} />
           )}
           <p className="meta">
             <Link href="/tareas?mias=1">Ver todas mis tareas</Link>
@@ -82,28 +69,15 @@ export default async function InicioPage() {
         </section>
 
         <section className="tarjeta">
-          <h2>Asignaciones ({datos.asignaciones.length})</h2>
-          {datos.asignaciones.length === 0 ? (
-            <p className="meta">No tenés acciones pendientes en tareas de otros.</p>
+          <h2>Asignaciones ({pedidas.length})</h2>
+          {pedidas.length === 0 ? (
+            <p className="meta">No tenés asignaciones pendientes.</p>
           ) : (
-            <ul className="lista">
-              {datos.asignaciones.slice(0, TOPE).map((t) => {
-                const cuando = motivo(t.dueDate, hoy)
-                return (
-                  <li key={t.id}>
-                    <Link href={`/tareas/${t.id}`} className="nombre">
-                      {t.title}
-                    </Link>
-                    <p className="meta">{t.myPendingActions}</p>
-                    <p className="meta">
-                      <span className={cuando.urgente ? 'pendiente' : undefined}>{cuando.texto}</span>
-                      {t.partyId === null ? null : ` · ${t.partyName ?? 'sin nombre'}`}
-                      {t.assignedName === null ? null : ` · de ${t.assignedName}`}
-                    </p>
-                  </li>
-                )
-              })}
-            </ul>
+            <MarcoDeTareas>
+              {pedidas.slice(0, TOPE).map((a) => (
+                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={equipo} href={`/tareas/${a.taskId}`} />
+              ))}
+            </MarcoDeTareas>
           )}
           <p className="meta">
             <Link href="/tareas?asignaciones=1">Ver todas mis asignaciones</Link>
