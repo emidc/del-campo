@@ -10,6 +10,7 @@ import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from '../envio
 import type { Momento } from '../envios/mail.ts'
 import { enviarMailDeMomentoCon, prepararMailDeMomentoCon } from '../envios/momentos.ts'
 import type { DestinatarioDeCaucion, MailAparteDeCaucion } from '../cauciones/proximo-paso.ts'
+import type { MailDeEndoso } from '../endosos/proximo-paso.ts'
 import {
   enviarMailDePasoDeCaucionCon,
   prepararMailDePasoDeCaucionCon,
@@ -17,6 +18,13 @@ import {
   type PedidoDeMailDeCaucion,
   type ResultadoDeMailDeCaucion,
 } from '../envios/paso-de-caucion.ts'
+import {
+  enviarMailDeEndosoCon,
+  prepararMailDeEndosoCon,
+  type MailDeEndosoPreparado,
+  type PedidoDeMailDeEndoso,
+  type ResultadoDeMailDeEndoso,
+} from '../envios/paso-de-endoso.ts'
 import {
   enviarMailDeSiniestroCon,
   prepararMailDeSiniestroCon,
@@ -448,6 +456,20 @@ export const enviarMailDePasoDeCaucion = (
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return enviarMailDePasoDeCaucionCon(dependencias(config, baseDeLaApp()), principal, pedido)
+}
+
+/** Un mail de un endoso, con el texto precargado, para revisarlo antes de enviar. */
+export const prepararMailDeEndoso = (principal: Principal, gestionId: string, mail: MailDeEndoso, env: Env = process.env): Promise<MailDeEndosoPreparado> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDeEndosoCon(dependencias(config, baseDeLaApp()), principal, gestionId, mail)
+}
+
+/** Envía el mail de un endoso desde el Gmail de quien está en sesión. */
+export const enviarMailDeEndoso = (principal: Principal, pedido: PedidoDeMailDeEndoso, env: Env = process.env): Promise<ResultadoDeMailDeEndoso> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDeEndosoCon(dependencias(config, baseDeLaApp()), principal, pedido)
 }
 
 /** Envía el mail de una renovación desde el Gmail de quien está en sesión. */

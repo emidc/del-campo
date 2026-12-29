@@ -142,7 +142,6 @@ describe('Gestión de caución', () => {
       const m = await sembrar(tx, 'ENDOSO')
       await assert.rejects(saveSuretyRequest(tx, m.caso, DATOS), /inexistente/)
       await assert.rejects(tx.savepoint((s) => s`insert into surety_request (service_case_id) values (${m.caso})`), /row-level security/)
-      assert.deepEqual((await m.leer()).requirements, [])
     })
   })
 

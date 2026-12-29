@@ -1,16 +1,27 @@
 'use server'
 
-// El mail del próximo paso de una renovación o de una caución: se prepara al abrir el modal y sale del Gmail de
+// El mail del próximo paso de una renovación, una caución o un endoso: se prepara al abrir el modal y sale del Gmail de
 // quien está en sesión. Pasan por el guard de sesión y por `conDatos`.
 
-import type { MailAparteDeCaucion, MailAparteDeRenovacion, MailDePasoDeCaucion, MailDePasoDeRenovacion, ResultadoDeMailDeRenovacion } from '@del-campo/api'
+import type {
+  MailAparteDeCaucion,
+  MailAparteDeRenovacion,
+  MailDeEndoso,
+  MailDeEndosoPreparado,
+  MailDePasoDeCaucion,
+  MailDePasoDeRenovacion,
+  ResultadoDeMailDeRenovacion,
+} from '@del-campo/api'
 import {
+  enviarMailDeEndoso,
   enviarMailDePasoDeCaucion,
   enviarMailDePasoDeRenovacion,
   esDestinatarioDeCaucion,
   esDestinatarioDeRenovacion,
   esMailAparteDeCaucion,
   esMailAparteDeRenovacion,
+  esMailDeEndoso,
+  prepararMailDeEndoso,
   prepararMailDePasoDeCaucion,
   prepararMailDePasoDeRenovacion,
   prepararReclamoDePoliza,
@@ -122,6 +133,41 @@ export async function enviarMailDeLaCaucion(aparte: MailAparteDeCaucion | null, 
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('cauciones: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
+    return { ok: false, error: AVISOS.INCIERTO }
+  }
+}
+
+export async function prepararMailDelEndoso(gestion: string, mail: MailDeEndoso): Promise<MailDeEndosoPreparado | { readonly estado: 'ERROR' }> {
+  const principal = await requireAdmitted()
+  if (!esMailDeEndoso(mail)) return { estado: 'NO_CORRESPONDE' }
+  try {
+    return await consultar(prepararMailDeEndoso(principal, gestion, mail))
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('endosos: no se pudo preparar el mail', error instanceof Error ? error.name : 'error')
+    return { estado: 'ERROR' }
+  }
+}
+
+/** El pedido y la entrega cumplen su paso; la corrección lo devuelve a Emisión. */
+export async function enviarMailDelEndoso(mail: MailDeEndoso, _previo: ResultadoDelEnvio, form: FormData): Promise<ResultadoDelEnvio> {
+  const principal = await requireAdmitted()
+  const gestionId = textoDe(form, 'gestion')
+  const cambio = { ok: false, error: 'La gestión cambió y este mail ya no corresponde. Cerrá y mirá el próximo paso.' } as const
+  if (!esMailDeEndoso(mail)) return cambio
+  try {
+    const resultado = await consultar(enviarMailDeEndoso(principal, { gestionId, mail, ...(await mailDelFormulario(form)) }))
+    if (resultado.estado === 'NO_CORRESPONDE') return cambio
+    if (resultado.estado !== 'ENVIADO') return { ok: false, error: AVISOS[resultado.estado] }
+    revalidatePath(`/gestiones/${gestionId}`)
+    revalidatePath('/gestiones')
+    return {
+      ok: true,
+      aviso: avisoDeRegistro(resultado.sinRegistrar, { CORREO: 'no quedó en los correos de la gestión', SEGUIMIENTO: 'el paso no cambió' }),
+    }
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('endosos: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
     return { ok: false, error: AVISOS.INCIERTO }
   }
 }
