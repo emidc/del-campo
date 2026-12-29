@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { QuoteOption } from '@del-campo/db'
-import { SURETY_RELEASE_REQUIREMENTS as B, SURETY_RELEASE_STAGES, SURETY_REQUIREMENTS as R } from '@del-campo/db'
+import { SURETY_REQUIREMENTS as R } from '@del-campo/db'
 
-import { mailAparteDeCaucion, mailDeBaja, mailDeCaucion, pasoAparteDeCaucion, proximoPasoDeCaucion, type CaucionParaMail, type DestinatarioDeCaucion } from './proximo-paso.ts'
+import { mailAparteDeCaucion, mailDeCaucion, pasoAparteDeCaucion, proximoPasoDeCaucion, type CaucionParaMail, type DestinatarioDeCaucion } from './proximo-paso.ts'
 
-const ETAPA: Readonly<Record<string, 'PEDIDO' | 'COTIZACION' | 'EMISION' | 'ENTREGA'>> = {
+const ETAPA: Readonly<Record<string, 'PEDIDO' | 'COTIZACION' | 'EMISION' | 'ENTREGA' | 'BAJA'>> = {
   [R.datos]: 'PEDIDO', [R.pliego]: 'PEDIDO',
   [R.pedido]: 'COTIZACION', [R.respuestas]: 'COTIZACION', [R.costo]: 'COTIZACION', [R.aceptacion]: 'COTIZACION',
   [R.orden]: 'EMISION', [R.recibida]: 'EMISION',
+  [R.nota]: 'BAJA', [R.baja]: 'BAJA', [R.endoso]: 'BAJA', [R.cierre]: 'BAJA',
 }
 
 /** Una caución con todo cumplido hasta `paso`, que es el primero pendiente. */
@@ -29,6 +30,7 @@ const caucion = (paso: string, cambios: Partial<CaucionParaMail> = {}): CaucionP
     clienteNombre: 'Constructora Sintética',
     clienteNombreDePila: null,
     clienteCuit: '30-11111111-1',
+    numeroDePoliza: 'C-123',
     ...cambios,
   }
 }
@@ -83,33 +85,18 @@ describe('El próximo paso de una caución', () => {
   })
 })
 
-describe('El próximo paso de una baja', () => {
-  const nombres = Object.values(B) as string[]
-  const baja = (paso: string): CaucionParaMail => ({
-    ...caucion(R.datos),
-    requirements: nombres.map((name, i) => ({
-      id: String(i), stage: SURETY_RELEASE_STAGES[i === 0 ? 0 : i < 3 ? 1 : i < 5 ? 2 : 3], name,
-      doneAt: i < nombres.indexOf(paso) ? '2026-12-29' : null, doneByEmail: null, notApplicable: false,
-    })),
-  })
-  const cuerpo = (paso: string, para: DestinatarioDeCaucion, numeroDePoliza: string | null = 'C-123'): string => {
-    const c = baja(paso)
-    const p = proximoPasoDeCaucion(c)
-    assert.equal(p?.requisito?.nombre, paso)
-    return mailDeBaja({ ...c, datos: { ...c.datos, obligationEndsOn: '2027-01-20' }, numeroDePoliza }, p, para, ['Lucía']).cuerpo
-  }
-
-  it('al cliente le pregunta si terminó y después le pide la nota', () => {
-    assert.match(cuerpo(B.fin, 'CLIENTE'), /terminara el 20\/01\/2027/)
-    assert.match(cuerpo(B.nota, 'CLIENTE'), /Firma, aclaración y sello/)
+describe('La baja de una caución', () => {
+  it('pide la nota al cliente, la baja a la compañía y entrega el endoso', () => {
+    assert.match(texto(caucion(R.nota), 'CLIENTE'), /póliza C-123\. ¿Ya terminó[\s\S]*Firma, aclaración y sello/)
+    assert.match(texto(caucion(R.baja), 'COMPANIA'), /Te pedimos la baja[\s\S]*Póliza: C-123/)
+    assert.match(texto(caucion(R.baja, { numeroDePoliza: null }), 'COMPANIA'), /Póliza: \[completar: número\]/)
+    assert.match(texto(caucion(R.cierre), 'CLIENTE'), /Te envío el endoso/)
   })
 
-  it('a la compañía le pide la baja, y la reclama si el endoso no llega', () => {
-    assert.match(cuerpo(B.pedido, 'COMPANIA'), /Póliza: C-123/)
-    assert.match(cuerpo(B.pedido, 'COMPANIA', null), /Póliza: \[completar: número\]/)
-    const c = baja(B.endoso)
-    const aparte = pasoAparteDeCaucion(c, 'RECLAMO')
-    assert.ok(aparte)
-    assert.match(mailDeBaja({ ...c, numeroDePoliza: 'C-123' }, aparte, 'COMPANIA', []).cuerpo, /Todavía no recibimos el endoso/)
+  it('reclama el endoso si no llega', () => {
+    const c = caucion(R.endoso)
+    const paso = pasoAparteDeCaucion(c, 'RECLAMO')
+    assert.ok(paso)
+    assert.match(mailDeCaucion(c, paso, 'COMPANIA', []).cuerpo, /Todavía no recibimos el endoso de baja/)
   })
 })

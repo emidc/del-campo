@@ -2,17 +2,13 @@ import type { QuoteOption, ServiceCaseEvent, ServiceCaseRequirement, TeamMember 
 import {
   ESTADOS_DE_GESTION,
   ESTADOS_DE_PROPUESTA,
-  ETAPAS_DE_BAJA,
   ETAPAS_DE_CAUCION,
   ETAPAS_DE_RENOVACION,
   QUOTE_CURRENCIES,
   RENEWAL_CHECK_REQUIREMENT,
   RENEWAL_STAGES,
-  SURETY_RELEASE_STAGES,
-  SURETY_REQUIREMENTS,
   SURETY_STAGES,
   TIPOS_DE_GESTION,
-  bajaDeCaucion,
   companiasActivas,
   controlDePoliza,
   correosDeGestion,
@@ -45,7 +41,6 @@ import {
   editarVencimiento,
   elegir,
   esperar,
-  iniciarBaja,
   pedirACompania,
   reabrir,
   renombrar,
@@ -93,8 +88,7 @@ const EJEMPLO_DE_CIERRE: Readonly<Record<string, string>> = {
   RENOVACION: 'Por ejemplo: renovó con la misma compañía',
   RECLAMO_COMPANIA: 'Por ejemplo: la compañía devolvió la diferencia',
   FACTURACION: 'Por ejemplo: se refacturó la cuota',
-  BAJA_CAUCION: 'Por ejemplo: llegó el endoso, se lo mandamos al cliente y no quedan facturas posteriores',
-  CAUCION: 'Por ejemplo: se entregó la póliza; o no se hizo por precio, rechazo de la compañía o falta de respuesta',
+  CAUCION: 'Por ejemplo: se dio de baja la póliza; o no se hizo por precio, rechazo de la compañía o falta de respuesta',
 }
 
 /** Las propuestas: primero la elegida y las que cotizaron (más barata primero, por moneda), después las pedidas y las que no cotizan. */
@@ -136,9 +130,10 @@ export default async function GestionPage({
   if (g.kind === 'COMERCIAL') redirect(`/comercial/${g.id}`)
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
-  const esBaja = g.kind === 'BAJA_CAUCION'
-  const [garantia, baja] = g.kind === 'CAUCION' || esBaja ? await consultar(Promise.all([datosDeGarantia(principal, id), bajaDeCaucion(principal, id)])) : [null, null]
-  const entregada = g.requirements.some((r) => r.name === SURETY_REQUIREMENTS.entrega && r.doneAt !== null && !r.notApplicable)
+  const garantia = g.kind === 'CAUCION' ? await consultar(datosDeGarantia(principal, id)) : null
+  const etapaDeCaucion = SURETY_STAGES.find((e) => g.requirements.some((r) => r.stage === e && r.doneAt === null)) ?? 'BAJA'
+  // La ficha de una caución muestra lo que usa la etapa que se está viendo.
+  const vistaDeCaucion = SURETY_STAGES.find((e) => e === etapaPedida) ?? etapaDeCaucion
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
   const cerrada = g.status === 'CERRADA'
@@ -253,8 +248,6 @@ export default async function GestionPage({
             {cerrada ? <span className="chip">Cerrada</span> : null}
             <Link href={`/parte/${g.partyId}?seccion=gestiones`}>{g.partyName ?? 'Ficha del cliente'}</Link>
             {g.policyId === null ? null : <Link href={`/poliza/${g.policyId}`}>Póliza {g.policyNumber}</Link>}
-            {baja?.originId ? <Link href={`/gestiones/${baja.originId}`}>Ver la caución</Link> : null}
-            {baja?.releaseId ? <Link href={`/gestiones/${baja.releaseId}`}>Ver la baja</Link> : null}
           </p>
         </div>
         <div className="responsable-siniestro">
@@ -377,47 +370,20 @@ export default async function GestionPage({
           {garantia === null ? null : (
             <>
               <ProximoPasoDeCaucion g={g} />
-              {entregada && baja.releaseId === null ? (
-                <section className="tarjeta proximo-paso" aria-labelledby="titulo-baja">
-                  <div>
-                    <h2 id="titulo-baja" className="proximo-paso__rotulo">
-                      Baja
-                    </h2>
-                    <p className="meta">Cuando termine la obligación, iniciá la baja: hasta entonces la compañía la sigue facturando.</p>
-                  </div>
-                  <form action={iniciarBaja}>
-                    <input type="hidden" name="id" value={g.id} />
-                    <BotonEnviar className="boton--secundario boton--chico">Iniciar la baja</BotonEnviar>
-                  </form>
-                </section>
-              ) : null}
-              <DatosDeGarantia g={g} datos={garantia} />
-              {esBaja ? (
-                <EtapasConRequisitos
-                  g={g}
-                  etapas={SURETY_RELEASE_STAGES}
-                  nombres={ETAPAS_DE_BAJA}
-                  de="la baja"
-                  tildar={tildarRequisitoDeCaucion}
-                  noAplica={requisitoDeCaucionNoAplica}
-                  pedida={pedida}
-                  quien={quien}
-                />
-              ) : (
-                <EtapasConRequisitos
-                  g={g}
-                  etapas={SURETY_STAGES}
-                  nombres={ETAPAS_DE_CAUCION}
-                  de="la caución"
-                  tildar={tildarRequisitoDeCaucion}
-                  noAplica={requisitoDeCaucionNoAplica}
-                  pedida={pedida}
-                  quien={quien}
-                />
-              )}
+              <EtapasConRequisitos
+                g={g}
+                etapas={SURETY_STAGES}
+                nombres={ETAPAS_DE_CAUCION}
+                de="la caución"
+                tildar={tildarRequisitoDeCaucion}
+                noAplica={requisitoDeCaucionNoAplica}
+                pedida={pedida}
+                quien={quien}
+              />
+              <DatosDeGarantia g={g} datos={garantia} vista={vistaDeCaucion} />
             </>
           )}
-          {g.quote === null ? null : (
+          {g.quote === null || (g.kind === 'CAUCION' && vistaDeCaucion !== 'COTIZACION') ? null : (
             <section className="tarjeta" id="propuestas" aria-labelledby="titulo-propuestas">
               <h2 id="titulo-propuestas">Propuestas de las compañías</h2>
               <p className="meta propuestas__resumen">
@@ -585,7 +551,7 @@ export default async function GestionPage({
               <dd>{g.policyId === null ? <span className="meta">Sin póliza</span> : <Link href={`/poliza/${g.policyId}`}>{g.policyNumber}</Link>}</dd>
               <dt>Tipo</dt>
               <dd>{TIPOS_DE_GESTION[g.kind]}</dd>
-              {abierta ? (
+              {g.kind === 'CAUCION' && etapaDeCaucion === 'BAJA' ? null : abierta ? (
                 <CampoEditable etiqueta={g.kind === 'CAUCION' ? 'Fecha límite' : 'Vence'} valor={g.dueDate ?? ''} tipo="date" accion={editarVencimiento} ocultos={{ id: g.id }}>
                   {g.dueDate === null ? <span className="meta">Sin fecha</span> : fecha(g.dueDate)}
                 </CampoEditable>

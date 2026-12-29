@@ -1,9 +1,9 @@
-// El próximo paso de una caución o de su baja y el mail que lo mueve, para que el responsable lo revise, lo
+// El próximo paso de una caución y el mail que lo mueve, para que el responsable lo revise, lo
 // corrija y lo envíe desde la gestión, como en Renovaciones. Funciones puras: el paso es el
-// primer requisito pendiente (0075_gestion_de_caucion.sql).
+// primer requisito pendiente (0075 y 0076).
 
 import type { QuoteOption, ServiceCaseRequirement, ServiceCaseStatus, SuretyRequest } from '@del-campo/db'
-import { SURETY_RELEASE_REQUIREMENTS as B, SURETY_RELEASE_STAGES, SURETY_REQUIREMENTS as R, SURETY_STAGES, formatQuotePremium } from '@del-campo/db'
+import { SURETY_REQUIREMENTS as R, SURETY_STAGES, formatQuotePremium } from '@del-campo/db'
 
 import { fechaCorta, saludoDe } from '../envios/plantillas.ts'
 
@@ -50,10 +50,7 @@ export interface CaucionParaMail {
   readonly clienteNombre: string | null
   readonly clienteNombreDePila: string | null
   readonly clienteCuit: string | null
-}
-
-/** Lo que el mail de una baja necesita además: la póliza que se da de baja. */
-export interface BajaParaMail extends CaucionParaMail {
+  /** El de los datos o el de la póliza vinculada. */
   readonly numeroDePoliza: string | null
 }
 
@@ -69,20 +66,16 @@ const PASOS: Readonly<Record<string, Plantilla>> = {
   [R.recibida]: { que: 'Esperar la póliza y la factura', para: null, cumpleAlEnviar: 'NO' },
   [R.control]: { que: 'Controlar la póliza y la factura antes de entregarlas', para: null, cumpleAlEnviar: 'NO' },
   [R.entrega]: { que: 'Entregarle la póliza al cliente', para: 'CLIENTE', cumpleAlEnviar: 'SI' },
-  [B.fin]: { que: 'Confirmar con el cliente si terminó la obligación', para: 'CLIENTE', cumpleAlEnviar: 'NO' },
-  [B.nota]: { que: 'Pedirle al cliente la nota o el acta del beneficiario', para: 'CLIENTE', cumpleAlEnviar: 'NO' },
-  [B.notaControlada]: { que: 'Controlar la nota: número de póliza, firma, aclaración y sello', para: null, cumpleAlEnviar: 'NO' },
-  [B.pedido]: { que: 'Pedirle la baja a la compañía', para: 'COMPANIA', cumpleAlEnviar: 'SI' },
-  [B.endoso]: { que: 'Esperar el endoso de baja', para: null, cumpleAlEnviar: 'NO' },
-  [B.entregado]: { que: 'Enviarle el endoso de baja al cliente', para: 'CLIENTE', cumpleAlEnviar: 'SI' },
-  [B.refacturaciones]: { que: 'Pedir que anulen lo facturado después del fin de la obligación', para: 'COMPANIA', cumpleAlEnviar: 'NO' },
-  [B.deuda]: { que: 'Aclarar si queda deuda anterior a la baja', para: null, cumpleAlEnviar: 'NO' },
-  [R.fin]: { que: 'Cargar cuándo termina la obligación, en los datos de la garantía', para: null, cumpleAlEnviar: 'NO' },
+  [R.nota]: { que: 'Pedirle al cliente el acta o la nota de que terminó la obligación', para: 'CLIENTE', cumpleAlEnviar: 'NO' },
+  [R.baja]: { que: 'Pedirle la baja a la compañía', para: 'COMPANIA', cumpleAlEnviar: 'SI' },
+  [R.endoso]: { que: 'Esperar el endoso de baja', para: null, cumpleAlEnviar: 'NO' },
+  [R.cierre]: { que: 'Enviarle el endoso de baja al cliente', para: 'CLIENTE', cumpleAlEnviar: 'SI' },
+  [R.fin]: { que: 'Cargar cuándo termina la obligación', para: null, cumpleAlEnviar: 'NO' },
 }
 
 type Etapas = Pick<CaucionParaMail, 'status' | 'requirements'>
 const primeroPendiente = (c: Etapas): ServiceCaseRequirement | undefined =>
-  c.status === 'CERRADA' ? undefined : [...SURETY_STAGES, ...SURETY_RELEASE_STAGES].flatMap((etapa) => c.requirements.filter((r) => r.stage === etapa && r.doneAt === null))[0]
+  c.status === 'CERRADA' ? undefined : SURETY_STAGES.flatMap((etapa) => c.requirements.filter((r) => r.stage === etapa && r.doneAt === null))[0]
 
 /** El primer requisito pendiente y qué hacer con él; `null` si está cerrada o con todo cumplido. */
 export const proximoPasoDeCaucion = (c: Etapas): PasoDeCaucion | null => {
@@ -95,7 +88,7 @@ export const proximoPasoDeCaucion = (c: Etapas): PasoDeCaucion | null => {
 /** El reclamo, mientras se espera a la compañía; la corrección, mientras se controla la póliza. */
 export const mailAparteDeCaucion = (c: Etapas): MailAparteDeCaucion | null => {
   const nombre = primeroPendiente(c)?.name
-  return nombre === R.respuestas || nombre === R.recibida || nombre === B.endoso ? 'RECLAMO' : nombre === R.control ? 'CORRECCION' : null
+  return nombre === R.respuestas || nombre === R.recibida || nombre === R.endoso ? 'RECLAMO' : nombre === R.control ? 'CORRECCION' : null
 }
 
 export const pasoAparteDeCaucion = (c: Etapas, aparte: MailAparteDeCaucion): PasoDeCaucion | null =>
@@ -134,6 +127,7 @@ export const mailDeCaucion = (
   })
   const requisito = paso.para === para ? (paso.requisito?.nombre ?? null) : null
   const elegida = companiaElegida(c.quoteOptions)
+  const poliza = c.numeroDePoliza ?? '[completar: número]'
 
   if (para === 'CLIENTE') {
     const pliego = 'El pliego o el contrato, completo'
@@ -181,6 +175,18 @@ export const mailDeCaucion = (
           '',
           'Cuando termine la obligación, mandame el acta de recepción o la nota del beneficiario para pedir la baja: hasta entonces la compañía la sigue facturando.',
         )
+      case R.nota:
+        return mail(
+          `Te escribo por ${tipo}${d.beneficiary === null ? '' : ` a favor de ${d.beneficiary}`}, póliza ${poliza}. ¿Ya terminó la obra o el contrato?`,
+          '',
+          'Si terminó, mandame por mail o por WhatsApp el acta de recepción o una nota del beneficiario que tenga:',
+          '',
+          ...numerada(['Número de póliza', 'Que la obligación terminó y se libera la garantía', 'Firma, aclaración y sello']),
+          '',
+          'Si se prorrogó, contame hasta cuándo. Hasta que se dé de baja, la compañía la sigue facturando.',
+        )
+      case R.cierre:
+        return mail(`La compañía dio de baja ${tipo}, póliza ${poliza}. Te envío el endoso.`, '', 'Si te llega una factura posterior, avisame y pedimos que la anulen.')
       default:
         return mail(
           `Te cuento cómo viene ${tipo}: ${
@@ -214,11 +220,22 @@ export const mailDeCaucion = (
       'Controlamos la póliza que nos enviaron y necesitamos que la corrijan antes de entregarla:',
       '',
       ...referencia,
-      `- Póliza: ${d.policyNumber ?? '[completar: número]'}`,
+      `- Póliza: ${poliza}`,
       '',
       'Qué corregir: [completar: qué dice y qué tiene que decir]',
       '',
       '¿Nos confirmás cuándo la vamos a tener? Desde ya, gracias.',
+    )
+  if (paso.aparte === 'RECLAMO' && primeroPendiente(c)?.name === R.endoso)
+    return mail(
+      'Todavía no recibimos el endoso de baja de esta caución:',
+      '',
+      ...referencia,
+      `- Póliza: ${poliza}`,
+      '',
+      '¿Nos confirmás para cuándo lo vamos a tener y si falta algo? Mientras tanto, te pedimos que no se siga facturando.',
+      '',
+      espera,
     )
   if (paso.aparte === 'RECLAMO')
     return mail(
@@ -243,89 +260,19 @@ export const mailDeCaucion = (
         '',
         'Por favor, respetá las cláusulas que exige el pliego. Agradezco que nos confirmes la recepción y cuándo la vamos a tener.',
       )
-    default:
-      return mail('¿Tenés novedades de esta caución?', '', ...referencia, '', espera)
-  }
-}
-
-/** El mail del paso de una baja, con las mismas reglas que el de la caución. */
-export const mailDeBaja = (
-  c: BajaParaMail,
-  paso: PasoDeCaucion,
-  para: DestinatarioDeCaucion,
-  cierre: readonly string[],
-): { readonly asunto: string; readonly cuerpo: string } => {
-  const d = c.datos
-  const numero = c.numeroDePoliza ?? '[completar: número]'
-  const asunto = `BAJA DE CAUCIÓN ${(c.clienteNombre ?? '').toLocaleUpperCase('es')}${c.numeroDePoliza === null ? '' : ` / PÓLIZA ${c.numeroDePoliza}`}`.trim().slice(0, 200)
-  const nombre = para === 'CLIENTE' ? saludoDe(c.clienteNombreDePila, c.clienteNombre) : ''
-  const mail = (...lineas: readonly string[]) => ({
-    asunto,
-    cuerpo: [nombre === '' ? 'Buen día.' : `Hola, ${nombre}.`, '', ...lineas, '', 'Saludos,', ...cierre].join('\n'),
-  })
-  const requisito = paso.para === para ? (paso.requisito?.nombre ?? null) : null
-  const poliza = `la caución n.º ${numero}${d.beneficiary === null ? '' : ` a favor de ${d.beneficiary}`}`
-
-  if (para === 'CLIENTE') {
-    const nota = [
-      'Número de póliza',
-      'Que la obligación terminó y que se libera la garantía',
-      'Firma, aclaración y sello del beneficiario',
-    ]
-    switch (requisito) {
-      case B.fin:
-        return mail(
-          `Te escribo por ${poliza}${d.subject === null ? '' : `, por ${d.subject}`}.`,
-          '',
-          `${d.obligationEndsOn === null ? '¿Ya terminó' : `Teníamos previsto que terminara el ${fechaCorta(d.obligationEndsOn)}. ¿Ya terminó`} la obra o el contrato? Si terminó, mandame el acta de recepción o una nota del beneficiario, por mail o por WhatsApp, y pedimos la baja.`,
-          '',
-          'Si se prorrogó, contame hasta cuándo. Mientras no se pida la baja, la compañía la sigue facturando.',
-        )
-      case B.nota:
-        return mail(`Para dar de baja ${poliza} necesitamos el acta de recepción o una nota del beneficiario que tenga:`, '', ...numerada(nota), '', 'Podés mandármela por mail o por WhatsApp.')
-      case B.entregado:
-        return mail(`La compañía dio de baja ${poliza}. Te envío el endoso.`, '', 'Si te llega una factura posterior, avisame y pedimos que la anulen.')
-      default:
-        return mail(
-          `Te cuento cómo viene la baja de ${poliza}: ${
-            c.status === 'ESPERANDO_COMPANIA' ? 'estamos esperando el endoso de la compañía' : c.status === 'ESPERANDO_CLIENTE' ? 'para avanzar necesitamos lo que te pedimos' : 'la estamos tramitando nosotros'
-          }.`,
-          '',
-          'Te aviso apenas tenga novedades.',
-        )
-    }
-  }
-
-  const referencia = [
-    `- Tomador: ${c.clienteNombre ?? 'sin nombre'}${c.clienteCuit === null ? '' : ` (CUIT ${c.clienteCuit})`}`,
-    `- Póliza: ${numero}`,
-    ...(d.beneficiary === null ? [] : [`- Beneficiario: ${d.beneficiary}`]),
-  ]
-  const espera = 'Quedamos a la espera de tu respuesta. Desde ya, gracias.'
-  if (paso.aparte === 'RECLAMO')
-    return mail('Todavía no recibimos el endoso de baja de esta caución:', '', ...referencia, '', '¿Nos confirmás para cuándo lo vamos a tener y si falta algo? Mientras tanto, te pedimos que no se siga refacturando.', '', espera)
-  switch (requisito) {
-    case B.pedido:
+    case R.baja:
       return mail(
         'Te pedimos la baja de esta caución, porque terminó la obligación garantizada:',
         '',
         ...referencia,
-        '- Fecha de fin de la obligación: [completar: la que figura en la nota]',
+        `- Póliza: ${poliza}`,
+        '- Fecha de fin: [completar: la que figura en la nota]',
         '',
-        'Adjuntamos la nota o el acta del beneficiario. ¿Nos enviás el endoso de baja y nos confirmás si queda algún saldo?',
+        'Adjuntamos la nota o el acta del beneficiario. ¿Nos enviás el endoso, anulan lo facturado después de esa fecha y nos confirmás si queda algún saldo?',
         '',
         espera,
       )
-    case B.refacturaciones:
-      return mail(
-        'Esta caución ya está dada de baja. Te pedimos que anulen lo que se facturó después del fin de la obligación:',
-        '',
-        ...referencia,
-        '- Facturas a anular: [completar]',
-        '',
-        '¿Nos confirmás la anulación y si queda algún saldo anterior? Desde ya, gracias.',
-      )
     default:
-      return mail('¿Tenés novedades de la baja de esta caución?', '', ...referencia, '', espera)
+      return mail('¿Tenés novedades de esta caución?', '', ...referencia, '', espera)
   }
 }

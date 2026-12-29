@@ -37,8 +37,8 @@ export const vencimientoDe = (g: Pick<ServiceCaseSummary, 'dueDate' | 'status'>,
   g.dueDate === null || g.status === 'CERRADA' ? null : vencimientoDeFecha(g.dueDate, hoy)
 
 /** Días sin movimiento de una gestión abierta, si son al menos `DIAS_QUIETA`. */
-export const diasQuieta = (g: Pick<ServiceCaseSummary, 'updatedAt' | 'status'>, hoy: string): number | null => {
-  if (g.status === 'CERRADA') return null
+export const diasQuieta = (g: Pick<ServiceCaseSummary, 'updatedAt' | 'status'> & { readonly inForce?: boolean }, hoy: string): number | null => {
+  if (g.status === 'CERRADA' || g.inForce === true) return null
   const dias = diasEntre(g.updatedAt.slice(0, 10), hoy)
   return dias >= DIAS_QUIETA ? dias : null
 }
@@ -46,7 +46,7 @@ export const diasQuieta = (g: Pick<ServiceCaseSummary, 'updatedAt' | 'status'>, 
 export type Urgencia = 'VENCIDO' | 'POR_VENCER' | 'QUIETO'
 
 /** La urgencia de una gestión, para la franja de su fila. `null` si no hay nada que apurar. */
-export const urgenciaDe = (g: Pick<ServiceCaseSummary, 'dueDate' | 'status' | 'updatedAt'>, hoy: string): Urgencia | null => {
+export const urgenciaDe = (g: Pick<ServiceCaseSummary, 'dueDate' | 'status' | 'updatedAt'> & { readonly inForce?: boolean }, hoy: string): Urgencia | null => {
   const v = vencimientoDe(g, hoy)
   if (v?.tipo === 'VENCIDA') return 'VENCIDO'
   if (v?.tipo === 'POR_VENCER') return 'POR_VENCER'

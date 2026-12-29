@@ -1,5 +1,5 @@
 import type { ServiceCaseSummary } from '@del-campo/api'
-import { caucionesPorTerminar, esUuid, gestiones, integrantesDelEquipo, latestBatch, todayInMendoza } from '@del-campo/api'
+import { esUuid, gestiones, integrantesDelEquipo, latestBatch, todayInMendoza } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -9,7 +9,6 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import type { Espera } from '../siniestros/senales'
 import { esperaDe } from '../siniestros/senales'
-import { CaucionesPorTerminar } from './CaucionesPorTerminar'
 import { FilaDeGestion } from './FilaDeGestion'
 import { DIAS_POR_VENCER, DIAS_QUIETA, coincide, ordenDeGestiones, vencimientoDe } from './senales'
 
@@ -68,13 +67,15 @@ export default async function GestionesPage({
   )
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
-  const porTerminar = enCurso && busqueda === '' ? await consultar(caucionesPorTerminar(principal, hoy)) : []
   // La lista trae el correo del responsable; la foto y el nombre salen del perfil de Equipo.
   const porCorreo = new Map(integrantes.map((i) => [i.email, i]))
   const etiquetas = etiquetasDeIntegrantes(integrantes)
 
   // Los contadores cuentan lo buscado; los segmentos filtran después, sobre la misma lista.
-  const cargados = lista.filter((g) => coincide(g, busqueda))
+  const encontradas = lista.filter((g) => coincide(g, busqueda))
+  // Las cauciones vigentes no se mueven hasta cerca de la baja: van aparte.
+  const cargados = enCurso ? encontradas.filter((g) => !g.inForce) : encontradas
+  const vigentes = enCurso && soloEspera === undefined && !soloVencidas ? encontradas.filter((g) => g.inForce) : []
   const vencida = (g: ServiceCaseSummary): boolean => vencimientoDe(g, hoy)?.tipo === 'VENCIDA'
   const visibles = enCurso
     ? ordenDeGestiones(
@@ -178,8 +179,6 @@ export default async function GestionesPage({
         </nav>
       )}
 
-      <CaucionesPorTerminar cauciones={porTerminar} hoy={hoy} />
-
       {enCurso ? (
         <div className="barra-tablero">
           <div className="barra-siniestro__grupo">
@@ -271,6 +270,14 @@ export default async function GestionesPage({
         <ul className="lista-gestiones" aria-label={historial ? 'Gestiones cerradas' : 'Gestiones en curso'}>
           {visibles.map((g) => fila(g))}
         </ul>
+      )}
+
+      {vigentes.length === 0 ? null : (
+        <details className="gestiones-cerradas" open={busqueda !== ''}>
+          <summary>Cauciones vigentes ({vigentes.length})</summary>
+          <p className="meta">Vuelven solas a la lista 30 días antes de que termine la obligación, para pedir la baja.</p>
+          <ul className="lista-gestiones">{vigentes.map((g) => fila(g))}</ul>
+        </details>
       )}
 
       {historial && lista.length >= TOPE ? <p className="meta">Se muestran las últimas {TOPE} cerradas.</p> : null}

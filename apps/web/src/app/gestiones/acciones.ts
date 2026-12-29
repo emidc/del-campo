@@ -11,8 +11,6 @@ import {
   crearGestion,
   deshacerEleccion,
   elegirPropuesta,
-  iniciarBajaDeCaucion,
-  prorrogarCaucion,
   esMonedaDeCotizacion,
   esTipoDeGestion,
   esUuid,
@@ -20,6 +18,7 @@ import {
   guardarDatosDeGarantia,
   LARGOS_DE_GARANTIA,
   marcarRequisitoDeCaucion,
+  pasarCaucionABaja,
   marcarRequisitoDeRenovacion,
   noCotiza,
   pedirCotizacion,
@@ -281,22 +280,11 @@ export async function guardarGarantia(form: FormData): Promise<void> {
   refrescar(id)
 }
 
-/** Inicia la baja de una caución, con sus datos, y abre su ficha. */
-export async function iniciarBaja(form: FormData): Promise<void> {
+/** La póliza ya estaba emitida: la caución empieza en Baja. */
+export async function pasarABaja(form: FormData): Promise<void> {
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
   if (!esUuid(id)) throw new Error('Gestión inválida.')
-  const baja = await consultar(iniciarBajaDeCaucion(principal, id))
-  revalidatePath('/gestiones')
-  redirect(`/gestiones/${baja}`)
-}
-
-/** La obligación se prorrogó: el aviso de baja vuelve a salir cerca de la fecha nueva. */
-export async function prorrogar(form: FormData): Promise<void> {
-  const principal = await requireAdmitted()
-  const id = texto(form, 'id')
-  const fin = texto(form, 'fin')
-  if (!esUuid(id) || !FECHA.test(fin)) throw new Error('Gestión o fecha inválida.')
-  await consultar(prorrogarCaucion(principal, id, fin))
+  await consultar(pasarCaucionABaja(principal, id))
   refrescar(id)
 }
