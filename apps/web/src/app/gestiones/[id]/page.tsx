@@ -22,6 +22,7 @@ import { notFound, redirect } from 'next/navigation'
 
 import { Actividad } from '@/app/_componentes/Actividad'
 import { CorreosVinculados } from '@/app/_componentes/CorreosVinculados'
+import { CuerpoDeNota } from '@/app/_componentes/CuerpoDeNota'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
 import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplegable'
@@ -470,7 +471,7 @@ export default async function GestionPage({
                         <strong>{nombre}</strong>
                         {e.kind === 'NOTA' ? null : ` ${describir(e)}`} · {cuando}
                       </p>
-                      <p className="actividad__cuerpo">{cuerpo}</p>
+                      <CuerpoDeNota texto={cuerpo} />
                     </div>
                   </li>
                 )

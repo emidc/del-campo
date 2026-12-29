@@ -8451,3 +8451,32 @@ button.actividad__mostrar-mas:hover {
   margin: 6px 0 0;
   font-size: 13px;
 }
+
+/* Una nota larga se ve en sus primeras seis líneas y se desvanece hasta «Ver más». */
+.actividad__texto--plegado {
+  max-height: 9em;
+  overflow: hidden;
+}
+
+.actividad__texto--larga {
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+button.actividad__ver-mas {
+  min-height: 0;
+  margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--acento);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+button.actividad__ver-mas:hover {
+  background: transparent;
+  color: var(--marca);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
