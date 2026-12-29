@@ -594,6 +594,8 @@ export {
   prepararReclamoDePoliza,
   prepararMailDeRenovacion,
   prepararMailDeSiniestro,
+  enviarMailDeOportunidad,
+  prepararMailDeOportunidad,
   quitarDeCalendar,
   quitarHilo,
   tareaDeCorreo,
@@ -672,3 +674,51 @@ export {
 } from './marketing/reglas.ts'
 export type { Aniversario, Bienvenida, Cumpleanos, EnRiesgo, EstadoDeOportunidad, Oportunidad, Resultados, Senal, Tasa } from './marketing/reglas.ts'
 export type { ConsentChannel, OpportunityKind, OpportunityStatus } from '@del-campo/db'
+
+// Gestión comercial (0073).
+export {
+  anotarContacto,
+  anotarMensaje,
+  cambiarPropuesta,
+  crearOportunidad,
+  guardarRevisionComercial,
+  lunesDe,
+  marcarRequisitoComercial,
+  oportunidad,
+  oportunidades,
+  pausarOportunidad,
+  perderOportunidad,
+  reabrirOportunidad,
+  responderPropuesta,
+  retomarOportunidad,
+  revisionComercial,
+} from './comercial/comercial.ts'
+export {
+  SIN_RESPUESTA_MAXIMO,
+  antesDelVencimiento,
+  cotizacionVencida,
+  diaMes,
+  esPlantillaComercial,
+  pasoSugerido,
+  plantillaComercial,
+  proximoContactoTras,
+  proximoPasoComercial,
+  sinRespuesta,
+  sumarDias,
+  tareasSugeridas,
+  whatsappComercial,
+} from './comercial/proximo-paso.ts'
+export type { PasoComercial, PlantillaComercial, WhatsappComercial } from './comercial/proximo-paso.ts'
+export type { MailDeOportunidad, ResultadoDeMailDeOportunidad } from './envios/comercial.ts'
+export {
+  COMMERCIAL_ANSWERED,
+  COMMERCIAL_AUTOMATIC,
+  COMMERCIAL_CHANNELS,
+  COMMERCIAL_COVERAGES,
+  COMMERCIAL_ORIGINS,
+  COMMERCIAL_REQUIREMENTS,
+  COMMERCIAL_STAGES,
+  COMMERCIAL_STAGE_LABELS,
+  commercialStage,
+} from '@del-campo/db'
+export type { CommercialChannel, CommercialOrigin, CommercialRequirement, CommercialStage, Opportunity, OpportunityDetail, OpportunityEvent } from '@del-campo/db'

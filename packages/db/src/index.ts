@@ -572,3 +572,47 @@ export type {
 } from './marketing.ts'
 export { policiesToCheck } from './renewal-check.ts'
 export type { CheckedPolicy } from './renewal-check.ts'
+
+// Gestión comercial (0073).
+export {
+  ART,
+  COMMERCIAL_ANSWERED,
+  COMMERCIAL_AUTOMATIC,
+  COMMERCIAL_COVERAGES,
+  COMMERCIAL_ORIGINS,
+  COMMERCIAL_REQUIREMENTS,
+  COMMERCIAL_STAGES,
+  COMMERCIAL_STAGE_LABELS,
+  COMMERCIAL_CHANNELS,
+  answerProposal,
+  commercialRequirementsFor,
+  commercialStage,
+  createOpportunity,
+  getCommercialReview,
+  getOpportunity,
+  listInsurerMails,
+  listOpportunities,
+  loseOpportunity,
+  pauseOpportunity,
+  recordCommercialContact,
+  recordCommercialMessage,
+  reopenOpportunity,
+  resumeOpportunity,
+  saveCommercialReview,
+  setCommercialRequirement,
+  updateProposal,
+} from './commercial.ts'
+export type {
+  CommercialOrigin,
+  CommercialRequirement,
+  CommercialReview,
+  CommercialStage,
+  CommercialChannel,
+  NewContact,
+  NewOpportunity,
+  Opportunity,
+  OpportunityDetail,
+  OpportunityEvent,
+  SentMessage,
+  StageChange,
+} from './commercial.ts'

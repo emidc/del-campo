@@ -1,6 +1,6 @@
 'use client'
 
-// La casilla de un requisito de un siniestro o de una renovación: se guarda al tildar o destildar, sin botón. Si
+// La casilla de un requisito de un siniestro, una renovación o una oportunidad: se guarda al tildar o destildar, sin botón. Si
 // falla, vuelve al valor guardado y muestra el error.
 
 import { useState, useTransition } from 'react'

@@ -15,6 +15,7 @@ export const SERVICE_CASE_KINDS = [
   'RECLAMO_COMPANIA',
   'FACTURACION',
   'OTRO',
+  'COMERCIAL',
 ] as const
 export type ServiceCaseKind = (typeof SERVICE_CASE_KINDS)[number]
 
@@ -131,6 +132,8 @@ export interface ServiceCaseFilter {
   readonly assignedUserId?: string
   /** Sin los siniestros, que tienen su propia sección. */
   readonly excludeClaims?: boolean
+  /** Sin las oportunidades comerciales, que tienen su propia sección. */
+  readonly excludeCommercial?: boolean
 }
 
 export interface TeamMember {
@@ -260,6 +263,7 @@ export const listServiceCases = async (
       and (${!sinResponsable} or c.assigned_user_id is null)
       and (${responsable}::uuid is null or c.assigned_user_id = ${responsable}::uuid)
       and (${filter.excludeClaims !== true} or c.kind <> 'SINIESTRO')
+      and (${filter.excludeCommercial !== true} or c.kind <> 'COMERCIAL')
     order by (c.status = 'CERRADA'),
       case when ${filter.onlyClosed === true} then c.closed_at end desc,
       c.due_date nulls last, c.updated_at desc
@@ -488,7 +492,7 @@ export const takeServiceCase = async (sql: QueryExecutor, id: string): Promise<v
   await assignServiceCase(sql, id, yo?.id ?? null)
 }
 
-/** Carga de trabajo por responsable sobre las gestiones abiertas que la persona ve. */
+/** Carga de trabajo por responsable sobre las gestiones abiertas que la persona ve, sin las comerciales. */
 export const getWorkload = async (sql: QueryExecutor): Promise<Workload[]> => {
   const rows = await sql<{ user_id: string | null; email: string | null; open: number; overdue: number; claims: number }[]>`
     select c.assigned_user_id as user_id,
@@ -497,7 +501,7 @@ export const getWorkload = async (sql: QueryExecutor): Promise<Workload[]> => {
       count(*) filter (where c.kind <> 'SINIESTRO' and c.due_date < current_date)::int as overdue,
       count(*) filter (where c.kind = 'SINIESTRO')::int as claims
     from service_case c
-    where c.status <> 'CERRADA'
+    where c.status <> 'CERRADA' and c.kind <> 'COMERCIAL'
     group by c.assigned_user_id
     order by count(*) desc, 2 nulls first
   `
