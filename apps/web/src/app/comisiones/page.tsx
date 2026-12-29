@@ -1,5 +1,5 @@
-import type { Falta, FilaDeComision, GrupoDeComisiones, HistoriaDeComisiones, Pendiente } from '@del-campo/api'
-import { controlDeComisiones, historiaDeComisiones, latestBatch, sumarMeses, todayInMendoza } from '@del-campo/api'
+import type { Falta, FilaDeComision, GrupoDeComisiones, HistoriaDeComisiones, MesDeComisiones, Pendiente } from '@del-campo/api'
+import { controlDeComisiones, historiaDeComisiones, latestBatch, mesDeComisiones, sumarMeses, todayInMendoza } from '@del-campo/api'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -9,7 +9,9 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { etiquetaDeMes } from '../renovaciones/filtros'
 
+import { Companias } from './Companias'
 import { CargarInflacion, EditarComision, EditarCuenta } from './Formularios'
+import { nombreDeCuenta } from './nombre'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,16 +37,17 @@ export default async function ComisionesPage({ searchParams }: { readonly search
   const principal = await requireAdmitted()
   const hoy = todayInMendoza()
   const { vista, mes: pedido } = await searchParams
-  const mes = typeof pedido === 'string' && MES.test(pedido) ? pedido : sumarMeses(hoy.slice(0, 7), -1)
-  const [lote, control, historia] = await consultar(
-    Promise.all([latestBatch(principal), controlDeComisiones(principal, mes), vista === 'historia' ? historiaDeComisiones(principal) : null]),
+  const mes = typeof pedido === 'string' && MES.test(pedido) ? pedido : hoy.slice(0, 7)
+  const [lote, control, historia, delMes] = await consultar(
+    Promise.all([latestBatch(principal), controlDeComisiones(principal, mes), vista === 'historia' ? historiaDeComisiones(principal) : null, vista === 'mes' ? mesDeComisiones(principal, mes) : null]),
   )
   if (control === null) notFound()
-  const actual = vista === 'historia' || vista === 'mes' ? vista : 'mover'
+  const actual = vista === 'historia' || vista === 'mes' || vista === 'companias' ? vista : 'mover'
   const segmentos = [
     { id: 'mover', nombre: 'Por mover', href: '/comisiones', cuenta: control.porMover.filter((f) => URGENTE.includes(f.falta)).length },
     { id: 'mes', nombre: 'Por mes', href: '/comisiones?vista=mes', cuenta: null },
     { id: 'historia', nombre: 'Historia', href: '/comisiones?vista=historia', cuenta: null },
+    { id: 'companias', nombre: 'Compañías', href: '/comisiones?vista=companias', cuenta: null },
   ]
 
   return (
@@ -53,7 +56,7 @@ export default async function ComisionesPage({ searchParams }: { readonly search
       <p className="antetitulo">Comisiones</p>
       <div className="encabezado-tarjeta">
         <h1>Comisiones de las compañías</h1>
-        {control.cuentas.length === 0 ? null : <EditarComision cuentas={control.cuentas} mes={mes} texto="Cargar comisión" className="boton" />}
+        {control.cuentas.length === 0 ? null : <EditarComision cuentas={control.cuentas} mes={sumarMeses(hoy.slice(0, 7), -1)} texto="Cargar comisión" className="boton" />}
       </div>
       <p className="meta">Sólo las ven Jimena, Manuel y Emiliano.</p>
 
@@ -96,28 +99,75 @@ export default async function ComisionesPage({ searchParams }: { readonly search
               ›
             </Link>
           </nav>
-          {control.delMes.length === 0 ? <p className="estado">No hay comisiones cargadas de {mesEnTexto(mes)}.</p> : <Tabla filas={control.delMes} cuentas={control.cuentas} />}
-          <section className="tarjeta">
-            <div className="encabezado-tarjeta">
-              <h2>Compañías</h2>
-              <EditarCuenta texto="Agregar compañía" className="boton boton--secundario boton--chico" />
-            </div>
-            <ul className="comision-cuentas">
-              {control.cuentas.map((c) => (
-                <li key={c.id}>
-                  <EditarCuenta cuenta={c} texto={c.holder === null ? c.company : `${c.company} · ${c.holder}`} />
-                  <span className="meta">
-                    {[c.monthly ? null : 'no liquida todos los meses', c.billingNote, c.billByDay === null ? null : `facturar antes del ${String(c.billByDay)}`].filter((x) => x !== null).join(' · ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
+          {delMes === null ? null : <Cobrado mes={mes} datos={delMes} cuentas={control.cuentas} enCurso={mes === hoy.slice(0, 7)} />}
+          {control.delMes.length === 0 ? null : (
+            <>
+              <h2 className="comision-subtitulo">Liquidaciones que corresponden a {mesEnTexto(mes)}</h2>
+              <Tabla filas={control.delMes} cuentas={control.cuentas} />
+            </>
+          )}
         </>
+      ) : actual === 'companias' ? (
+        <Companias cuentas={control.cuentas} />
       ) : (
         <Historia historia={historia} hoy={hoy} />
       )}
     </main>
+  )
+}
+
+/** Lo que entró en el mes, importado de ContaMoney o cargado en Broker OS. */
+function Cobrado({
+  mes,
+  datos: { cobros, cobrado, variacion: contraAnterior },
+  cuentas,
+  enCurso,
+}: {
+  readonly mes: string
+  readonly datos: MesDeComisiones
+  readonly cuentas: Parameters<typeof EditarComision>[0]['cuentas']
+  readonly enCurso: boolean
+}) {
+  if (cobros.length === 0) return <p className="estado">No hay cobros en {mesEnTexto(mes)}.</p>
+  return (
+    <>
+      <div className="indicadores">
+        <div className="indicador">
+          <span className="indicador__titulo">Cobrado{enCurso ? ' hasta hoy' : ''}</span>
+          <span className="indicador__valor">{pesos(cobrado)}</span>
+          <span className="indicador__definicion">{cobros.length === 1 ? '1 cobro' : `${String(cobros.length)} cobros`}</span>
+        </div>
+        {contraAnterior === null ? null : (
+          <div className="indicador">
+            <span className="indicador__titulo">Contra {mesEnTexto(sumarMeses(mes, -12))}</span>
+            <span className="indicador__valor">{porciento(contraAnterior)}</span>
+            <span className="indicador__definicion">Descontada la inflación</span>
+          </div>
+        )}
+      </div>
+      <div className="desborde">
+        <table className="tabla-comisiones">
+          <thead>
+            <tr>
+              <th>Compañía y titular</th>
+              <th>Fecha</th>
+              <th className="numero">Cobrado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cobros.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  {c.comision === null ? nombreDeCuenta(c.cuenta) : <EditarComision cuentas={cuentas} cuenta={c.cuenta} mes={c.comision.period.slice(0, 7)} comision={c.comision} texto={nombreDeCuenta(c.cuenta)} />}
+                </td>
+                <td>{fecha(c.collectedOn)}</td>
+                <td className="numero">{exacto(c.collectedAmount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
@@ -195,10 +245,14 @@ function Tabla({ filas, cuentas, conMes = false }: { readonly filas: readonly Fi
   )
 }
 
+const porciento = (parte: number): string => {
+  const v = Math.round(parte * 100)
+  return `${v > 0 ? '+' : ''}${String(v)} %`
+}
+
 const variacion = (ultimos: number, anteriores: number): string => {
   if (anteriores <= 0) return '—'
-  const v = Math.round((ultimos / anteriores - 1) * 100)
-  return `${v > 0 ? '+' : ''}${String(v)} %`
+  return porciento(ultimos / anteriores - 1)
 }
 
 function Historia({ historia, hoy }: { readonly historia: HistoriaDeComisiones | null; readonly hoy: string }) {
@@ -285,7 +339,7 @@ function Historia({ historia, hoy }: { readonly historia: HistoriaDeComisiones |
         </details>
       </section>
 
-      <Companias grupos={companias} total={ultimos.ajustado} conComparacion={anteriores !== null} />
+      <PorCompania grupos={companias} total={ultimos.ajustado} conComparacion={anteriores !== null} />
       <Titulares grupos={titulares} total={ultimos.ajustado} />
     </>
   )
@@ -323,7 +377,7 @@ function Titulares({ grupos, total }: { readonly grupos: readonly GrupoDeComisio
   )
 }
 
-function Companias({
+function PorCompania({
   grupos,
   total,
   conComparacion,

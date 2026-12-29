@@ -80,7 +80,7 @@ export const juntar = (lecturas: readonly Lectura[]): Lectura => {
 
 const COMPANIAS: readonly (readonly [RegExp, string])[] = [
   [/\bla ?segunda\b/, 'La Segunda'],
-  [/\bmeridional\b/, 'Meridional'],
+  [/\bm[ea]ridi?onal\b/, 'Meridional'],
   [/\bzurich\b/, 'Zurich'],
   [/\bberc?kley\b/, 'Berkley'],
   [/\ballianz\b/, 'Allianz'],

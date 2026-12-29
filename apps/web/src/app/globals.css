@@ -8664,6 +8664,36 @@ button.actividad__ver-mas:hover {
   list-style: none;
 }
 
+.comision-cuentas li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.comision-cuentas .boton-enlace {
+  min-height: 0;
+  text-align: left;
+}
+
+.comision-union {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 1rem;
+  padding: 10px 14px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 10%);
+}
+
+.comision-subtitulo {
+  margin: 1.5rem 0 0.5rem;
+}
+
 .comision-cuentas .meta {
   display: block;
   margin: 0;

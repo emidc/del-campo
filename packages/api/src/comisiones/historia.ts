@@ -59,6 +59,23 @@ export const coeficientes = (indice: readonly PriceIndex[]): { readonly base: st
 /** «La Segunda ART» y «La Segunda Generales» son la misma compañía a la hora de medir cuánto se depende de ella. */
 const sinRamo = (compania: string): string => compania.replace(/ (ART|Generales|Personas|Retiro)$/i, '')
 
+/** Lo cobrado en un mes, y en el mismo mes del año anterior en pesos comparables. */
+export interface TotalDelMes {
+  readonly cobrado: number
+  /** `null` si el mes no terminó, todavía no tiene IPC o no hay cobros un año antes. */
+  readonly variacion: number | null
+}
+
+export const totalDelMes = (cobros: readonly MonthlyCollection[], indice: readonly PriceIndex[], mes: string, mesActual: string): TotalDelMes => {
+  const sumar = (m: string): number => cobros.reduce((n, c) => (c.month === m ? n + Number(c.amount) : n), 0)
+  const cobrado = sumar(mes)
+  const ajuste = coeficientes(indice)
+  if (ajuste === null || mes >= mesActual || mes > ajuste.base) return { cobrado, variacion: null }
+  const antes = sumarMeses(mes, -12)
+  const anterior = sumar(antes) * (ajuste.de(antes) / ajuste.de(mes))
+  return { cobrado, variacion: anterior > 0 ? cobrado / anterior - 1 : null }
+}
+
 export const armarHistoria = (cobros: readonly MonthlyCollection[], indice: readonly PriceIndex[], mesActual: string): HistoriaDeComisiones | null => {
   const ajuste = coeficientes(indice)
   const [primero] = [...cobros].sort((a, b) => a.month.localeCompare(b.month))

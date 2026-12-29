@@ -758,14 +758,18 @@ export {
   guardarCuenta,
   historiaDeComisiones,
   importarCobros,
+  mesDeComisiones,
+  unirCuentas,
   veComisiones,
 } from './comisiones/comisiones.ts'
 export type {
+  CobroDelMes,
   CobroParaImportar,
   ControlConCuentas,
   CuentaDeConcepto,
   DatosDeComision,
   DatosDeCuenta,
+  MesDeComisiones,
   ResultadoDeComision,
   ResultadoDeImportacion,
 } from './comisiones/comisiones.ts'
