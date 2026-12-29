@@ -88,6 +88,7 @@ export const TIPOS_DE_GESTION: Readonly<Record<ServiceCaseKind, string>> = {
   FACTURACION: 'Facturación',
   OTRO: 'Otro',
   COMERCIAL: 'Comercial',
+  CAUCION: 'Caución',
 }
 
 export const ESTADOS_DE_GESTION: Readonly<Record<ServiceCaseStatus, string>> = {

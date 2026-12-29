@@ -1,13 +1,17 @@
 'use server'
 
-// El mail del próximo paso de una renovación: se prepara al abrir el modal y sale del Gmail de
+// El mail del próximo paso de una renovación o de una caución: se prepara al abrir el modal y sale del Gmail de
 // quien está en sesión. Pasan por el guard de sesión y por `conDatos`.
 
-import type { MailAparteDeRenovacion, MailDePasoDeRenovacion, ResultadoDeMailDeRenovacion } from '@del-campo/api'
+import type { MailAparteDeCaucion, MailAparteDeRenovacion, MailDePasoDeCaucion, MailDePasoDeRenovacion, ResultadoDeMailDeRenovacion } from '@del-campo/api'
 import {
+  enviarMailDePasoDeCaucion,
   enviarMailDePasoDeRenovacion,
+  esDestinatarioDeCaucion,
   esDestinatarioDeRenovacion,
+  esMailAparteDeCaucion,
   esMailAparteDeRenovacion,
+  prepararMailDePasoDeCaucion,
   prepararMailDePasoDeRenovacion,
   prepararReclamoDePoliza,
 } from '@del-campo/api'
@@ -78,6 +82,46 @@ async function enviar(form: FormData, reclamar?: readonly string[]): Promise<Res
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error
     console.error('renovaciones: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
+    return { ok: false, error: AVISOS.INCIERTO }
+  }
+}
+
+export async function prepararMailDeLaCaucion(
+  gestion: string,
+  para: string | null,
+  aparte: MailAparteDeCaucion | null,
+): Promise<MailDePasoDeCaucion | { readonly estado: 'ERROR' }> {
+  const principal = await requireAdmitted()
+  try {
+    return await consultar(
+      prepararMailDePasoDeCaucion(principal, gestion, esDestinatarioDeCaucion(para) ? para : null, esMailAparteDeCaucion(aparte) ? aparte : null),
+    )
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('cauciones: no se pudo preparar el mail', error instanceof Error ? error.name : 'error')
+    return { estado: 'ERROR' }
+  }
+}
+
+/** Con `aparte` en CORRECCION, además del mail la póliza vuelve a Emisión, a esperar la corregida. */
+export async function enviarMailDeLaCaucion(aparte: MailAparteDeCaucion | null, _previo: ResultadoDelEnvio, form: FormData): Promise<ResultadoDelEnvio> {
+  const principal = await requireAdmitted()
+  const gestionId = textoDe(form, 'gestion')
+  try {
+    const resultado = await consultar(enviarMailDePasoDeCaucion(principal, { gestionId, ...(await mailDelFormulario(form)), corregir: aparte === 'CORRECCION' }))
+    if (resultado.estado !== 'ENVIADO') return { ok: false, error: AVISOS[resultado.estado] }
+    revalidatePath(`/gestiones/${gestionId}`)
+    revalidatePath('/gestiones')
+    return {
+      ok: true,
+      aviso: avisoDeRegistro(resultado.sinRegistrar, {
+        CORREO: 'no quedó en los correos de la gestión',
+        SEGUIMIENTO: aparte === 'CORRECCION' ? 'la gestión no volvió a Emisión' : 'no se marcó ningún requisito',
+      }),
+    }
+  } catch (error) {
+    if (error instanceof Error && 'digest' in error) throw error
+    console.error('cauciones: no se pudo enviar el mail', error instanceof Error ? error.name : 'error')
     return { ok: false, error: AVISOS.INCIERTO }
   }
 }

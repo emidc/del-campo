@@ -1,36 +1,48 @@
-// Las etapas de una renovación con sus requisitos. La etapa actual es la del primer requisito
+// Las etapas de una renovación o de una caución con sus requisitos. La etapa actual es la del primer requisito
 // pendiente: al cumplir los que faltan avanza sola, sin botón.
 
-import type { RenewalStage, ServiceCaseDetail, ServiceCaseRequirement } from '@del-campo/api'
-import { ETAPAS_DE_RENOVACION, RENEWAL_STAGES } from '@del-campo/api'
+import type { ServiceCaseDetail, ServiceCaseRequirement } from '@del-campo/api'
 import Link from 'next/link'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { IconoCheck } from '@/app/_componentes/Iconos'
-import { requisitoNoAplica, tildarRequisitoDeRenovacion } from '@/app/gestiones/acciones'
+import type { Resultado } from '@/app/_componentes/Edicion'
 
 import { CasillaDeRequisito } from '../../siniestros/CasillaDeRequisito'
 
-export function EtapasDeRenovacion({
+export function EtapasConRequisitos<E extends string>({
   g,
+  etapas,
+  nombres,
+  de: deQue,
+  tildar,
+  noAplica,
   pedida,
   quien,
 }: {
   readonly g: ServiceCaseDetail
+  readonly etapas: readonly E[]
+  readonly nombres: Readonly<Record<E, string>>
+  /** «la renovación», «la caución». */
+  readonly de: string
+  readonly tildar: (id: string, requisito: string, cumplido: boolean) => Promise<Resultado>
+  readonly noAplica: (form: FormData) => Promise<void>
   /** La etapa que se pidió ver; sin pedir, la actual. */
   readonly pedida: string | undefined
   readonly quien: (r: ServiceCaseRequirement) => string
 }) {
   const cerrada = g.status === 'CERRADA'
-  const de = (e: RenewalStage) => g.requirements.filter((r) => r.stage === e)
-  const actual = RENEWAL_STAGES.find((e) => de(e).some((r) => r.doneAt === null))
-  const vista = RENEWAL_STAGES.find((e) => e === pedida) ?? actual ?? 'EMISION'
+  const de = (e: E) => g.requirements.filter((r) => r.stage === e)
+  const actual = etapas.find((e) => de(e).some((r) => r.doneAt === null))
+  const vista = etapas.find((e) => e === pedida) ?? actual ?? etapas[etapas.length - 1]
+
+  if (vista === undefined) return null
 
   return (
     <section className="tarjeta" aria-labelledby="etapas">
       <h2 id="etapas">Etapas</h2>
-      <ol className="pasos" aria-label="Etapas de la renovación">
-        {RENEWAL_STAGES.map((etapa, i) => {
+      <ol className="pasos" aria-label={`Etapas de ${deQue}`}>
+        {etapas.map((etapa, i) => {
           const reqs = de(etapa)
           const hechos = reqs.filter((r) => r.doneAt !== null).length
           const hecha = hechos === reqs.length
@@ -40,13 +52,13 @@ export function EtapasDeRenovacion({
               <Link
                 href={etapa === actual ? `/gestiones/${g.id}` : `/gestiones/${g.id}?etapa=${etapa}`}
                 aria-current={etapa === actual && !cerrada ? 'step' : undefined}
-                aria-label={`${ETAPAS_DE_RENOVACION[etapa]}: ${String(hechos)} de ${String(reqs.length)} requisitos${hecha ? ', hecha' : ''}${etapa === vista ? ', se muestran sus requisitos' : ''}`}
+                aria-label={`${nombres[etapa]}: ${String(hechos)} de ${String(reqs.length)} requisitos${hecha ? ', hecha' : ''}${etapa === vista ? ', se muestran sus requisitos' : ''}`}
                 scroll={false}
               >
                 <span className="paso__punto" aria-hidden="true">
                   {hecha ? <IconoCheck /> : i + 1}
                 </span>
-                <span className="paso__nombre">{ETAPAS_DE_RENOVACION[etapa]}</span>
+                <span className="paso__nombre">{nombres[etapa]}</span>
                 <span className="paso__cuenta">
                   {hechos}/{reqs.length}
                 </span>
@@ -58,13 +70,13 @@ export function EtapasDeRenovacion({
       <p className="pasos__resumen" aria-hidden="true">
         {actual === undefined
           ? 'Todas las etapas cumplidas'
-          : `Etapa ${String(RENEWAL_STAGES.indexOf(actual) + 1)} de ${String(RENEWAL_STAGES.length)} · ${ETAPAS_DE_RENOVACION[actual]}`}
+          : `Etapa ${String(etapas.indexOf(actual) + 1)} de ${String(etapas.length)} · ${nombres[actual]}`}
       </p>
       {actual === undefined && !cerrada ? (
         <p className="estado">Está todo cumplido: ya podés cerrar la gestión.</p>
       ) : null}
       <h3>
-        Requisitos de {ETAPAS_DE_RENOVACION[vista]}
+        Requisitos de {nombres[vista]}
         {vista === actual && !cerrada ? (
           <>
             {' '}
@@ -90,13 +102,13 @@ export function EtapasDeRenovacion({
                 nombre={r.name}
                 cumplido={r.doneAt !== null}
                 bloqueada={cerrada}
-                accion={tildarRequisitoDeRenovacion}
+                accion={tildar}
               />
             )}
             <span className="requisito__detalle">
               {r.doneAt === null ? null : <span className="meta">{r.notApplicable ? `No aplica · ${quien(r)}` : quien(r)}</span>}
               {cerrada || (r.doneAt !== null && !r.notApplicable) ? null : (
-                <form action={requisitoNoAplica}>
+                <form action={noAplica}>
                   <input type="hidden" name="id" value={g.id} />
                   <input type="hidden" name="requisito" value={r.id} />
                   <input type="hidden" name="valor" value={r.notApplicable ? '0' : '1'} />

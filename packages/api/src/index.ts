@@ -143,6 +143,21 @@ export {
 } from './renovaciones/renovaciones.ts'
 export type { RenewalFilter, RenewalItem, RenewalMode, RenewalStage, RenewalState, ResultadoDeComentario } from './renovaciones/renovaciones.ts'
 
+// Gestión de caución (0075).
+export { ETAPAS_DE_CAUCION, LARGOS_DE_GARANTIA, datosDeGarantia, guardarDatosDeGarantia, marcarRequisitoDeCaucion } from './cauciones/cauciones.ts'
+export {
+  CONTROL_DE_CAUCION,
+  NOMBRES_DE_MAIL_APARTE_DE_CAUCION,
+  esDestinatarioDeCaucion,
+  esMailAparteDeCaucion,
+  mailAparteDeCaucion,
+  proximoPasoDeCaucion,
+} from './cauciones/proximo-paso.ts'
+export type { MailAparteDeCaucion } from './cauciones/proximo-paso.ts'
+export type { MailDePasoDeCaucion } from './envios/paso-de-caucion.ts'
+export { SURETY_REQUIREMENTS, SURETY_STAGES } from '@del-campo/db'
+export type { SuretyRequest, SuretyStage } from '@del-campo/db'
+
 // T-0052: tareas.
 export {
   ESTADOS_DE_TAREA,
@@ -581,6 +596,7 @@ export {
   desconectarCorreo,
   enviarMailDeMomento,
   enviarMailDePago,
+  enviarMailDePasoDeCaucion,
   enviarMailDePasoDeRenovacion,
   enviarMailDeRenovacion,
   enviarMailDeSiniestro,
@@ -592,6 +608,7 @@ export {
   misCorreosRecientes,
   prepararMailDeMomento,
   prepararMailDePago,
+  prepararMailDePasoDeCaucion,
   prepararMailDePasoDeRenovacion,
   prepararReclamoDePoliza,
   prepararMailDeRenovacion,

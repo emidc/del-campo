@@ -15,6 +15,9 @@ import {
   esTipoDeGestion,
   esUuid,
   leerPrima,
+  guardarDatosDeGarantia,
+  LARGOS_DE_GARANTIA,
+  marcarRequisitoDeCaucion,
   marcarRequisitoDeRenovacion,
   noCotiza,
   pedirCotizacion,
@@ -214,24 +217,63 @@ export async function editarVencimiento(_previo: Resultado, form: FormData): Pro
   return { ok: true }
 }
 
-/** La casilla de un requisito de renovación: se guarda al tildar y la etapa avanza sola. */
-export async function tildarRequisitoDeRenovacion(id: string, requisito: string, cumplido: boolean): Promise<Resultado> {
+const tildar = async (marcar: typeof marcarRequisitoDeRenovacion, id: string, requisito: string, cumplido: boolean): Promise<Resultado> => {
   const principal = await requireAdmitted()
   if (!esUuid(id) || !esUuid(requisito)) return { ok: false, error: 'No se encontró el requisito.' }
   try {
-    await consultar(marcarRequisitoDeRenovacion(principal, id, requisito, cumplido ? 'CUMPLIDO' : 'PENDIENTE'))
+    await consultar(marcar(principal, id, requisito, cumplido ? 'CUMPLIDO' : 'PENDIENTE'))
   } catch (error) {
     if (error instanceof Error && 'digest' in error) throw error // redirect y notFound de Next
-    console.error('renovación: no se pudo marcar el requisito', error)
+    console.error('gestión: no se pudo marcar el requisito', error)
     return { ok: false, error: 'No se pudo guardar. Probá de nuevo.' }
   }
   refrescar(id)
   return { ok: true }
 }
 
-export async function requisitoNoAplica(form: FormData): Promise<void> {
+const noAplica = async (marcar: typeof marcarRequisitoDeRenovacion, form: FormData): Promise<void> => {
   const principal = await requireAdmitted()
   const id = texto(form, 'id')
-  await consultar(marcarRequisitoDeRenovacion(principal, id, texto(form, 'requisito'), texto(form, 'valor') === '1' ? 'NO_APLICA' : 'PENDIENTE'))
+  await consultar(marcar(principal, id, texto(form, 'requisito'), texto(form, 'valor') === '1' ? 'NO_APLICA' : 'PENDIENTE'))
+  refrescar(id)
+}
+
+/** La casilla de un requisito de renovación: se guarda al tildar y la etapa avanza sola. */
+export async function tildarRequisitoDeRenovacion(id: string, requisito: string, cumplido: boolean): Promise<Resultado> {
+  return tildar(marcarRequisitoDeRenovacion, id, requisito, cumplido)
+}
+
+export async function requisitoNoAplica(form: FormData): Promise<void> {
+  await noAplica(marcarRequisitoDeRenovacion, form)
+}
+
+/** La casilla de un requisito de caución, igual que en una renovación. */
+export async function tildarRequisitoDeCaucion(id: string, requisito: string, cumplido: boolean): Promise<Resultado> {
+  return tildar(marcarRequisitoDeCaucion, id, requisito, cumplido)
+}
+
+export async function requisitoDeCaucionNoAplica(form: FormData): Promise<void> {
+  await noAplica(marcarRequisitoDeCaucion, form)
+}
+
+/** Los datos de la garantía de una caución: se guardan juntos y, completos, cumplen su requisito. */
+export async function guardarGarantia(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const fin = opcional(form, 'obligationEndsOn')
+  if (!esUuid(id) || (fin !== null && !FECHA.test(fin))) throw new Error('Gestión o fecha inválida.')
+  const dato = (campo: keyof typeof LARGOS_DE_GARANTIA): string | null => opcional(form, campo)?.slice(0, LARGOS_DE_GARANTIA[campo]) ?? null
+  await consultar(
+    guardarDatosDeGarantia(principal, id, {
+      guaranteeType: dato('guaranteeType'),
+      amount: dato('amount'),
+      beneficiary: dato('beneficiary'),
+      beneficiaryTaxId: dato('beneficiaryTaxId'),
+      beneficiaryAddress: dato('beneficiaryAddress'),
+      subject: dato('subject'),
+      term: dato('term'),
+      obligationEndsOn: fin,
+    }),
+  )
   refrescar(id)
 }
