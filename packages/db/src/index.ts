@@ -622,6 +622,7 @@ export type {
 } from './commercial.ts'
 
 // Gestión de caución (0075).
+export { getCaseFolder, saveCaseFolder } from './case-folder.ts'
 export {
   SURETY_REQUIREMENTS,
   SURETY_STAGE_LABELS,

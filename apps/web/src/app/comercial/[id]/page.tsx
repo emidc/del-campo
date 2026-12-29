@@ -7,6 +7,7 @@ import {
   COMMERCIAL_STAGES,
   COMMERCIAL_STAGE_LABELS,
   antesDelVencimiento,
+  carpetaDeGestion,
   commercialStage,
   correosDeGestion,
   diaMes,
@@ -35,6 +36,7 @@ import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCheck } from '@/app/_componentes/Iconos'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
 import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
+import { CarpetaDeDrive } from '@/app/gestiones/CarpetaDeDrive'
 import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, fechaHora } from '@/lib/formato'
@@ -88,13 +90,14 @@ export default async function OportunidadPage({
   const aviso = typeof pedidos.aviso === 'string' ? pedidos.aviso.slice(0, 300) : null
   const o = await consultar(oportunidad(principal, id))
   if (o === null) notFound()
-  const [lote, asignables, equipo, susTareas, correos] = await consultar(
+  const [lote, asignables, equipo, susTareas, correos, carpeta] = await consultar(
     Promise.all([
       latestBatch(principal),
       integrantesAsignables(principal, id),
       integrantesDelEquipo(principal),
       tareas(principal, { serviceCaseId: id, includeDone: true }),
       correosDeGestion(principal, id),
+      carpetaDeGestion(principal, id),
     ]),
   )
   const hoy = fechaDeHoy()
@@ -474,6 +477,7 @@ export default async function OportunidadPage({
                   )}
                 </>
               )}
+              <CarpetaDeDrive gestion={o.id} url={carpeta} />
             </dl>
           </section>
 

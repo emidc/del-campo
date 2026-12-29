@@ -30,12 +30,14 @@ import {
   assignServiceCase,
   changeServiceCaseStatus,
   createServiceCase,
+  getCaseFolder,
   getServiceCase,
   listAssignableMembers,
   listServiceCases,
   moveClaimStage,
   setClaimRequirementDone,
   renameServiceCase,
+  saveCaseFolder,
   setServiceCaseDueDate,
   takeServiceCase,
   QUOTE_CURRENCIES,
@@ -119,6 +121,14 @@ export const renombrarGestion = async (principal: Principal, id: string, nombre:
 
 export const cambiarVencimientoGestion = async (principal: Principal, id: string, vence: string | null): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => setServiceCaseDueDate(ejecutor, id, vence))
+
+/** El enlace a la carpeta de Drive de la gestión. */
+export const carpetaDeGestion = (principal: Principal, id: string): Promise<string | null> =>
+  conDatos(sql(), principal, (ejecutor) => getCaseFolder(ejecutor, id))
+
+/** `false` si lo pegado no es el enlace de una carpeta de Drive; vacío lo quita. */
+export const guardarCarpetaDeGestion = (principal: Principal, id: string, url: string): Promise<boolean> =>
+  conDatos(sql(), principal, (ejecutor) => saveCaseFolder(ejecutor, id, url))
 
 export const anotarGestion = async (principal: Principal, id: string, nota: string): Promise<void> =>
   conDatos(sql(), principal, (ejecutor) => addServiceCaseNote(ejecutor, id, nota))

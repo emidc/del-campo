@@ -15,6 +15,7 @@ import {
   esTipoDeGestion,
   esUuid,
   leerPrima,
+  guardarCarpetaDeGestion,
   guardarDatosDeGarantia,
   LARGOS_DE_GARANTIA,
   marcarRequisitoDeCaucion,
@@ -197,6 +198,18 @@ export async function renombrar(_previo: Resultado, form: FormData): Promise<Res
   }
   revalidatePath(`/gestiones/${id}`)
   revalidatePath('/gestiones')
+  return { ok: true }
+}
+
+/** El enlace a la carpeta de Drive, en cualquier gestión. Vacío lo quita. */
+export async function editarCarpeta(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  if (!esUuid(id)) return { ok: false, error: 'No se encontró la gestión.' }
+  if (!(await consultar(guardarCarpetaDeGestion(principal, id, texto(form, 'valor')))))
+    return { ok: false, error: 'Pegá el enlace de una carpeta de Google Drive.' }
+  refrescar(id)
+  revalidatePath(`/comercial/${id}`)
   return { ok: true }
 }
 
