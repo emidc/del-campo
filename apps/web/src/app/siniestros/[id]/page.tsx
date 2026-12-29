@@ -759,7 +759,7 @@ export default async function SiniestroPage({
             hilos={correos.hilos}
             correos={correos.correos}
             cuenta={principal.email}
-            comoSumar="Para sumar uno, abrilo desde la pestaña Comunicación de la ficha del cliente y elegí este siniestro como tema."
+            gestion={s.id}
           />
         </div>
 

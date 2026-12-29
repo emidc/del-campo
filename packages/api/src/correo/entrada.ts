@@ -71,6 +71,7 @@ import {
   type ResultadoDeAgenda,
   type ResultadoDeQuitar,
 } from '../agenda/agendar.ts'
+import { buscarCorreosCon, vincularCorreoCon, type ResultadoDeBusqueda, type ResultadoDeVincular } from './buscador.ts'
 import { sacarEtiquetasCon } from './etiqueta.ts'
 import { correosRecientesCon, guardarRecienteCon, type Recientes, type ResultadoDeGuardar } from './recientes.ts'
 import { SEGUNDOS_ENTRE_COPIAS, sincronizarTodas } from './sincronizar.ts'
@@ -220,6 +221,28 @@ export const guardarCorreoReciente = (principal: Principal, gmailThreadId: strin
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return guardarRecienteCon(dependencias(config, baseDeLaApp()), principal, gmailThreadId)
+}
+
+/** El buscador del «+» de una gestión: lo guardado por el equipo y el Gmail de quien mira. */
+export const buscarCorreosParaGestion = (
+  principal: Principal,
+  gestionId: string,
+  busqueda: string,
+  env: Env = process.env,
+): Promise<ResultadoDeBusqueda> => {
+  const config = configSegura(env)
+  return buscarCorreosCon(baseDeLaApp(), config === null ? null : dependencias(config, baseDeLaApp()), principal, gestionId, busqueda)
+}
+
+/** Vincula el correo elegido al cliente y a la gestión; si salía de Gmail, antes lo guarda. */
+export const vincularCorreoAGestion = (
+  principal: Principal,
+  gestionId: string,
+  correo: { readonly origen: string; readonly id: string },
+  env: Env = process.env,
+): Promise<ResultadoDeVincular> => {
+  const config = configSegura(env)
+  return vincularCorreoCon(baseDeLaApp(), config === null ? null : dependencias(config, baseDeLaApp()), principal, gestionId, correo)
 }
 
 /**

@@ -12,7 +12,7 @@ import { conDatos } from '../acceso/datos.ts'
 import type { Principal } from '../session/admission.ts'
 import { cifrar } from './cifrado.ts'
 import { casillasActivas, sincronizarCasilla, type Dependencias } from './sincronizar.ts'
-import { agruparHiloCon, hiloCon, porVincularCon, quitarHiloCon, renombrarHiloCon, temasDeClienteCon, vincularHiloCon, correosDeGestionCon } from './temas.ts'
+import { agruparHiloCon, hiloCon, porVincularCon, quitarHiloCon, renombrarHiloCon, sumarHiloAGestionCon, temasDeClienteCon, vincularHiloCon, correosDeGestionCon } from './temas.ts'
 import { GmailDePrueba } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -183,6 +183,13 @@ describe('correos en la ficha, por tema (T-0073)', () => {
       assert.equal((await hiloCon(tx, equipo, id))?.titulo, 'Consulta por la flota')
       assert.equal(await renombrarHiloCon(tx, equipo, id, ''), 'guardado')
       assert.equal((await hiloCon(tx, equipo, id))?.titulo, 'Consulta')
+
+      // Desde la gestión: suma los de su cliente y los que no tenían, nunca los de otro.
+      assert.equal(await sumarHiloAGestionCon(tx, equipo, id, m.deOtra), 'invalido')
+      await tx`update communication.email_thread set party_id = null, service_case_id = null, linked_by_user_id = null, linked_at = null where id = ${id}`
+      assert.equal(await sumarHiloAGestionCon(tx, equipo, id, m.endoso), 'guardado')
+      const sumado = await hiloCon(tx, equipo, id)
+      assert.deepEqual([sumado?.partyId, sumado?.gestionId, sumado?.vinculadoPor], [m.bodega, m.endoso, m.vgv])
 
       assert.equal(await vincularHiloCon(tx, equipo, id, m.otra), 'guardado')
       const movido = await hiloCon(tx, equipo, id)

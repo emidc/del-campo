@@ -538,7 +538,7 @@ export default async function GestionPage({
             hilos={correos.hilos}
             correos={correos.correos}
             cuenta={principal.email}
-            comoSumar="Para sumar uno, abrilo desde la pestaña Comunicación de la ficha del cliente y elegí esta gestión como tema."
+            gestion={g.id}
           />
         </div>
 

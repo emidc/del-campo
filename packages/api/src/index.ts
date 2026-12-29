@@ -593,6 +593,7 @@ export type { CuotasDePoliza, DatosDeCuotas, Installment, Pago, ResultadoDeCuota
 // T-0073 — Correos del equipo guardados en Broker OS.
 export {
   agendarEnCalendar,
+  buscarCorreosParaGestion,
   conectarCorreo,
   copiarCorreoAlUsar,
   desconectarCorreo,
@@ -620,8 +621,10 @@ export {
   quitarDeCalendar,
   quitarHilo,
   tareaDeCorreo,
+  vincularCorreoAGestion,
   volverDeGoogle,
 } from './correo/entrada.ts'
+export type { CorreoParaVincular, EstadoDeGmail, ResultadoDeBusqueda, ResultadoDeVincular } from './correo/buscador.ts'
 export { BUSQUEDA_MAXIMA as BUSQUEDA_DE_CORREO_MAXIMA, RECIENTES as CORREOS_RECIENTES } from './correo/recientes.ts'
 export type { CorreoReciente, Recientes, ResultadoDeGuardar as ResultadoDeGuardarCorreo } from './correo/recientes.ts'
 export {

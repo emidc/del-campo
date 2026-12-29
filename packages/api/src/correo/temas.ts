@@ -303,6 +303,37 @@ export const agruparHiloCon = async (conexion: Conexion, principal: Principal, i
 }
 
 /**
+ * Suma a una gestión un hilo de su mismo cliente o uno que todavía no tenía cliente, que queda
+ * vinculado al de la gestión: es lo habitual con los de la compañía o el beneficiario.
+ * `recienGuardado`: la persona lo acaba de elegir en su Gmail, y eso vale más que el cliente
+ * que Broker OS le haya puesto solo por las direcciones.
+ */
+export const sumarHiloAGestionCon = async (
+  conexion: Conexion,
+  principal: Principal,
+  id: string,
+  gestionId: string,
+  recienGuardado = false,
+): Promise<ResultadoDeHilo> => {
+  if (!esUuid(id) || !esUuid(gestionId)) return 'invalido'
+  const filas = await conDatos(
+    conexion,
+    principal,
+    (tx) => tx`
+      update communication.email_thread t
+      set service_case_id = c.id, party_id = c.party_id,
+          linked_by_user_id = case when t.party_id = c.party_id then t.linked_by_user_id else authz.usuario() end,
+          linked_at = case when t.party_id = c.party_id then t.linked_at else now() end
+      from public.service_case c
+      where t.id = ${id} and t.removed_at is null and c.id = ${gestionId}
+        and (t.party_id is null or t.party_id = c.party_id
+          or (${recienGuardado} and t.linked_by_user_id is null and t.service_case_id is null))
+      returning t.id`,
+  )
+  return filas.length === 1 ? 'guardado' : 'invalido'
+}
+
+/**
  * Quita un hilo marcado por error: borra sus correos y adjuntos y deja el hilo como marca,
  * para que la sincronización no lo vuelva a copiar. Devuelve el cliente que tenía, para
  * volver a su ficha.
