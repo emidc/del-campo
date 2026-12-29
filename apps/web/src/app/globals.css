@@ -8255,3 +8255,199 @@ button.mas1--abierto {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Actividad compacta: lo último a la vista, la nota nueva con «+» ── */
+
+.actividad__cabeza {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+
+.actividad__controles {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+button.actividad__ver-toda {
+  min-height: 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--acento);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+button.actividad__ver-toda:hover {
+  background: transparent;
+  color: var(--marca);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.actividad__nota-nueva {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 1px solid var(--borde-control);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--marca);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+button.actividad__nota-nueva:hover {
+  border-color: var(--marca);
+  background: var(--marca);
+  color: #fff;
+}
+
+button.actividad__nota-nueva .icono {
+  transition: transform 0.2s ease;
+}
+
+/* Abierta, la cruz cierra. */
+button.actividad__nota-nueva[aria-expanded='true'] {
+  border-color: var(--marca);
+  background: var(--marca);
+  color: #fff;
+}
+
+button.actividad__nota-nueva[aria-expanded='true'] .icono {
+  transform: rotate(45deg);
+}
+
+.anotador__botones {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Quedan hechos por mostrar: la línea se desvanece hacia abajo. */
+.actividad--sigue::before {
+  bottom: -10px;
+  background: linear-gradient(var(--borde) 75%, transparent);
+}
+
+.actividad__pie {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0 0;
+}
+
+button.actividad__mostrar-mas {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--tinta-suave);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+button.actividad__mostrar-mas:hover {
+  border-color: var(--borde-control);
+  background: var(--panel-2);
+  color: var(--marca-profunda);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.actividad__nota-nueva,
+  button.actividad__nota-nueva .icono {
+    transition: none;
+  }
+}
+
+/* ── Correos vinculados: un renglón plegado por hilo, con el asunto ── */
+
+.hilos-vinculados {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hilo-vinculado {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  background: var(--panel);
+}
+
+.hilo-vinculado[open] {
+  background: var(--panel-2);
+}
+
+.hilo-vinculado > summary {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 9px 36px 9px 12px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.hilo-vinculado > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* La flecha: apunta abajo plegado y arriba abierto. */
+.hilo-vinculado > summary::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.6px solid var(--tinta-suave);
+  border-bottom: 1.6px solid var(--tinta-suave);
+  transform: translateY(-70%) rotate(45deg);
+  transition: transform 0.15s ease;
+}
+
+.hilo-vinculado[open] > summary::after {
+  transform: translateY(-30%) rotate(-135deg);
+}
+
+.hilo-vinculado > summary:hover .hilo-vinculado__asunto {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.hilo-vinculado > summary:focus-visible {
+  outline: 2px solid var(--acento);
+  outline-offset: 2px;
+  border-radius: var(--radio-chico);
+}
+
+.hilo-vinculado__asunto {
+  color: var(--marca-profunda);
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.hilo-vinculado__meta {
+  color: var(--tinta-suave);
+  font-size: 12.5px;
+}
+
+.hilo-vinculado__cuerpo {
+  padding: 0 12px 10px;
+  border-top: 1px solid var(--borde);
+}
+
+.hilo-vinculado__abrir {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
