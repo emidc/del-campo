@@ -22,5 +22,5 @@ export const leerGrupo = (valor: string | undefined): GrupoDeAsignaciones => (va
 
 export const filtrarAsignaciones = (lista: readonly TaskAssignment[], q: string): TaskAssignment[] =>
   lista.filter((a) =>
-    normalizar([a.description, a.taskTitle, a.partyName, a.assignedName, a.requestedByName].filter((v) => v !== null).join(' ')).includes(normalizar(q)),
+    normalizar([a.description, a.originTitle, a.partyName, a.assignedName, a.requestedByName].filter((v) => v !== null).join(' ')).includes(normalizar(q)),
   )

@@ -2,6 +2,7 @@
 
 // El círculo de una asignación propia: la marca hecha y ofrece contar cómo quedó.
 
+import type { AssignmentOrigin } from '@del-campo/api'
 import { useOptimistic, useTransition } from 'react'
 
 import { IconoCheck } from '@/app/_componentes/Iconos'
@@ -9,7 +10,7 @@ import { contarComoQuedo, marcarAsignacion } from '@/app/tareas/acciones'
 
 import { useAvisos } from './AvisosDeTareas'
 
-export function MarcarAsignacion({ tarea, asignacion, que }: { readonly tarea: string; readonly asignacion: string; readonly que: string }) {
+export function MarcarAsignacion({ origen, asignacion, que }: { readonly origen: AssignmentOrigin; readonly asignacion: string; readonly que: string }) {
   const { avisar } = useAvisos()
   const [hecha, setHecha] = useOptimistic(false)
   const [enCurso, iniciar] = useTransition()
@@ -23,13 +24,13 @@ export function MarcarAsignacion({ tarea, asignacion, que }: { readonly tarea: s
         if (enCurso) return
         iniciar(async () => {
           setHecha(true)
-          const r = await marcarAsignacion(tarea, asignacion, true)
+          const r = await marcarAsignacion(origen, asignacion, true)
           if (r?.ok === false) avisar({ texto: r.error, error: true })
           else
             avisar({
               texto: 'Asignación hecha.',
-              deshacer: () => marcarAsignacion(tarea, asignacion, false),
-              contar: { etiqueta: 'Contar cómo quedó', guardar: (texto) => contarComoQuedo(tarea, asignacion, texto) },
+              deshacer: () => marcarAsignacion(origen, asignacion, false),
+              contar: { etiqueta: 'Contar cómo quedó', guardar: (texto) => contarComoQuedo(origen, asignacion, texto) },
             })
         })
       }}

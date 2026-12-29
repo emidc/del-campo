@@ -1,4 +1,4 @@
-// Las asignaciones de una tarea, con lo que el panel y la ficha muestran de cada una.
+// Las asignaciones de una tarea o de una gestión, con lo que el panel y la ficha muestran de cada una.
 
 import type { TaskAction } from '@del-campo/api'
 

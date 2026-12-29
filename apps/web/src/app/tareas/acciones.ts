@@ -3,11 +3,11 @@
 // T-0052 — Acciones de las tareas. Cada una vuelve a pasar por el guard de sesión y por
 // `conDatos`: lo que la persona puede escribir lo decide RLS, no el formulario.
 
-import type { Principal } from '@del-campo/api'
+import type { AssignmentOrigin, Principal } from '@del-campo/api'
 import {
   AVISOS_DE_AGENDA,
   agendarEnCalendar,
-  asignarParteDeTarea,
+  asignarParte,
   cambiarEstadoTarea,
   cambiarGestionTarea,
   cambiarPrioridadTarea,
@@ -128,6 +128,13 @@ const releer = (id: string): void => {
   revalidatePath('/tareas')
 }
 
+/** Relee la tarea, o las fichas donde puede estar la gestión. */
+const releerOrigen = (origen: AssignmentOrigin): void => {
+  if (origen.type === 'GESTION') for (const seccion of ['gestiones', 'siniestros', 'comercial']) revalidatePath(`/${seccion}/${origen.id}`)
+  else revalidatePath(`/tareas/${origen.id}`)
+  revalidatePath('/tareas')
+}
+
 /** Guarda el vencimiento y, si la tarea estaba en el Google Calendar de quien lo cambia, corre el evento. */
 const cambiarVencimiento = async (principal: Principal, id: string, valor: string | null): Promise<Resultado> => {
   const antes = (await consultar(leerTarea(principal, id)))?.dueDate ?? null
@@ -193,46 +200,46 @@ export async function renombrar(_previo: Resultado, form: FormData): Promise<Res
   return { ok: true }
 }
 
-/** Le pide a un integrante una parte de la tarea. */
-export async function asignar(datos: { readonly tarea: string; readonly persona: string; readonly que: string; readonly vence: string }): Promise<Resultado> {
+/** Le pide a un integrante una parte de la tarea o de la gestión. */
+export async function asignar(datos: { readonly origen: AssignmentOrigin; readonly persona: string; readonly que: string; readonly vence: string }): Promise<Resultado> {
   const principal = await requireAdmitted()
   const que = datos.que.trim()
   const vence = datos.vence === '' ? null : datos.vence
-  if (!esUuid(datos.tarea)) return fallo('No se encontró la tarea.')
+  if (!esUuid(datos.origen.id)) return fallo('No se encontró de qué es la asignación.')
   if (!esUuid(datos.persona)) return fallo('Elegí para quién es.')
   if (que === '') return fallo('Escribí qué hay que hacer.')
   if (vence !== null && !FECHA.test(vence)) return fallo('La fecha no es válida.')
-  if (!(await intentar(asignarParteDeTarea(principal, datos.tarea, datos.persona, que.slice(0, 2000), vence)))) return fallo(FALLO)
-  releer(datos.tarea)
+  if (!(await intentar(asignarParte(principal, datos.origen, datos.persona, que.slice(0, 2000), vence)))) return fallo(FALLO)
+  releerOrigen(datos.origen)
   return { ok: true }
 }
 
 /** La persona asignada marca su parte hecha, o la vuelve a pendiente. */
-export async function marcarAsignacion(tarea: string, asignacion: string, hecha: boolean): Promise<Resultado> {
+export async function marcarAsignacion(origen: AssignmentOrigin, asignacion: string, hecha: boolean): Promise<Resultado> {
   const principal = await requireAdmitted()
-  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (!esUuid(origen.id) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
   if (!(await intentar(hecha ? hacerAsignacion(principal, asignacion) : reabrirAsignacion(principal, asignacion)))) {
     return fallo('No se pudo guardar. Sólo la persona asignada puede marcarla.')
   }
-  releer(tarea)
+  releerOrigen(origen)
   return { ok: true }
 }
 
-export async function contarComoQuedo(tarea: string, asignacion: string, comoQuedo: string): Promise<Resultado> {
+export async function contarComoQuedo(origen: AssignmentOrigin, asignacion: string, comoQuedo: string): Promise<Resultado> {
   const principal = await requireAdmitted()
-  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (!esUuid(origen.id) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
   if (comoQuedo.trim() === '') return fallo('Escribí cómo quedó.')
   if (!(await intentar(contarAsignacion(principal, asignacion, comoQuedo.slice(0, 2000))))) return fallo(FALLO)
-  releer(tarea)
+  releerOrigen(origen)
   return { ok: true }
 }
 
 /** Quien pidió la asignación la quita, si todavía no se hizo. */
-export async function quitarParte(tarea: string, asignacion: string): Promise<Resultado> {
+export async function quitarParte(origen: AssignmentOrigin, asignacion: string): Promise<Resultado> {
   const principal = await requireAdmitted()
-  if (!esUuid(tarea) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
+  if (!esUuid(origen.id) || !esUuid(asignacion)) return fallo('No se encontró la asignación.')
   if (!(await intentar(quitarAsignacion(principal, asignacion)))) return fallo('No se pudo quitar. Puede que ya esté hecha.')
-  releer(tarea)
+  releerOrigen(origen)
   return { ok: true }
 }
 

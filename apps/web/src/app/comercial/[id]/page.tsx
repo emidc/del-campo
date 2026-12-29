@@ -34,6 +34,7 @@ import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplega
 import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCheck } from '@/app/_componentes/Iconos'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
+import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
 import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fechaDeHoy } from '@/lib/criterios'
 import { fecha, fechaHora } from '@/lib/formato'
@@ -59,7 +60,7 @@ const AYUDAS: Readonly<Record<string, string>> = {
 }
 
 /** Lo que se cuenta en la historia; los requisitos y las etapas ya se ven arriba. */
-const EN_LA_HISTORIA = new Set(['CONTACTO', 'NOTA', 'CIERRE', 'ESTADO'])
+const EN_LA_HISTORIA = new Set(['CONTACTO', 'NOTA', 'CIERRE', 'ESTADO', 'ACCION'])
 const A_LA_VISTA = 4
 
 const Opciones = ({ titulo, opciones, elegida }: { readonly titulo: string; readonly opciones: readonly string[]; readonly elegida?: string | undefined }) => (
@@ -196,7 +197,7 @@ export default async function OportunidadPage({
   }
 
   const describir = (e: OpportunityEvent): string =>
-    e.kind === 'CONTACTO' && e.channel !== null ? CANALES[e.channel] : e.kind === 'NOTA' ? 'Nota' : e.kind === 'CIERRE' ? 'Cerró la oportunidad' : 'Reabrió la oportunidad'
+    e.kind === 'CONTACTO' && e.channel !== null ? CANALES[e.channel] : e.kind === 'NOTA' ? 'Nota' : e.kind === 'ACCION' ? 'Asignación' : e.kind === 'CIERRE' ? 'Cerró la oportunidad' : 'Reabrió la oportunidad'
   const evento = (e: OpportunityEvent) => {
     const autor = porUsuario.get(e.authorUserId)
     return (
@@ -494,6 +495,8 @@ export default async function OportunidadPage({
               </p>
             )}
           </section>
+
+          <AsignacionesDeGestion principal={principal} gestion={o.id} equipo={equipo} asignables={asignables} hoy={hoy} cerrada={cerrada} />
         </aside>
       </div>
     </main>

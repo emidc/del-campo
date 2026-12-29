@@ -259,7 +259,7 @@ export default async function TareasPage({
           ) : (
             <ul className="lista-gestiones">
               {delGrupo.map((a) => (
-                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={integrantes} href={abrir(a.taskId)} abierta={detalle?.id === a.taskId} />
+                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={integrantes} hrefDeTarea={abrir(a.origin.id)} abierta={detalle?.id === a.origin.id} />
               ))}
             </ul>
           )

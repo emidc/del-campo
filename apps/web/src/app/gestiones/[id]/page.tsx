@@ -42,6 +42,7 @@ import {
   responderCotizacion,
   tomar,
 } from '@/app/gestiones/acciones'
+import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
 import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fecha, fechaHora } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
@@ -61,7 +62,7 @@ const MUEVE = [
 ] as const
 
 /** Eventos cuyo texto ya va en la línea: no se repite en un globo. */
-const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'INTERLOCUTOR'])
+const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'INTERLOCUTOR', 'ACCION'])
 
 const CHIP_DE_VENCIMIENTO = {
   VENCIDA: 'chip chip--plazo chip--vencido',
@@ -162,6 +163,7 @@ export default async function GestionPage({
       case 'REQUISITO':
       case 'PROPUESTA':
       case 'INTERLOCUTOR':
+      case 'ACCION':
         return e.body ?? ''
       case 'ESTADO': {
         if (e.fromStatus === 'CERRADA') return 'reabrió la gestión'
@@ -546,6 +548,8 @@ export default async function GestionPage({
               <ListaDeTareas tareas={tareasDeLaGestion} equipo={equipo} hoy={hoy} />
             )}
           </section>
+
+          <AsignacionesDeGestion principal={principal} gestion={g.id} equipo={equipo} asignables={asignables} hoy={hoy} cerrada={cerrada} />
         </aside>
       </div>
     </main>

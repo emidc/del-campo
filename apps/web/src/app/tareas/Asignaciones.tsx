@@ -1,9 +1,9 @@
 'use client'
 
-// Las asignaciones de una tarea, en el panel y en la ficha: cada parte que se le pidió a
+// Las asignaciones de una tarea o de una gestión, en el panel y en la ficha: cada parte que se le pidió a
 // alguien, para cuándo y si ya está. Cada uno marca la suya; quien la pidió puede quitarla.
 
-import type { TaskAction, TeamMemberProfile } from '@del-campo/api'
+import type { AssignmentOrigin, TaskAction, TeamMemberProfile } from '@del-campo/api'
 import { useState, useTransition } from 'react'
 
 import { IconoMas } from '@/app/_componentes/Iconos'
@@ -22,7 +22,7 @@ export interface AsignacionDeTarea extends TaskAction {
 }
 
 export function Asignaciones({
-  tarea,
+  origen,
   asignaciones,
   equipo,
   integrantes,
@@ -30,7 +30,7 @@ export function Asignaciones({
   atajos,
   cerrada,
 }: {
-  readonly tarea: string
+  readonly origen: AssignmentOrigin
   readonly asignaciones: readonly AsignacionDeTarea[]
   /** Todo el equipo, para las fotos. */
   readonly equipo: readonly TeamMemberProfile[]
@@ -39,7 +39,7 @@ export function Asignaciones({
   /** El correo de quien está en sesión. */
   readonly yo: string
   readonly atajos: readonly Atajo[]
-  /** La tarea está hecha: ya no se asigna. */
+  /** La tarea está hecha o la gestión, cerrada: ya no se asigna. */
   readonly cerrada: boolean
 }) {
   const { avisar } = useAvisos()
@@ -52,12 +52,12 @@ export function Asignaciones({
   const quitar = (a: AsignacionDeTarea) => {
     if (enCurso) return
     iniciar(async () => {
-      const r = await quitarParte(tarea, a.id)
+      const r = await quitarParte(origen, a.id)
       if (r?.ok === false) avisar({ texto: r.error, error: true })
       else
         avisar({
           texto: 'Asignación quitada.',
-          deshacer: () => asignar({ tarea, persona: a.assignedUserId, que: a.description, vence: a.dueDate ?? '' }),
+          deshacer: () => asignar({ origen, persona: a.assignedUserId, que: a.description, vence: a.dueDate ?? '' }),
         })
     })
   }
@@ -79,7 +79,7 @@ export function Asignaciones({
         )}
       </div>
       {cuantas === 0 && !asignando ? (
-        <p className="meta">{cerrada ? 'No tuvo asignaciones.' : 'Pedile una parte de esta tarea a alguien del equipo. Le aparece en Asignaciones.'}</p>
+        <p className="meta">{cerrada ? 'No tuvo asignaciones.' : `Pedile algo puntual de esta ${origen.type === 'TAREA' ? 'tarea' : 'gestión'} a alguien del equipo. Le aparece en Asignaciones.`}</p>
       ) : null}
       {cuantas === 0 ? null : (
         <ul className="asignaciones">
@@ -89,7 +89,7 @@ export function Asignaciones({
             return (
               <li key={a.id} className={hecha ? 'asignacion asignacion--hecha' : 'asignacion'}>
                 {!hecha && a.assignedToMe && !cerrada ? (
-                  <MarcarAsignacion tarea={tarea} asignacion={a.id} que={a.description} />
+                  <MarcarAsignacion origen={origen} asignacion={a.id} que={a.description} />
                 ) : (
                   <PuntoDeAsignacion hecha={hecha} {...(hecha ? {} : { titulo: `La marca hecha ${nombre}` })} />
                 )}
@@ -145,7 +145,7 @@ export function Asignaciones({
             }
             iniciar(async () => {
               const persona = dato('persona')
-              const r = await asignar({ tarea, persona, que: dato('que'), vence: dato('vence') })
+              const r = await asignar({ origen, persona, que: dato('que'), vence: dato('vence') })
               if (r?.ok === false) {
                 setError(r.error)
                 return

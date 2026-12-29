@@ -77,7 +77,7 @@ export function PanelDeTarea({
         {t.status === 'HECHA' ? null : <CalendarDeTarea id={t.id} fecha={t.dueDate ?? hoy} />}
 
         <Asignaciones
-          tarea={t.id}
+          origen={{ type: 'TAREA', id: t.id }}
           asignaciones={asignacionesDeTarea(t.actions, hoy)}
           equipo={equipo}
           integrantes={integrantes}
