@@ -160,7 +160,7 @@ export type { MailDePasoDeCaucion } from './envios/paso-de-caucion.ts'
 export { SURETY_REQUIREMENTS, SURETY_STAGES } from '@del-campo/db'
 export type { SuretyRequest, SuretyStage } from '@del-campo/db'
 
-// Gestión de endoso en tres pasos (0078).
+// Gestión de endoso en tres pasos (0080).
 export { LARGO_DE_SOLICITUD, PASOS_DE_ENDOSO, guardarNumeroDeSolicitud, marcarPasoDeEndoso, numeroDeSolicitud } from './endosos/endosos.ts'
 export { esMailDeEndoso, pasoDeEndoso, queSePidio } from './endosos/proximo-paso.ts'
 export type { MailDeEndoso } from './endosos/proximo-paso.ts'
@@ -755,3 +755,30 @@ export {
   commercialStage,
 } from '@del-campo/db'
 export type { CommercialChannel, CommercialOrigin, CommercialRequirement, CommercialStage, Opportunity, OpportunityDetail, OpportunityEvent } from '@del-campo/db'
+
+// Comisiones de las compañías (0078): sólo para quien las ve.
+export {
+  MENSAJE_DE_COMISION,
+  cargarInflacion,
+  conceptosImportados,
+  controlDeComisiones,
+  eliminarComision,
+  guardarComision,
+  guardarCuenta,
+  historiaDeComisiones,
+  importarCobros,
+  veComisiones,
+} from './comisiones/comisiones.ts'
+export type {
+  CobroParaImportar,
+  ControlConCuentas,
+  CuentaDeConcepto,
+  DatosDeComision,
+  DatosDeCuenta,
+  ResultadoDeComision,
+  ResultadoDeImportacion,
+} from './comisiones/comisiones.ts'
+export { DIAS_PARA_RECLAMAR, sumarMeses } from './comisiones/estado.ts'
+export type { ControlDeComisiones, Falta, FilaDeComision, Pendiente } from './comisiones/estado.ts'
+export type { AnioDeComisiones, GrupoDeComisiones, HistoriaDeComisiones } from './comisiones/historia.ts'
+export type { Commission, CommissionAccount } from '@del-campo/db'

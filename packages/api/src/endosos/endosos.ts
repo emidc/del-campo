@@ -1,4 +1,4 @@
-// Gestión de endoso en tres pasos (0078). Corre por `conDatos`, como `broker_app`, con RLS
+// Gestión de endoso en tres pasos (0080). Corre por `conDatos`, como `broker_app`, con RLS
 // decidiendo qué gestiones ve y escribe la persona.
 
 import { ENDORSEMENT_STAGE_LABELS, getRequestNumber, saveRequestNumber, setEndorsementRequirement } from '@del-campo/db'

@@ -1,4 +1,4 @@
-// Gestión de endoso en tres pasos (0078): se pide, la compañía lo emite, se controla y se
+// Gestión de endoso en tres pasos (0080): se pide, la compañía lo emite, se controla y se
 // entrega. Los requisitos, uno por paso, los crea la base.
 
 import type postgres from 'postgres'

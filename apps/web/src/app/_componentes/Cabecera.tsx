@@ -1,5 +1,5 @@
 import type { BatchStamp } from '@del-campo/api'
-import { avisosPendientes, batchLabel, cargasSinLeer, copiarCorreoAlUsar } from '@del-campo/api'
+import { avisosPendientes, batchLabel, cargasSinLeer, copiarCorreoAlUsar, veComisiones } from '@del-campo/api'
 import Link from 'next/link'
 import { after } from 'next/server'
 import { Suspense } from 'react'
@@ -84,8 +84,12 @@ async function Persona({ email }: { readonly email: string }) {
  */
 async function NavegacionConAvisos({ pie }: { readonly pie: ReactNode }) {
   const principal = await requireAdmitted()
-  const [comunicacion, inicio] = await Promise.all([avisosPendientes(principal).catch(() => 0), cargasSinLeer(principal).catch(() => 0)])
-  return <Navegacion avisos={{ comunicacion, inicio }} pie={pie} />
+  const [comunicacion, inicio, comisiones] = await Promise.all([
+    avisosPendientes(principal).catch(() => 0),
+    cargasSinLeer(principal).catch(() => 0),
+    veComisiones(principal).catch(() => false),
+  ])
+  return <Navegacion avisos={{ comunicacion, inicio }} comisiones={comisiones} pie={pie} />
 }
 
 /**

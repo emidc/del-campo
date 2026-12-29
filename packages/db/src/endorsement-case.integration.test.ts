@@ -1,4 +1,4 @@
-// Gestión de endoso en tres pasos (0078). Contra Postgres real, con datos sintéticos y cada
+// Gestión de endoso en tres pasos (0080). Contra Postgres real, con datos sintéticos y cada
 // caso en una transacción revertida.
 
 import assert from 'node:assert/strict'

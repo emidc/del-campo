@@ -1,5 +1,5 @@
 // El próximo paso de un endoso y sus mails, para revisarlos y enviarlos desde la gestión, como
-// en Cauciones. Funciones puras: el paso es el primer requisito pendiente (0078).
+// en Cauciones. Funciones puras: el paso es el primer requisito pendiente (0080).
 
 import type { EndorsementStage, ServiceCaseEvent, ServiceCaseRequirement, ServiceCaseStatus } from '@del-campo/db'
 import { ENDORSEMENT_STAGES } from '@del-campo/db'
@@ -29,7 +29,7 @@ export interface EndosoParaMail {
   readonly clienteNombreDePila: string | null
 }
 
-/** El requisito del paso actual; `null` si está todo cumplido, cerrada o sin pasos (anterior a 0078). */
+/** El requisito del paso actual; `null` si está todo cumplido, cerrada o sin pasos (anterior a 0080). */
 export const pasoDeEndoso = (g: Pick<EndosoParaMail, 'status' | 'requirements'>): ServiceCaseRequirement | null =>
   g.status === 'CERRADA' ? null : (ENDORSEMENT_STAGES.flatMap((e) => g.requirements.filter((r) => r.stage === e && r.doneAt === null))[0] ?? null)
 

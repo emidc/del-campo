@@ -8568,3 +8568,145 @@ button.actividad__ver-mas:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ── Comisiones de las compañías (0078) ────────────────────────────────────── */
+
+.tabla-comisiones {
+  width: 100%;
+}
+
+.tabla-comisiones .boton-enlace {
+  min-height: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.desborde + .tarjeta {
+  margin-top: 1.25rem;
+}
+
+.tabla-comisiones .numero {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tabla-comisiones td input {
+  width: 100%;
+  min-width: 9rem;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.comision-pendiente {
+  margin: 6px 0 12px;
+}
+
+.comision-detalle {
+  display: block;
+  margin: 0;
+}
+
+.comision-nota {
+  max-width: 34ch;
+}
+
+.comision-revisar {
+  margin-left: 8px;
+}
+
+.comision-pasos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.comision-pasos fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+}
+
+.comision-pasos legend {
+  padding: 0 6px;
+  color: var(--marca-profunda);
+  font-weight: 600;
+}
+
+.comision-pasos .campo > span {
+  font-size: 0.8rem;
+  color: var(--tinta-suave);
+}
+
+.comision-eliminar {
+  margin-top: 0.75rem;
+}
+
+.comision-meses {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 10px;
+}
+
+.comision-meses h2 {
+  margin: 0;
+}
+
+.comision-meses a {
+  padding: 2px 12px;
+  font-size: 22px;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.comision-cuentas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comision-cuentas .meta {
+  display: block;
+  margin: 0;
+}
+
+.comision-anios__barra {
+  width: 45%;
+}
+
+.comision-barra {
+  display: block;
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: var(--acento);
+}
+
+.comision-inflacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.comision-inflacion input[name='inflacion'] {
+  width: 5rem;
+  padding: 6px 8px;
+  border: 1px solid var(--borde-control);
+  border-radius: var(--radio-chico);
+  font: inherit;
+}

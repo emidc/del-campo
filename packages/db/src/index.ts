@@ -635,7 +635,7 @@ export {
 } from './surety-case.ts'
 export type { SuretyRequest } from './surety-case.ts'
 
-// Gestión de endoso en tres pasos (0078).
+// Gestión de endoso en tres pasos (0080).
 export {
   ENDORSEMENT_STAGES,
   ENDORSEMENT_STAGE_LABELS,
@@ -645,3 +645,29 @@ export {
   setEndorsementRequirement,
 } from './endorsement-case.ts'
 export type { EndorsementStage } from './endorsement-case.ts'
+
+// Comisiones de las compañías (0078).
+export {
+  addMonthlyInflation,
+  deleteCommission,
+  findCommission,
+  importCollections,
+  listCommissionAccounts,
+  listCommissions,
+  listImportedConcepts,
+  listMonthlyCollections,
+  listPriceIndex,
+  saveCommission,
+  saveCommissionAccount,
+  seesCommissions,
+} from './commission.ts'
+export type {
+  Commission,
+  CommissionAccount,
+  CommissionAccountData,
+  CommissionData,
+  CommissionSource,
+  ImportedCollection,
+  MonthlyCollection,
+  PriceIndex,
+} from './commission.ts'
