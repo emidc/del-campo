@@ -160,6 +160,13 @@ export type { MailDePasoDeCaucion } from './envios/paso-de-caucion.ts'
 export { SURETY_REQUIREMENTS, SURETY_STAGES } from '@del-campo/db'
 export type { SuretyRequest, SuretyStage } from '@del-campo/db'
 
+// Gestión de endoso en tres pasos (0080).
+export { LARGO_DE_SOLICITUD, PASOS_DE_ENDOSO, guardarNumeroDeSolicitud, marcarPasoDeEndoso, numeroDeSolicitud } from './endosos/endosos.ts'
+export { esMailDeEndoso, pasoDeEndoso, queSePidio } from './endosos/proximo-paso.ts'
+export type { MailDeEndoso } from './endosos/proximo-paso.ts'
+export type { MailDeEndosoPreparado, ResultadoDeMailDeEndoso } from './envios/paso-de-endoso.ts'
+export { ENDORSEMENT_STAGES } from '@del-campo/db'
+
 // T-0052: tareas.
 export {
   ESTADOS_DE_TAREA,
@@ -598,6 +605,7 @@ export {
   copiarCorreoAlUsar,
   desconectarCorreo,
   enviarMailDeMomento,
+  enviarMailDeEndoso,
   enviarMailDePago,
   enviarMailDePasoDeCaucion,
   enviarMailDePasoDeRenovacion,
@@ -610,6 +618,7 @@ export {
   miCasilla,
   misCorreosRecientes,
   prepararMailDeMomento,
+  prepararMailDeEndoso,
   prepararMailDePago,
   prepararMailDePasoDeCaucion,
   prepararMailDePasoDeRenovacion,
