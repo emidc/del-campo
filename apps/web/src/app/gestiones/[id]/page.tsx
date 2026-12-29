@@ -88,7 +88,7 @@ const EJEMPLO_DE_CIERRE: Readonly<Record<string, string>> = {
   RENOVACION: 'Por ejemplo: renovó con la misma compañía',
   RECLAMO_COMPANIA: 'Por ejemplo: la compañía devolvió la diferencia',
   FACTURACION: 'Por ejemplo: se refacturó la cuota',
-  CAUCION: 'Por ejemplo: se entregó la póliza; o no se hizo por precio, rechazo de la compañía o falta de respuesta',
+  CAUCION: 'Por ejemplo: se dio de baja la póliza; o no se hizo por precio, rechazo de la compañía o falta de respuesta',
 }
 
 /** Las propuestas: primero la elegida y las que cotizaron (más barata primero, por moneda), después las pedidas y las que no cotizan. */
@@ -131,6 +131,9 @@ export default async function GestionPage({
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
   const garantia = g.kind === 'CAUCION' ? await consultar(datosDeGarantia(principal, id)) : null
+  const etapaDeCaucion = SURETY_STAGES.find((e) => g.requirements.some((r) => r.stage === e && r.doneAt === null)) ?? 'BAJA'
+  // La ficha de una caución muestra lo que usa la etapa que se está viendo.
+  const vistaDeCaucion = SURETY_STAGES.find((e) => e === etapaPedida) ?? etapaDeCaucion
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
   const cerrada = g.status === 'CERRADA'
@@ -367,7 +370,6 @@ export default async function GestionPage({
           {garantia === null ? null : (
             <>
               <ProximoPasoDeCaucion g={g} />
-              <DatosDeGarantia g={g} datos={garantia} />
               <EtapasConRequisitos
                 g={g}
                 etapas={SURETY_STAGES}
@@ -378,9 +380,10 @@ export default async function GestionPage({
                 pedida={pedida}
                 quien={quien}
               />
+              <DatosDeGarantia g={g} datos={garantia} vista={vistaDeCaucion} />
             </>
           )}
-          {g.quote === null ? null : (
+          {g.quote === null || (g.kind === 'CAUCION' && vistaDeCaucion !== 'COTIZACION') ? null : (
             <section className="tarjeta" id="propuestas" aria-labelledby="titulo-propuestas">
               <h2 id="titulo-propuestas">Propuestas de las compañías</h2>
               <p className="meta propuestas__resumen">
@@ -548,7 +551,7 @@ export default async function GestionPage({
               <dd>{g.policyId === null ? <span className="meta">Sin póliza</span> : <Link href={`/poliza/${g.policyId}`}>{g.policyNumber}</Link>}</dd>
               <dt>Tipo</dt>
               <dd>{TIPOS_DE_GESTION[g.kind]}</dd>
-              {abierta ? (
+              {g.kind === 'CAUCION' && etapaDeCaucion === 'BAJA' ? null : abierta ? (
                 <CampoEditable etiqueta={g.kind === 'CAUCION' ? 'Fecha límite' : 'Vence'} valor={g.dueDate ?? ''} tipo="date" accion={editarVencimiento} ocultos={{ id: g.id }}>
                   {g.dueDate === null ? <span className="meta">Sin fecha</span> : fecha(g.dueDate)}
                 </CampoEditable>

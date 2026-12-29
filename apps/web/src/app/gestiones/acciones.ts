@@ -18,6 +18,7 @@ import {
   guardarDatosDeGarantia,
   LARGOS_DE_GARANTIA,
   marcarRequisitoDeCaucion,
+  pasarCaucionABaja,
   marcarRequisitoDeRenovacion,
   noCotiza,
   pedirCotizacion,
@@ -272,8 +273,18 @@ export async function guardarGarantia(form: FormData): Promise<void> {
       beneficiaryAddress: dato('beneficiaryAddress'),
       subject: dato('subject'),
       term: dato('term'),
+      policyNumber: dato('policyNumber'),
       obligationEndsOn: fin,
     }),
   )
+  refrescar(id)
+}
+
+/** La póliza ya estaba emitida: la caución empieza en Baja. */
+export async function pasarABaja(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  if (!esUuid(id)) throw new Error('Gestión inválida.')
+  await consultar(pasarCaucionABaja(principal, id))
   refrescar(id)
 }

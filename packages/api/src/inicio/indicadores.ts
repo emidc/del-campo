@@ -158,7 +158,7 @@ export const inicio = async (principal: Principal, hoy: string): Promise<Inicio>
     // En paralelo: dentro de la misma transacción postgres.js las manda una detrás de otra
     // sin esperar cada respuesta, y la pantalla paga un viaje a la base en vez de cinco.
     const [abiertas, proximas, vencidas, carga, tareas] = await Promise.all([
-      listServiceCases(ejecutor, { excludeCommercial: true }),
+      listServiceCases(ejecutor, { excludeCommercial: true, excludeInForce: true }),
       listRenewals(ejecutor, { from: hoy, to: sumarDias(hoy, 30) }),
       listRenewals(ejecutor, { from: sumarDias(hoy, -60), to: sumarDias(hoy, -1) }),
       getWorkload(ejecutor),

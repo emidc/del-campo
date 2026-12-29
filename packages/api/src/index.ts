@@ -144,7 +144,7 @@ export {
 export type { RenewalFilter, RenewalItem, RenewalMode, RenewalStage, RenewalState, ResultadoDeComentario } from './renovaciones/renovaciones.ts'
 
 // Gestión de caución (0075).
-export { ETAPAS_DE_CAUCION, LARGOS_DE_GARANTIA, datosDeGarantia, guardarDatosDeGarantia, marcarRequisitoDeCaucion } from './cauciones/cauciones.ts'
+export { ETAPAS_DE_CAUCION, LARGOS_DE_GARANTIA, datosDeGarantia, guardarDatosDeGarantia, marcarRequisitoDeCaucion, pasarCaucionABaja } from './cauciones/cauciones.ts'
 export {
   CONTROL_DE_CAUCION,
   NOMBRES_DE_MAIL_APARTE_DE_CAUCION,

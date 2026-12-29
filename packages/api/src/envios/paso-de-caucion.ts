@@ -78,7 +78,11 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
       left join organization_profile op on op.party_id = p.id
       where p.id = ${gestion.partyId}`
     // A quién escribirle: la elegida o, mientras no hay, todas las consultadas que no declinaron.
-    const elegida = companiaElegida(gestion.quoteOptions)
+    // Una póliza anterior a Broker OS no tiene propuestas: la compañía es la de la póliza.
+    const [dePoliza] = await tx<{ insurerId: string; insurerName: string }[]>`
+      select i.id as "insurerId", i.canonical_name as "insurerName"
+      from policy p join insurer i on i.id = p.insurer_id where p.id = ${gestion.policyId}`
+    const elegida = companiaElegida(gestion.quoteOptions) ?? (gestion.quoteOptions.length === 0 ? dePoliza : null) ?? null
     const consultadas = elegida === null ? gestion.quoteOptions.filter((o) => o.status !== 'DECLINADA') : [elegida]
     const sugeridos: { mail: string; nombre: string }[] = []
     for (const o of consultadas) {
@@ -87,12 +91,14 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
       for (const g of await listInsurerHandlers(tx, i.party))
         if (g.email !== null) sugeridos.push({ mail: g.email, nombre: `${g.name} (${o.insurerName})` })
     }
+    const datos = await getSuretyRequest(tx, id)
     const caucion: CaucionParaMail = {
       status: gestion.status,
       dueDate: gestion.dueDate,
       requirements: gestion.requirements,
       quoteOptions: gestion.quoteOptions,
-      datos: await getSuretyRequest(tx, id),
+      datos,
+      numeroDePoliza: datos.policyNumber ?? gestion.policyNumber,
       clienteNombre: gestion.partyName,
       clienteNombreDePila: cliente?.pila ?? null,
       clienteCuit: cliente?.cuit ?? null,

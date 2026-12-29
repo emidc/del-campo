@@ -6,10 +6,11 @@ import { SURETY_REQUIREMENTS as R } from '@del-campo/db'
 
 import { mailAparteDeCaucion, mailDeCaucion, pasoAparteDeCaucion, proximoPasoDeCaucion, type CaucionParaMail, type DestinatarioDeCaucion } from './proximo-paso.ts'
 
-const ETAPA: Readonly<Record<string, 'PEDIDO' | 'COTIZACION' | 'EMISION' | 'ENTREGA'>> = {
+const ETAPA: Readonly<Record<string, 'PEDIDO' | 'COTIZACION' | 'EMISION' | 'ENTREGA' | 'BAJA'>> = {
   [R.datos]: 'PEDIDO', [R.pliego]: 'PEDIDO',
   [R.pedido]: 'COTIZACION', [R.respuestas]: 'COTIZACION', [R.costo]: 'COTIZACION', [R.aceptacion]: 'COTIZACION',
   [R.orden]: 'EMISION', [R.recibida]: 'EMISION',
+  [R.nota]: 'BAJA', [R.baja]: 'BAJA', [R.endoso]: 'BAJA', [R.cierre]: 'BAJA',
 }
 
 /** Una caución con todo cumplido hasta `paso`, que es el primero pendiente. */
@@ -24,11 +25,12 @@ const caucion = (paso: string, cambios: Partial<CaucionParaMail> = {}): CaucionP
     quoteOptions: [],
     datos: {
       guaranteeType: 'Cumplimiento de contrato', amount: '$ 12.500.000', beneficiary: 'Ministerio Sintético', beneficiaryTaxId: '30-00000000-0',
-      beneficiaryAddress: 'Calle Falsa 123', subject: 'Licitación 1/2026', term: '12 meses', obligationEndsOn: null,
+      beneficiaryAddress: 'Calle Falsa 123', subject: 'Licitación 1/2026', term: '12 meses', policyNumber: null, obligationEndsOn: null,
     },
     clienteNombre: 'Constructora Sintética',
     clienteNombreDePila: null,
     clienteCuit: '30-11111111-1',
+    numeroDePoliza: 'C-123',
     ...cambios,
   }
 }
@@ -80,5 +82,21 @@ describe('El próximo paso de una caución', () => {
     const paso = pasoAparteDeCaucion(control, 'CORRECCION')
     assert.ok(paso)
     assert.match(mailDeCaucion(control, paso, 'COMPANIA', []).cuerpo, /Qué corregir: \[completar/)
+  })
+})
+
+describe('La baja de una caución', () => {
+  it('pide la nota al cliente, la baja a la compañía y entrega el endoso', () => {
+    assert.match(texto(caucion(R.nota), 'CLIENTE'), /póliza C-123\. ¿Ya terminó[\s\S]*Firma, aclaración y sello/)
+    assert.match(texto(caucion(R.baja), 'COMPANIA'), /Te pedimos la baja[\s\S]*Póliza: C-123/)
+    assert.match(texto(caucion(R.baja, { numeroDePoliza: null }), 'COMPANIA'), /Póliza: \[completar: número\]/)
+    assert.match(texto(caucion(R.cierre), 'CLIENTE'), /Te envío el endoso/)
+  })
+
+  it('reclama el endoso si no llega', () => {
+    const c = caucion(R.endoso)
+    const paso = pasoAparteDeCaucion(c, 'RECLAMO')
+    assert.ok(paso)
+    assert.match(mailDeCaucion(c, paso, 'COMPANIA', []).cuerpo, /Todavía no recibimos el endoso de baja/)
   })
 })

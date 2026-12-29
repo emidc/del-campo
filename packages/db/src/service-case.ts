@@ -38,11 +38,11 @@ export const RENEWAL_STAGES = ['AVISO', 'RELEVAMIENTO', 'COTIZACION', 'ESTRATEGI
 export type RenewalStage = (typeof RENEWAL_STAGES)[number]
 
 /** Etapas de una caución, en orden (0075_gestion_de_caucion.sql). */
-export const SURETY_STAGES = ['PEDIDO', 'COTIZACION', 'EMISION', 'ENTREGA'] as const
+export const SURETY_STAGES = ['PEDIDO', 'COTIZACION', 'EMISION', 'ENTREGA', 'BAJA'] as const
 export type SuretyStage = (typeof SURETY_STAGES)[number]
 
 /** Todas, en un orden que respeta el de cada tipo de gestión: COTIZACION y EMISION son de dos. */
-const ORDEN_DE_ETAPAS = [...CLAIM_STAGES, 'PEDIDO', ...RENEWAL_STAGES, 'ENTREGA'] as const
+const ORDEN_DE_ETAPAS = [...CLAIM_STAGES, 'PEDIDO', ...RENEWAL_STAGES, 'ENTREGA', 'BAJA'] as const
 
 export interface ServiceCaseRequirement {
   readonly id: string
@@ -108,6 +108,8 @@ export interface ServiceCaseSummary {
   readonly claimStage: ClaimStage | null
   /** Sólo en una cotización o en una caución. */
   readonly quote: QuoteProgress | null
+  /** Una caución entregada y vigente: no hay nada que hacer hasta cerca del fin de la obligación. */
+  readonly inForce: boolean
 }
 
 export interface ServiceCaseEvent {
@@ -142,6 +144,8 @@ export interface ServiceCaseFilter {
   readonly excludeClaims?: boolean
   /** Sin las oportunidades comerciales, que tienen su propia sección. */
   readonly excludeCommercial?: boolean
+  /** Sin las cauciones vigentes. */
+  readonly excludeInForce?: boolean
 }
 
 export interface TeamMember {
@@ -188,6 +192,7 @@ interface SummaryRow {
   readonly quote_requested: number | null
   readonly quote_quoted: number | null
   readonly quote_chosen: string | null
+  readonly in_force: boolean
 }
 
 const resumen = (row: SummaryRow): ServiceCaseSummary => ({
@@ -211,7 +216,17 @@ const resumen = (row: SummaryRow): ServiceCaseSummary => ({
     row.kind === 'COTIZACION' || row.kind === 'CAUCION'
       ? { requested: row.quote_requested ?? 0, quoted: row.quote_quoted ?? 0, chosenInsurer: row.quote_chosen }
       : null,
+  inForce: row.in_force,
 })
+
+/** Una caución entregada, sin nada que hacer hasta 30 días antes de que termine la obligación. */
+const vigente = (sql: QueryExecutor) => sql`(
+  c.kind = 'CAUCION' and c.status <> 'CERRADA' and coalesce(c.due_date > current_date + 30, false)
+  and not exists (
+    select 1 from service_case_requirement r
+    where r.service_case_id = c.id and (r.stage = 'BAJA') = (r.done_at is not null)
+  )
+)`
 
 const seleccion = (sql: QueryExecutor) => sql`
   select
@@ -234,7 +249,8 @@ const seleccion = (sql: QueryExecutor) => sql`
     c.claim_stage,
     q.requested as quote_requested,
     q.quoted as quote_quoted,
-    q.chosen as quote_chosen
+    q.chosen as quote_chosen,
+    ${vigente(sql)} as in_force
   from service_case c
   left join lateral (
     select count(*)::int as requested,
@@ -272,6 +288,7 @@ export const listServiceCases = async (
       and (${responsable}::uuid is null or c.assigned_user_id = ${responsable}::uuid)
       and (${filter.excludeClaims !== true} or c.kind <> 'SINIESTRO')
       and (${filter.excludeCommercial !== true} or c.kind <> 'COMERCIAL')
+      and (${filter.excludeInForce !== true} or not ${vigente(sql)})
     order by (c.status = 'CERRADA'),
       case when ${filter.onlyClosed === true} then c.closed_at end desc,
       c.due_date nulls last, c.updated_at desc
@@ -500,7 +517,7 @@ export const takeServiceCase = async (sql: QueryExecutor, id: string): Promise<v
   await assignServiceCase(sql, id, yo?.id ?? null)
 }
 
-/** Carga de trabajo por responsable sobre las gestiones abiertas que la persona ve, sin las comerciales. */
+/** Carga de trabajo por responsable sobre las gestiones abiertas que la persona ve, sin las comerciales ni las cauciones vigentes. */
 export const getWorkload = async (sql: QueryExecutor): Promise<Workload[]> => {
   const rows = await sql<{ user_id: string | null; email: string | null; open: number; overdue: number; claims: number }[]>`
     select c.assigned_user_id as user_id,
@@ -509,7 +526,7 @@ export const getWorkload = async (sql: QueryExecutor): Promise<Workload[]> => {
       count(*) filter (where c.kind <> 'SINIESTRO' and c.due_date < current_date)::int as overdue,
       count(*) filter (where c.kind = 'SINIESTRO')::int as claims
     from service_case c
-    where c.status <> 'CERRADA' and c.kind <> 'COMERCIAL'
+    where c.status <> 'CERRADA' and c.kind <> 'COMERCIAL' and not ${vigente(sql)}
     group by c.assigned_user_id
     order by count(*) desc, 2 nulls first
   `

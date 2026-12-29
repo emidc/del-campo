@@ -72,7 +72,10 @@ export default async function GestionesPage({
   const etiquetas = etiquetasDeIntegrantes(integrantes)
 
   // Los contadores cuentan lo buscado; los segmentos filtran después, sobre la misma lista.
-  const cargados = lista.filter((g) => coincide(g, busqueda))
+  const encontradas = lista.filter((g) => coincide(g, busqueda))
+  // Las cauciones vigentes no se mueven hasta cerca de la baja: van aparte.
+  const cargados = enCurso ? encontradas.filter((g) => !g.inForce) : encontradas
+  const vigentes = enCurso && soloEspera === undefined && !soloVencidas ? encontradas.filter((g) => g.inForce) : []
   const vencida = (g: ServiceCaseSummary): boolean => vencimientoDe(g, hoy)?.tipo === 'VENCIDA'
   const visibles = enCurso
     ? ordenDeGestiones(
@@ -267,6 +270,14 @@ export default async function GestionesPage({
         <ul className="lista-gestiones" aria-label={historial ? 'Gestiones cerradas' : 'Gestiones en curso'}>
           {visibles.map((g) => fila(g))}
         </ul>
+      )}
+
+      {vigentes.length === 0 ? null : (
+        <details className="gestiones-cerradas" open={busqueda !== ''}>
+          <summary>Cauciones vigentes ({vigentes.length})</summary>
+          <p className="meta">Vuelven solas a la lista 30 días antes de que termine la obligación, para pedir la baja.</p>
+          <ul className="lista-gestiones">{vigentes.map((g) => fila(g))}</ul>
+        </details>
       )}
 
       {historial && lista.length >= TOPE ? <p className="meta">Se muestran las últimas {TOPE} cerradas.</p> : null}

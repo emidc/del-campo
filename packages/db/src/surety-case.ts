@@ -1,5 +1,4 @@
-// Gestión de caución (0075_gestion_de_caucion.sql): del pedido de la garantía a la entrega de la
-// póliza. Los requisitos los crea la base; los costos de cada compañía son propuestas, como en
+// Gestión de caución (0075 y 0076): del pedido de la garantía a la baja de la póliza. Los requisitos los crea la base; los costos de cada compañía son propuestas, como en
 // una cotización.
 
 import type postgres from 'postgres'
@@ -15,7 +14,8 @@ export const SURETY_STAGE_LABELS: Readonly<Record<SuretyStage, string>> = {
   PEDIDO: 'Pedido',
   COTIZACION: 'Cotización',
   EMISION: 'Emisión',
-  ENTREGA: 'Control y entrega',
+  ENTREGA: 'Entrega',
+  BAJA: 'Baja',
 }
 
 /** Los nombres con los que la base crea los requisitos. */
@@ -31,18 +31,47 @@ export const SURETY_REQUIREMENTS = {
   control: 'Póliza controlada contra el pliego y factura contra la cotización',
   entrega: 'Póliza entregada al cliente',
   fin: 'Fin estimado de la obligación registrado',
+  nota: 'Nota o acta del beneficiario recibida, firmada y sellada',
+  baja: 'Baja pedida a la compañía',
+  endoso: 'Endoso de baja recibido',
+  cierre: 'Endoso entregado al cliente, sin saldos pendientes',
 } as const
 
 const R = SURETY_REQUIREMENTS
 const ESPERA_AL_CLIENTE: ReadonlySet<string> = new Set([R.datos, R.pliego, R.aceptacion])
-const ESPERA_A_LA_COMPANIA: ReadonlySet<string> = new Set([R.respuestas, R.recibida])
+const ESPERA_A_LA_COMPANIA: ReadonlySet<string> = new Set([R.respuestas, R.recibida, R.endoso])
 
 const esperaDelPaso = (step: Step<SuretyStage> | null): ServiceCaseStatus =>
   step === null ? 'EN_CURSO' : ESPERA_AL_CLIENTE.has(step.name) ? 'ESPERANDO_CLIENTE' : ESPERA_A_LA_COMPANIA.has(step.name) ? 'ESPERANDO_COMPANIA' : 'EN_CURSO'
 
 /** Cumple un requisito de una caución, lo marca «No aplica» o lo vuelve a pendiente. */
-export const setSuretyRequirement = (sql: QueryExecutor, id: string, requirementId: string, to: RequirementState): Promise<void> =>
-  setStagedRequirement(sql, id, requirementId, to, { kind: 'CAUCION', stages: SURETY_STAGES, labels: SURETY_STAGE_LABELS, statusOf: esperaDelPaso })
+export const setSuretyRequirement = async (sql: QueryExecutor, id: string, requirementId: string, to: RequirementState): Promise<void> => {
+  await setStagedRequirement(sql, id, requirementId, to, { kind: 'CAUCION', stages: SURETY_STAGES, labels: SURETY_STAGE_LABELS, statusOf: esperaDelPaso })
+  await vencerConLaObligacion(sql, id)
+}
+
+/** Entregada la póliza, lo que vence ya no es el pedido sino la obligación garantizada. */
+const vencerConLaObligacion = async (sql: QueryExecutor, id: string): Promise<void> => {
+  await sql`
+    update service_case c set due_date = (select s.obligation_ends_on from surety_request s where s.service_case_id = c.id)
+    where c.id = ${id} and not exists (
+      select 1 from service_case_requirement r where r.service_case_id = c.id and r.stage <> 'BAJA' and r.done_at is null
+    )`
+}
+
+/** Una póliza emitida antes de Broker OS: lo anterior no aplica y la gestión empieza en Baja. */
+export const skipToSuretyRelease = async (sql: QueryExecutor, id: string): Promise<void> => {
+  const [gestion] = await sql`select 1 from service_case where id = ${id} and kind = 'CAUCION' and status <> 'CERRADA' for update`
+  if (gestion === undefined) throw new Error('caución inexistente, cerrada o fuera de alcance')
+  await sql`
+    update service_case_requirement set done_at = now(), done_by_user_id = authz.usuario(), not_applicable = true
+    where service_case_id = ${id} and stage <> 'BAJA' and done_at is null`
+  await sql`update service_case set status = 'EN_CURSO', updated_at = now() where id = ${id}`
+  await sql`
+    insert into service_case_event (service_case_id, kind, body, author_user_id)
+    values (${id}, 'ETAPA', 'La póliza ya estaba emitida: pasó a Baja', authz.usuario())`
+  await vencerConLaObligacion(sql, id)
+}
 
 export interface SuretyRequest {
   readonly guaranteeType: string | null
@@ -52,6 +81,8 @@ export interface SuretyRequest {
   readonly beneficiaryAddress: string | null
   readonly subject: string | null
   readonly term: string | null
+  /** Como figura en la póliza, una vez emitida. */
+  readonly policyNumber: string | null
   /** `AAAA-MM-DD`: cuándo se estima que termina la obligación garantizada. */
   readonly obligationEndsOn: string | null
 }
@@ -64,17 +95,18 @@ const VACIO: SuretyRequest = {
   beneficiaryAddress: null,
   subject: null,
   term: null,
+  policyNumber: null,
   obligationEndsOn: null,
 }
 
-/** Con todo lo que hace falta para pedirla; el fin estimado se carga al entregar. */
+/** Con todo lo que hace falta para pedirla; el número de póliza y el fin estimado se cargan al entregar. */
 export const isSuretyRequestComplete = (r: SuretyRequest): boolean =>
   [r.guaranteeType, r.amount, r.beneficiary, r.beneficiaryTaxId, r.beneficiaryAddress, r.subject, r.term].every((v) => v !== null)
 
 export const getSuretyRequest = async (sql: QueryExecutor, id: string): Promise<SuretyRequest> => {
   const [r] = await sql<SuretyRequest[]>`
     select guarantee_type as "guaranteeType", amount, beneficiary, beneficiary_tax_id as "beneficiaryTaxId",
-      beneficiary_address as "beneficiaryAddress", subject, term, to_char(obligation_ends_on, 'YYYY-MM-DD') as "obligationEndsOn"
+      beneficiary_address as "beneficiaryAddress", subject, term, policy_number as "policyNumber", to_char(obligation_ends_on, 'YYYY-MM-DD') as "obligationEndsOn"
     from surety_request where service_case_id = ${id}
   `
   return r === undefined ? VACIO : { ...r }
@@ -100,13 +132,13 @@ export const saveSuretyRequest = async (sql: QueryExecutor, id: string, datos: S
   const antes = await getSuretyRequest(sql, id)
   if ((Object.keys(VACIO) as (keyof SuretyRequest)[]).every((k) => antes[k] === datos[k])) return
   await sql`
-    insert into surety_request (service_case_id, guarantee_type, amount, beneficiary, beneficiary_tax_id, beneficiary_address, subject, term, obligation_ends_on)
+    insert into surety_request (service_case_id, guarantee_type, amount, beneficiary, beneficiary_tax_id, beneficiary_address, subject, term, policy_number, obligation_ends_on)
     values (${id}, ${datos.guaranteeType}, ${datos.amount}, ${datos.beneficiary}, ${datos.beneficiaryTaxId}, ${datos.beneficiaryAddress},
-      ${datos.subject}, ${datos.term}, ${datos.obligationEndsOn}::date)
+      ${datos.subject}, ${datos.term}, ${datos.policyNumber}, ${datos.obligationEndsOn}::date)
     on conflict (service_case_id) do update set
       guarantee_type = excluded.guarantee_type, amount = excluded.amount, beneficiary = excluded.beneficiary,
       beneficiary_tax_id = excluded.beneficiary_tax_id, beneficiary_address = excluded.beneficiary_address,
-      subject = excluded.subject, term = excluded.term, obligation_ends_on = excluded.obligation_ends_on, updated_at = now()
+      subject = excluded.subject, term = excluded.term, policy_number = excluded.policy_number, obligation_ends_on = excluded.obligation_ends_on, updated_at = now()
   `
   await sql`update service_case set updated_at = now() where id = ${id}`
   await sql`
@@ -114,6 +146,7 @@ export const saveSuretyRequest = async (sql: QueryExecutor, id: string, datos: S
     values (${id}, 'NOTA', 'Actualizó los datos de la garantía', authz.usuario())`
   if (isSuretyRequestComplete(datos)) await cumplirSiFalta(sql, id, R.datos, 'CUMPLIDO')
   if (datos.obligationEndsOn !== null) await cumplirSiFalta(sql, id, R.fin, 'CUMPLIDO')
+  await vencerConLaObligacion(sql, id)
 }
 
 /** Se le pidió una corrección a la compañía: la póliza vuelve a Emisión, a esperar la corregida. */

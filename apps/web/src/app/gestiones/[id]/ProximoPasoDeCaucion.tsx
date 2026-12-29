@@ -3,11 +3,27 @@
 import type { ServiceCaseDetail } from '@del-campo/api'
 import { CONTROL_DE_CAUCION, NOMBRES_DE_MAIL_APARTE_DE_CAUCION, SURETY_REQUIREMENTS, mailAparteDeCaucion, proximoPasoDeCaucion } from '@del-campo/api'
 
+import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
+import { pasarABaja } from '@/app/gestiones/acciones'
+import { fecha } from '@/lib/formato'
+
 import { MailDeCaucion } from './MailDeCaucion'
 
 export function ProximoPasoDeCaucion({ g }: { readonly g: ServiceCaseDetail }) {
   const paso = proximoPasoDeCaucion(g)
   if (paso === null) return null
+  if (g.inForce)
+    return (
+      <section className="tarjeta proximo-paso" aria-labelledby="titulo-paso">
+        <div>
+          <h2 id="titulo-paso" className="proximo-paso__rotulo">
+            Sin pendientes
+          </h2>
+          <p className="proximo-paso__que">Vigente hasta el {fecha(g.dueDate)}</p>
+          <p className="meta">Vuelve sola a Gestiones 30 días antes, para pedir la baja. Si la obra termina antes, tildá la nota o el acta.</p>
+        </div>
+      </section>
+    )
   const aparte = mailAparteDeCaucion(g)
   const nombre = paso.requisito?.nombre
   return (
@@ -32,6 +48,13 @@ export function ProximoPasoDeCaucion({ g }: { readonly g: ServiceCaseDetail }) {
             ))}
           </ul>
         </div>
+      )}
+      {paso.requisito === null || g.requirements.some((r) => r.doneAt !== null) ? null : (
+        <form action={pasarABaja} className="proximo-paso__aparte">
+          <input type="hidden" name="id" value={g.id} />
+          <span className="meta">¿La póliza ya está emitida?</span>
+          <BotonEnviar className="boton-texto">Ir directo a la baja</BotonEnviar>
+        </form>
       )}
       {aparte === null ? null : (
         <div className="proximo-paso__aparte">

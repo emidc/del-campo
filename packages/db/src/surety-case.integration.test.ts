@@ -1,4 +1,4 @@
-// Gestión de caución (0075_gestion_de_caucion.sql). Contra Postgres real, con datos sintéticos y
+// Gestión de caución (0075 y 0076). Contra Postgres real, con datos sintéticos y
 // cada caso en una transacción revertida.
 
 import assert from 'node:assert/strict'
@@ -6,8 +6,8 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
-import { createServiceCase, getServiceCase, requestQuoteOption } from './service-case.ts'
-import { SURETY_REQUIREMENTS as R, getSuretyRequest, saveSuretyRequest, sendSuretyPolicyBack, setSuretyRequirement } from './surety-case.ts'
+import { createServiceCase, getServiceCase, getWorkload, listServiceCases, requestQuoteOption } from './service-case.ts'
+import { SURETY_REQUIREMENTS as R, getSuretyRequest, saveSuretyRequest, sendSuretyPolicyBack, setSuretyRequirement, skipToSuretyRelease } from './surety-case.ts'
 import type { SuretyRequest } from './surety-case.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -54,6 +54,7 @@ const DATOS: SuretyRequest = {
   beneficiaryAddress: 'Calle Falsa 123',
   subject: 'Licitación 1/2026',
   term: '12 meses',
+  policyNumber: null,
   obligationEndsOn: null,
 }
 
@@ -82,12 +83,12 @@ const sembrar = async (tx: postgres.TransactionSql, kind: 'CAUCION' | 'ENDOSO' =
 }
 
 describe('Gestión de caución', () => {
-  it('nace con los requisitos de las cuatro etapas, en orden, y admite propuestas de compañías', async () => {
+  it('nace con los requisitos de las cinco etapas, en orden, y admite propuestas de compañías', async () => {
     await descartable(async (tx) => {
       const m = await sembrar(tx)
       const g = await m.leer()
       assert.deepEqual(g.requirements.map((r) => r.name), Object.values(R))
-      assert.deepEqual([...new Set(g.requirements.map((r) => r.stage))], ['PEDIDO', 'COTIZACION', 'EMISION', 'ENTREGA'])
+      assert.deepEqual([...new Set(g.requirements.map((r) => r.stage))], ['PEDIDO', 'COTIZACION', 'EMISION', 'ENTREGA', 'BAJA'])
       await requestQuoteOption(tx, m.caso, m.insurer)
       assert.equal((await m.leer()).quote?.requested, 1)
     })
@@ -131,7 +132,7 @@ describe('Gestión de caución', () => {
       await sendSuretyPolicyBack(tx, m.caso)
       assert.equal(await estado(), 'ESPERANDO_COMPANIA')
       assert.equal((await m.pendientes())[0], R.recibida)
-      assert.equal((await m.leer()).events.some((e) => e.kind === 'ETAPA' && e.body === 'Control y entrega → Emisión'), true)
+      assert.equal((await m.leer()).events.some((e) => e.kind === 'ETAPA' && e.body === 'Entrega → Emisión'), true)
     })
   })
 
@@ -141,6 +142,46 @@ describe('Gestión de caución', () => {
       await assert.rejects(saveSuretyRequest(tx, m.caso, DATOS), /inexistente/)
       await assert.rejects(tx.savepoint((s) => s`insert into surety_request (service_case_id) values (${m.caso})`), /row-level security/)
       assert.deepEqual((await m.leer()).requirements, [])
+    })
+  })
+
+  it('entregada queda vigente, fuera de lo que hay que mover, hasta 30 días antes del fin', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const enDias = async (n: number) => {
+        const [r] = await tx<{ dia: string }[]>`select to_char(current_date + ${n}::int, 'YYYY-MM-DD') as dia`
+        assert.ok(r)
+        return r.dia
+      }
+      const aMover = async () => (await listServiceCases(tx, { excludeInForce: true })).some((g) => g.id === m.caso)
+      const fin = await enDias(31)
+      for (const nombre of Object.values(R).slice(0, 10)) await m.marcar(nombre)
+      assert.equal((await m.leer()).inForce, false)
+      await saveSuretyRequest(tx, m.caso, { ...DATOS, policyNumber: 'C-123', obligationEndsOn: fin })
+      const g = await m.leer()
+      assert.deepEqual([g.inForce, g.dueDate, g.status], [true, fin, 'EN_CURSO'])
+      assert.equal(await aMover(), false)
+      assert.equal((await getWorkload(tx)).reduce((n, c) => n + c.open, 0), 0)
+      // Cerca del fin vuelve sola; si se prorroga, sale de nuevo.
+      await saveSuretyRequest(tx, m.caso, { ...DATOS, obligationEndsOn: await enDias(30) })
+      assert.equal(await aMover(), true)
+      await saveSuretyRequest(tx, m.caso, { ...DATOS, obligationEndsOn: await enDias(300) })
+      assert.equal(await aMover(), false)
+      // La obra terminó antes: con la nota, hay que pedir la baja.
+      await m.marcar(R.nota)
+      assert.equal(await aMover(), true)
+      await m.marcar(R.baja)
+      assert.equal((await m.leer()).status, 'ESPERANDO_COMPANIA')
+    })
+  })
+
+  it('una póliza ya emitida va directo a la baja', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await skipToSuretyRelease(tx, m.caso)
+      assert.deepEqual(await m.pendientes(), [R.nota, R.baja, R.endoso, R.cierre])
+      const g = await m.leer()
+      assert.deepEqual([g.inForce, g.dueDate, g.status], [false, null, 'EN_CURSO'])
     })
   })
 })

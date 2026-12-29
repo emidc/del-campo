@@ -2,7 +2,7 @@
 // `broker_app`, con RLS decidiendo qué gestiones ve y escribe la persona.
 
 import type { SuretyRequest } from '@del-campo/db'
-import { SURETY_STAGE_LABELS, getSuretyRequest, saveSuretyRequest, setSuretyRequirement } from '@del-campo/db'
+import { SURETY_STAGE_LABELS, getSuretyRequest, saveSuretyRequest, setSuretyRequirement, skipToSuretyRelease } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import { sql } from '../db.ts'
@@ -19,6 +19,7 @@ export const LARGOS_DE_GARANTIA = {
   beneficiaryAddress: 300,
   subject: 500,
   term: 200,
+  policyNumber: 50,
 } as const
 
 export const datosDeGarantia = (principal: Principal, gestionId: string): Promise<SuretyRequest> =>
@@ -34,3 +35,7 @@ export const marcarRequisitoDeCaucion = (
   requisito: string,
   estado: 'CUMPLIDO' | 'NO_APLICA' | 'PENDIENTE',
 ): Promise<void> => conDatos(sql(), principal, (tx) => setSuretyRequirement(tx, gestionId, requisito, estado))
+
+/** Para una póliza emitida antes de Broker OS: la gestión empieza en Baja. */
+export const pasarCaucionABaja = (principal: Principal, gestionId: string): Promise<void> =>
+  conDatos(sql(), principal, (tx) => skipToSuretyRelease(tx, gestionId))

@@ -66,6 +66,8 @@ export function FilaDeGestion({
       <p className="fila-gestion__chips">
         {cerrada ? (
           <span className="chip">Cerrada {g.closedAt === null ? '' : fecha(g.closedAt)}</span>
+        ) : g.inForce ? (
+          <span className="chip">Vigente hasta el {fecha(g.dueDate)}</span>
         ) : (
           <>
             {espera === 'NOS_TOCA' ? null : (

@@ -77,8 +77,8 @@ const sembrar = async (tx: postgres.TransactionSql) => {
     await tx`
       update service_case_requirement r set done_at = now(), done_by_user_id = ${pilar}
       where r.service_case_id = ${caso}
-        and (array_position('{PEDIDO,COTIZACION,EMISION,ENTREGA}'::text[], r.stage), r.position) <
-          (select array_position('{PEDIDO,COTIZACION,EMISION,ENTREGA}'::text[], p.stage), p.position
+        and (array_position('{PEDIDO,COTIZACION,EMISION,ENTREGA,BAJA}'::text[], r.stage), r.position) <
+          (select array_position('{PEDIDO,COTIZACION,EMISION,ENTREGA,BAJA}'::text[], p.stage), p.position
            from service_case_requirement p where p.service_case_id = ${caso} and p.name = ${paso})`
     return id(await tx<{ id: string }[]>`select id from service_case_requirement where service_case_id = ${caso} and name = ${paso}`)
   }
@@ -144,6 +144,19 @@ describe('El mail del próximo paso de la caución', () => {
       const pedido = { gestionId: m.caso, para: ['a@test.com'], asunto: 'Hola', cuerpo: 'Texto' }
       assert.deepEqual(await enviarMailDePasoDeCaucionCon(dependencias(tx, gmail), principal(PILAR), pedido), { estado: 'CERRADO' })
       assert.deepEqual(gmail.enviados, [])
+    })
+  })
+
+  it('la baja se le pide a la compañía con la que se emitió', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update service_case_quote_option set status = 'ELEGIDA', premium = 1000 where service_case_id = ${m.caso}`
+      await m.hasta(R.baja)
+      const mail = await prepararMailDePasoDeCaucionCon(dependencias(tx, new GmailDePrueba(PILAR)), principal(PILAR), m.caso, null)
+      assert.equal(mail.estado, 'LISTO')
+      assert.equal(mail.para, 'COMPANIA')
+      assert.match(mail.cuerpo, /Te pedimos la baja/)
+      assert.equal(mail.opciones[1]?.sugeridos[0]?.mail, 'laura@aseguradora.test')
     })
   })
 })
