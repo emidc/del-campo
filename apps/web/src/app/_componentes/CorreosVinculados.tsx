@@ -1,5 +1,6 @@
 // Los correos vinculados a una gestión, un siniestro o una oportunidad: un renglón plegado por hilo, con el
-// asunto, quién escribió último y cuándo. Al abrirlo se lee la conversación. Con «+» se busca y se vincula otro.
+// asunto, quién escribió último y cuándo. Al abrirlo se lee la conversación, el correo más nuevo arriba. Con «+» se
+// busca y se vincula otro.
 
 import type { CorreoDeTema } from '@del-campo/api'
 import Link from 'next/link'
@@ -59,7 +60,7 @@ export function CorreosVinculados({
                     </span>
                   </summary>
                   <div className="hilo-vinculado__cuerpo">
-                    <Conversacion correos={suyos} cuenta={cuenta} />
+                    <Conversacion correos={suyos} cuenta={cuenta} recientesArriba />
                     <form action={quitarDeGestion} className="hilo-vinculado__abrir fila">
                       <Link href={`/correos/${h.id}`}>Abrir el hilo</Link>
                       <input type="hidden" name="hilo" value={h.id} />

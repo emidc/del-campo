@@ -8447,6 +8447,22 @@ button.actividad__mostrar-mas:hover {
   border-top: 1px solid var(--borde);
 }
 
+/* Cada correo del hilo abierto, una hoja blanca sobre el fondo del hilo: se separan sin ruido. */
+.hilo-vinculado__cuerpo .correos {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.hilo-vinculado__cuerpo .correo,
+.hilo-vinculado__cuerpo .correo:first-child {
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-left: 3px solid #c3d3d8;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
 .hilo-vinculado__abrir {
   margin: 6px 0 0;
   font-size: 13px;
