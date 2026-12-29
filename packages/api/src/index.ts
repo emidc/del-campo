@@ -439,7 +439,7 @@ export type { PolicyDocument } from '@del-campo/db'
 export { cargaDeAgente, origenDeTarea } from './polizas/carga-de-agente.ts'
 export type { AgentOrigin, PolicyAgentLoad } from './polizas/carga-de-agente.ts'
 
-// Los avisos a Victoria de las pólizas que carga Dot (0070).
+// Los avisos de las pólizas que carga Dot (0070): a Victoria; Emiliano ve las últimas.
 export { TIPO_DE_CARGA, avisosDeCargas, cargasSinLeer, marcarCargaLeida } from './polizas/avisos-de-cargas.ts'
 export type { AgentLoadNotice, AvisosDeCargas } from './polizas/avisos-de-cargas.ts'
 

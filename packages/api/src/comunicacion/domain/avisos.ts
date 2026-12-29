@@ -5,8 +5,8 @@
 //   3. Si no se asocia a ningún cliente, a Matías.
 // Todo el equipo ve y responde todas las conversaciones: el aviso sólo dice a quién le toca.
 
-/** Las cuentas por defecto, por correo: las de la página del equipo (0028). */
-export const AVISO_SIN_RESPONSABLE = 'victoria@delcamposeguros.com'
+/** Las cuentas por defecto, por correo. */
+export const AVISO_SIN_RESPONSABLE = 'vgv@delcamposeguros.com'
 export const AVISO_SIN_CLIENTE = 'matias@delcamposeguros.com'
 
 export interface IntegranteAvisable {

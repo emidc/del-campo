@@ -13,11 +13,14 @@ import { esUuid } from './edicion.ts'
 
 export type { AgentLoadNotice }
 
-/** Quién recibe los avisos, por correo: la cuenta de Victoria González Villanueva (0028). */
-export const RECIBE_AVISOS_DE_CARGAS = 'victoria@delcamposeguros.com'
+/** Quién recibe los avisos y los marca como leídos: la cuenta de Victoria González Villanueva. */
+export const RECIBE_AVISOS_DE_CARGAS = 'vgv@delcamposeguros.com'
 
-/** Cuántas ya leídas se siguen viendo. */
-const LEIDAS_A_LA_VISTA = 10
+/** Quién ve las últimas cargas sin marcarlas ni tener contador: la cuenta de administrador de Emiliano. */
+export const VE_CARGAS = 'emi.delcampo@gmail.com'
+
+/** Cuántas ya leídas se siguen viendo; para quien sólo las ve, cuántas en total. */
+const A_LA_VISTA = 10
 
 export const TIPO_DE_CARGA: Readonly<Record<LoadTool, string>> = {
   crear_poliza: 'registró una nueva póliza',
@@ -26,18 +29,23 @@ export const TIPO_DE_CARGA: Readonly<Record<LoadTool, string>> = {
 }
 
 export interface AvisosDeCargas {
+  /** Si quien mira las marca como leídas. Si no, `pendientes` son las últimas cargas. */
+  readonly marca: boolean
   readonly pendientes: readonly AgentLoadNotice[]
   readonly leidas: readonly AgentLoadNotice[]
 }
 
-const losRecibe = async (tx: Ejecutor): Promise<boolean> => (await getOwnProfile(tx))?.email.toLowerCase() === RECIBE_AVISOS_DE_CARGAS
+const correoDe = async (tx: Ejecutor): Promise<string | undefined> => (await getOwnProfile(tx))?.email.toLowerCase()
+const losRecibe = async (tx: Ejecutor): Promise<boolean> => (await correoDe(tx)) === RECIBE_AVISOS_DE_CARGAS
 
-/** `null` si quien mira no los recibe. */
+/** `null` si quien mira no los recibe ni los ve. */
 export const avisosDeCargasCon = (conexion: Conexion, principal: Principal): Promise<AvisosDeCargas | null> =>
   conDatos(conexion, principal, async (tx) => {
-    if (!(await losRecibe(tx))) return null
-    const avisos = await listAgentLoadNotices(tx, LEIDAS_A_LA_VISTA)
-    return { pendientes: avisos.filter((a) => a.readAt === null), leidas: avisos.filter((a) => a.readAt !== null) }
+    const correo = await correoDe(tx)
+    if (correo !== RECIBE_AVISOS_DE_CARGAS && correo !== VE_CARGAS) return null
+    const avisos = await listAgentLoadNotices(tx, A_LA_VISTA)
+    if (correo === VE_CARGAS) return { marca: false, pendientes: avisos.slice(0, A_LA_VISTA), leidas: [] }
+    return { marca: true, pendientes: avisos.filter((a) => a.readAt === null), leidas: avisos.filter((a) => a.readAt !== null) }
   })
 
 export const avisosDeCargas = (principal: Principal): Promise<AvisosDeCargas | null> => avisosDeCargasCon(sql(), principal)
@@ -50,7 +58,9 @@ export const cargasSinLeer = (principal: Principal): Promise<number> => cargasSi
 
 export const marcarCargaLeidaCon = async (conexion: Conexion, principal: Principal, operacion: string): Promise<void> => {
   if (!esUuid(operacion)) return
-  await conDatos(conexion, principal, (tx) => markAgentLoadRead(tx, operacion))
+  await conDatos(conexion, principal, async (tx) => {
+    if (await losRecibe(tx)) await markAgentLoadRead(tx, operacion)
+  })
 }
 
 export const marcarCargaLeida = (principal: Principal, operacion: string): Promise<void> => marcarCargaLeidaCon(sql(), principal, operacion)
