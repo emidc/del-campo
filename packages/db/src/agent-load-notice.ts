@@ -9,7 +9,7 @@ import type { AgentExecutionMode } from './agent-operation.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
-export type LoadTool = 'crear_poliza' | 'renovar_poliza' | 'registrar_refacturacion'
+export type LoadTool = 'crear_poliza' | 'renovar_poliza' | 'registrar_refacturacion' | 'registrar_endoso'
 
 export interface AgentLoadNotice {
   readonly id: string
@@ -31,7 +31,7 @@ export interface AgentLoadNotice {
 // se borró, la carga queda sin vínculo y no hay nada para revisar.
 const cargasDeDot = (sql: QueryExecutor) => sql`
   o.outcome = 'CREATED'
-  and o.tool in ('crear_poliza', 'renovar_poliza', 'registrar_refacturacion')
+  and o.tool in ('crear_poliza', 'renovar_poliza', 'registrar_refacturacion', 'registrar_endoso')
   and o.agent_name ~* '^\\s*dot\\M'
   and o.policy_id is not null`
 

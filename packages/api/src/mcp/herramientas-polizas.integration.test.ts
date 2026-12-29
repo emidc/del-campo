@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
 
+import { listAgentLoadNotices } from '@del-campo/db'
 import postgres from 'postgres'
 
 import type { Principal } from '../session/admission.ts'
@@ -293,6 +294,41 @@ describe('herramientas MCP de alta de pólizas', () => {
       const ambiguo = await llamar<Conflicto>(tx, 'registrar_refacturacion', datos)
       assert.equal(ambiguo.resultado, 'CONFLICT')
       assert.deepEqual(ambiguo.diferencias, [{ campo: 'numero_endoso', existente: '1, 2', pedido: null }])
+    })
+  })
+
+  it('registra un endoso de otro tipo: cambia sólo lo que se manda, avisa y no se duplica', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const base = { poliza_id: m.poliza, inicio_vigencia: '2026-06-01', fin_vigencia: '2026-12-01', agente: 'Dot' }
+      await llamar(tx, 'registrar_refacturacion', { ...alta, ...base, desde: '2026-07-01', numero_endoso: 1 })
+      const drive_url = 'https://drive.google.com/file/d/3EnDoSoGhIjKlMnOpQrStUvWxYz012345/view'
+      const inclusion = { poliza_id: m.poliza, tipo: 'INCLUSION_DE_UNIDAD', numero_endoso: 2, desde: '2026-08-01', drive_url, agente: 'Dot' }
+      const r = await llamar<Resultados & { tipo: string }>(tx, 'registrar_endoso', inclusion)
+      assert.deepEqual([r.resultado, r.tipo, r.advertencias.map((x) => x.codigo)], ['CREATED', 'INCLUSION_DE_UNIDAD', ['AMOUNTS_KEPT']])
+
+      const version = async () =>
+        uno(await tx<Record<string, string | null>[]>`
+          select e.kind, e.number, to_char(v.effective_from, 'YYYY-MM-DD') as desde, to_char(v.term_end_date, 'YYYY-MM-DD') as fin,
+            v.premium::numeric(14, 2)::text as prima, v.total_premium::numeric(14, 2)::text as premio, v.currency, v.product_reference as riesgo, v.payment_method as pago, v.renewal_mode as modo
+          from policy_version v join endorsement e on e.id = v.endorsement_id where v.policy_id = ${m.poliza} and v.effective_to is null`)
+      const igual = { fin: '2026-12-01', prima: '243731.03', currency: 'ARS', riesgo: 'Flota automotor', pago: 'Debito', modo: 'MANUAL' }
+      assert.deepEqual({ ...(await version()) }, { ...igual, kind: 'INCLUSION_DE_UNIDAD', number: '2', desde: '2026-08-01', premio: '323201.97' })
+
+      assert.equal((await llamar<Conflicto>(tx, 'registrar_endoso', inclusion)).resultado, 'EXISTING')
+      const conflicto = await llamar<Conflicto>(tx, 'registrar_endoso', { ...inclusion, tipo: 'EXCLUSION_DE_UNIDAD' })
+      assert.deepEqual([conflicto.resultado, conflicto.diferencias], ['CONFLICT', [{ campo: 'tipo_endoso', existente: 'INCLUSION_DE_UNIDAD', pedido: 'EXCLUSION_DE_UNIDAD' }]])
+
+      await llamar(tx, 'registrar_endoso', { ...inclusion, tipo: 'CAMBIO_DE_COBERTURA', numero_endoso: 3, desde: '2026-09-01', premio: '400000' })
+      assert.deepEqual({ ...(await version()) }, { ...igual, kind: 'CAMBIO_DE_COBERTURA', number: '3', desde: '2026-09-01', premio: '400000.00' })
+
+      await rechaza(llamar(tx, 'registrar_endoso', { ...inclusion, numero_endoso: 4, desde: '2026-08-15' }), /después del inicio de la versión actual/)
+      await rechaza(llamar(tx, 'registrar_endoso', { ...inclusion, numero_endoso: 4, desde: '2026-10-01', moneda: 'USD' }), /cambia la moneda/)
+      await rechaza(llamar(tx, 'registrar_endoso', { ...inclusion, numero_endoso: 4, desde: '2026-10-01', tipo: 'REFACTURACION' }), /registrar_refacturacion/)
+      await rechaza(llamar(tx, 'registrar_endoso', { ...inclusion, numero_endoso: undefined }), /numero_endoso/)
+      assert.equal(uno(await tx<{ n: number }[]>`select count(*)::int as n from endorsement where policy_id = ${m.poliza}`).n, 3)
+      const avisos = await listAgentLoadNotices(tx, 0)
+      assert.deepEqual(avisos.map((x) => x.tool), ['registrar_endoso', 'registrar_endoso', 'registrar_refacturacion'])
     })
   })
 
