@@ -2,7 +2,7 @@
 // lleva quieta, el orden de la lista, la búsqueda y la propuesta más barata de una
 // cotización. Funciones puras, sin base, para poder probarlas.
 
-import type { QuoteOption, ServiceCaseSummary } from '@del-campo/api'
+import type { QuoteOption, ServiceCaseKind, ServiceCaseSummary } from '@del-campo/api'
 
 import { normalizar } from '../renovaciones/filtros.ts'
 import { diasEntre } from '../siniestros/senales.ts'
@@ -87,3 +87,7 @@ export const masBaratas = (opciones: readonly Pick<QuoteOption, 'id' | 'status' 
   }
   return ids
 }
+
+/** La ficha de una gestión: los siniestros y las oportunidades tienen la suya. */
+export const fichaDeGestion = (kind: ServiceCaseKind, id: string): string =>
+  `/${kind === 'SINIESTRO' ? 'siniestros' : kind === 'COMERCIAL' ? 'comercial' : 'gestiones'}/${id}`

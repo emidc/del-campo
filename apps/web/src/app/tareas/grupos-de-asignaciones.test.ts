@@ -6,7 +6,7 @@ import type { TaskAssignment } from '@del-campo/api'
 import { GRUPOS_DE_ASIGNACIONES, filtrarAsignaciones, leerGrupo } from './grupos-de-asignaciones.ts'
 
 const asignacion = (cambios: Partial<TaskAssignment>) =>
-  ({ description: '', taskTitle: '', partyName: null, assignedName: null, requestedByName: null, status: 'PENDIENTE', assignedToMe: true, ...cambios }) as TaskAssignment
+  ({ description: '', originTitle: '', partyName: null, assignedName: null, requestedByName: null, status: 'PENDIENTE', assignedToMe: true, ...cambios }) as TaskAssignment
 
 test('cada asignación cae en un solo grupo', () => {
   const grupos = (a: TaskAssignment) => Object.entries(GRUPOS_DE_ASIGNACIONES).filter(([, g]) => g.entra(a)).map(([clave]) => clave)
@@ -17,7 +17,7 @@ test('cada asignación cae en un solo grupo', () => {
 })
 
 test('busca en la asignación, su tarea, su cliente y las personas', () => {
-  const lista = [asignacion({ description: 'Confirmar', assignedName: 'Lucía' }), asignacion({ taskTitle: 'Visita', partyName: 'Olivares' })]
+  const lista = [asignacion({ description: 'Confirmar', assignedName: 'Lucía' }), asignacion({ originTitle: 'Visita', partyName: 'Olivares' })]
   assert.equal(filtrarAsignaciones(lista, 'lucia').length, 1)
   assert.equal(filtrarAsignaciones(lista, 'VISITA').length, 1)
   assert.equal(filtrarAsignaciones(lista, '').length, 2)

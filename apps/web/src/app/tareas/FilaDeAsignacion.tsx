@@ -1,13 +1,14 @@
-// Una asignación en la pestaña Asignaciones y en Inicio: qué hay que hacer, de qué tarea y
-// cliente es, quién la pidió o quién la tiene, y para cuándo.
+// Una asignación en la pestaña Asignaciones y en Inicio: qué hay que hacer, de qué tarea o
+// gestión y de qué cliente es, quién la pidió o quién la tiene, y para cuándo.
 
 import type { TaskAssignment, TeamMemberProfile } from '@del-campo/api'
+import { TIPOS_DE_GESTION } from '@del-campo/api'
 import Link from 'next/link'
 
 import { IconoReloj } from '@/app/_componentes/Iconos'
 import { Retrato } from '@/app/_componentes/Retrato'
 
-import { vencimientoDeFecha } from '../gestiones/senales'
+import { fichaDeGestion, vencimientoDeFecha } from '../gestiones/senales'
 import { chipDeVencimiento } from './ChipDeVencimiento'
 import { diaDeCierre } from './filtros'
 import { MarcarAsignacion, PuntoDeAsignacion } from './MarcarAsignacion'
@@ -16,15 +17,17 @@ export function FilaDeAsignacion({
   a,
   hoy,
   equipo,
-  href,
+  hrefDeTarea,
   abierta = false,
 }: {
   readonly a: TaskAssignment
   readonly hoy: string
   readonly equipo: readonly TeamMemberProfile[]
-  readonly href: string
+  /** Adónde lleva si es de una tarea. Una gestión abre siempre su ficha. */
+  readonly hrefDeTarea: string
   readonly abierta?: boolean
 }) {
+  const ficha = a.caseKind === null ? null : fichaDeGestion(a.caseKind, a.origin.id)
   const hecha = a.status === 'HECHA'
   const vence = hecha || a.dueDate === null ? null : vencimientoDeFecha(a.dueDate, hoy)
   const chip = chipDeVencimiento(vence)
@@ -39,13 +42,13 @@ export function FilaDeAsignacion({
       className={`fila-gestion fila-tarea${hecha ? ' fila-gestion--cerrada' : ''}${abierta ? ' fila-tarea--abierta' : ''}`}
       data-urgencia={urgencia}
     >
-      {!hecha && a.assignedToMe ? <MarcarAsignacion tarea={a.taskId} asignacion={a.id} que={a.description} /> : <PuntoDeAsignacion hecha={hecha} />}
+      {!hecha && a.assignedToMe ? <MarcarAsignacion origen={a.origin} asignacion={a.id} que={a.description} /> : <PuntoDeAsignacion hecha={hecha} />}
       <div className="fila-gestion__texto">
-        <Link href={href} scroll={false} className="fila-gestion__titulo">
+        <Link href={ficha ?? hrefDeTarea} scroll={ficha !== null} className="fila-gestion__titulo">
           {a.description}
         </Link>
         <p className="fila-gestion__detalle">
-          <strong>{a.partyName ?? 'Interna, sin cliente'}</strong> · de «{a.taskTitle}»
+          <strong>{a.partyName ?? 'Interna, sin cliente'}</strong> · {a.caseKind === null ? 'Tarea' : TIPOS_DE_GESTION[a.caseKind]} «{a.originTitle}»
         </p>
         {a.outcome === null ? null : <p className="fila-gestion__resultado fila-tarea__nota">{a.outcome}</p>}
       </div>

@@ -75,7 +75,7 @@ export default async function InicioPage() {
           ) : (
             <MarcoDeTareas>
               {pedidas.slice(0, TOPE).map((a) => (
-                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={equipo} href={`/tareas/${a.taskId}`} />
+                <FilaDeAsignacion key={a.id} a={a} hoy={hoy} equipo={equipo} hrefDeTarea={`/tareas/${a.origin.id}`} />
               ))}
             </MarcoDeTareas>
           )}

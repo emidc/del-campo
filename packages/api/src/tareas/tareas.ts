@@ -2,6 +2,7 @@
 // `broker_app`, con el principal declarado y RLS decidiendo el alcance.
 
 import type {
+  AssignmentOrigin,
   NewTask,
   TaskAction,
   TaskAssignment,
@@ -28,10 +29,11 @@ import {
   commentTask,
   completeTaskAction,
   countTasks,
+  createAssignment,
   createTask,
   deleteTask,
   getTask,
-  involveInTask,
+  listServiceCaseActions,
   listPartyPolicyOptions,
   listTaskAssignees,
   listTaskAssignments,
@@ -55,7 +57,7 @@ import { jobDenial } from '../comunicacion/entrada.ts'
 import { sql } from '../db.ts'
 import type { Principal } from '../session/admission.ts'
 
-export type { NewTask, TaskAction, TaskAssignment, TaskCounts, TaskPolicyOption, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
+export type { AssignmentOrigin, NewTask, TaskAction, TaskAssignment, TaskCounts, TaskPolicyOption, TaskDetail, TaskEvent, TaskFilter, TaskFollowUp, TaskPriority, TaskStatus, TaskSummary, TeamMemberProfile }
 export { PRIORIDADES_DE_TAREA, SEGUIMIENTOS_DE_TAREA, TASK_FOLLOW_UPS, TASK_PRIORITIES, TASK_STATUSES }
 
 export const ESTADOS_DE_TAREA: Readonly<Record<TaskStatus, string>> = {
@@ -124,14 +126,18 @@ export const cambiarSeguimientoTarea = async (
   seguimiento: TaskFollowUp | null,
 ): Promise<void> => conDatos(sql(), principal, (ejecutor) => setTaskFollowUp(ejecutor, id, seguimiento))
 
-/** Le pide a un integrante una parte de la tarea, con su fecha si la tiene. */
-export const asignarParteDeTarea = async (
+/** Le pide a un integrante una parte de una tarea o de una gestión, con su fecha si la tiene. */
+export const asignarParte = async (
   principal: Principal,
-  id: string,
+  origen: AssignmentOrigin,
   usuario: string,
   descripcion: string,
   vence: string | null,
-): Promise<string> => conDatos(sql(), principal, (ejecutor) => involveInTask(ejecutor, id, usuario, descripcion, vence))
+): Promise<string> => conDatos(sql(), principal, (ejecutor) => createAssignment(ejecutor, origen, usuario, descripcion, vence))
+
+/** Las asignaciones de una gestión, un siniestro o una oportunidad. */
+export const asignacionesDeGestion = async (principal: Principal, id: string): Promise<TaskAction[]> =>
+  conDatos(sql(), principal, (ejecutor) => listServiceCaseActions(ejecutor, id))
 
 /** Las asignaciones que le pidieron a quien está en sesión y las que pidió. */
 export const asignacionesPropias = async (principal: Principal): Promise<TaskAssignment[]> =>

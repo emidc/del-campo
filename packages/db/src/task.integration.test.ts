@@ -10,7 +10,7 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
-import { createServiceCase } from './service-case.ts'
+import { changeServiceCaseStatus, createServiceCase, getServiceCase } from './service-case.ts'
 import {
   assignTask,
   changeTaskStatus,
@@ -18,10 +18,11 @@ import {
   commentTask,
   completeTaskAction,
   countTasks,
+  createAssignment,
   createTask,
   deleteTask,
   getTask,
-  involveInTask,
+  listServiceCaseActions,
   listTaskAssignees,
   listTaskAssignments,
   removeTaskAction,
@@ -284,7 +285,7 @@ describe('tareas (0017)', () => {
         dueDate: null, assignedUserId: null, comment: null,
       })
       await changeTaskStatus(tx, id, 'EN_CURSO', null)
-      const accion = await involveInTask(tx, id, m.op2, 'Pedir la inspección del vehículo')
+      const accion = await createAssignment(tx, { type: 'TAREA', id: id }, m.op2, 'Pedir la inspección del vehículo')
 
       await tx`savepoint s1`
       await assert.rejects(completeTaskAction(tx, accion), /no es tuya/)
@@ -295,7 +296,7 @@ describe('tareas (0017)', () => {
       assert.ok(antes)
       assert.deepEqual(antes.actions.map((a) => [a.description, a.status, a.assignedToMe]), [['Pedir la inspección del vehículo', 'PENDIENTE', true]])
       // Asignaciones: op2 la ve con su acción pendiente, y el conteo coincide con la lista.
-      assert.deepEqual((await listTaskAssignments(tx)).map((x) => [x.taskId, x.description, x.partyName]), [[id, 'Pedir la inspección del vehículo', 'Ana Sintética']])
+      assert.deepEqual((await listTaskAssignments(tx)).map((x) => [x.origin.id, x.description, x.partyName]), [[id, 'Pedir la inspección del vehículo', 'Ana Sintética']])
       assert.equal((await countTasks(tx)).asignaciones, 1)
       await completeTaskAction(tx, accion)
       assert.deepEqual((await listTaskAssignments(tx)).map((x) => x.status), ['HECHA'])
@@ -329,8 +330,8 @@ describe('tareas (0017)', () => {
         title: 'Visita a la obra', partyId: m.cliente, policyId: null, serviceCaseId: null,
         dueDate: null, assignedUserId: null, comment: null,
       })
-      const accion = await involveInTask(tx, id, m.op2, 'Confirmar el horario', '2026-12-29')
-      const otra = await involveInTask(tx, id, m.admin, 'Imprimir la póliza')
+      const accion = await createAssignment(tx, { type: 'TAREA', id: id }, m.op2, 'Confirmar el horario', '2026-12-29')
+      const otra = await createAssignment(tx, { type: 'TAREA', id: id }, m.admin, 'Imprimir la póliza')
       const [pedida] = await listTaskAssignments(tx)
       assert.deepEqual([pedida?.dueDate, pedida?.requestedByMe, pedida?.assignedToMe], ['2026-12-29', true, false])
 
@@ -353,6 +354,83 @@ describe('tareas (0017)', () => {
       assert.deepEqual([vuelta?.status, vuelta?.outcome], ['PENDIENTE', null])
       await changeTaskStatus(tx, id, 'HECHA', null)
       assert.deepEqual(await listTaskAssignments(tx), [], 'lo pendiente de una tarea hecha ya no se pide')
+    })
+  })
+
+  it('una gestión también tiene asignaciones, con las mismas reglas y junto a las de tareas (0074)', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const rechaza = async (accion: () => Promise<unknown>, motivo: RegExp) => {
+        await tx`savepoint s1`
+        await assert.rejects(accion(), motivo)
+        await tx`rollback to savepoint s1`
+      }
+      await como(tx, m.op)
+      const gestion = await createServiceCase(tx, {
+        kind: 'ENDOSO', title: 'Sumar una camioneta', partyId: m.cliente, policyId: null, dueDate: null, note: null,
+      })
+      const tarea = await createTask(tx, {
+        title: 'Visita', partyId: m.cliente, policyId: null, serviceCaseId: null,
+        dueDate: null, assignedUserId: null, comment: null,
+      })
+      const deTarea = await createAssignment(tx, { type: 'TAREA', id: tarea }, m.op2, 'Confirmar el horario')
+      const accion = await createAssignment(tx, { type: 'GESTION', id: gestion }, m.op2, 'Pedir la cédula verde', '2026-12-30')
+      const otra = await createAssignment(tx, { type: 'GESTION', id: gestion }, m.admin, 'Revisar el premio')
+      assert.deepEqual((await listServiceCaseActions(tx, gestion)).map((a) => a.id), [accion, otra])
+      assert.deepEqual((await getTask(tx, tarea))?.actions.map((a) => a.id), [deTarea])
+      await rechaza(() => completeTaskAction(tx, accion), /no es tuya/)
+      await removeTaskAction(tx, otra)
+
+      await como(tx, m.op2)
+      assert.deepEqual(
+        (await listTaskAssignments(tx)).map((a) => [a.id, a.origin, a.originTitle, a.caseKind, a.partyName]),
+        [
+          [accion, { type: 'GESTION', id: gestion }, 'Sumar una camioneta', 'ENDOSO', 'Ana Sintética'],
+          [deTarea, { type: 'TAREA', id: tarea }, 'Visita', null, 'Ana Sintética'],
+        ],
+      )
+      assert.equal((await countTasks(tx)).asignaciones, 2)
+      await rechaza(() => removeTaskAction(tx, accion), /no la pediste/)
+      await completeTaskAction(tx, accion)
+      await setTaskActionOutcome(tx, accion, 'La mandó por WhatsApp')
+      await reopenTaskAction(tx, accion)
+      assert.deepEqual(
+        (await getServiceCase(tx, gestion))?.events.filter((e) => e.kind === 'ACCION').map((e) => e.body),
+        [
+          'Le asignó a op2@sintetico.test: Pedir la cédula verde',
+          'Le asignó a admin@sintetico.test: Revisar el premio',
+          'Le quitó la asignación a admin@sintetico.test: Revisar el premio',
+          'Hizo: Pedir la cédula verde',
+          'Contó cómo quedó «Pedir la cédula verde»: La mandó por WhatsApp',
+          'Volvió a dejar pendiente: Pedir la cédula verde',
+        ],
+      )
+
+      // Al cerrar la gestión, lo pendiente deja de pedirse; al reabrirla, vuelve.
+      await changeServiceCaseStatus(tx, gestion, 'CERRADA', 'Emitido')
+      assert.deepEqual((await listTaskAssignments(tx)).map((a) => a.id), [deTarea])
+      assert.equal((await countTasks(tx)).asignaciones, 1)
+      await changeServiceCaseStatus(tx, gestion, 'EN_CURSO', null)
+      assert.equal((await countTasks(tx)).asignaciones, 2)
+    })
+  })
+
+  it('un cliente no ve ni crea asignaciones de la gestión de otro (0074)', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const externo = uno(await tx<Id[]>`
+        insert into app_user (email, status, auth_provider, role) values ('externo@sintetico.test', 'ACTIVE', 'google', 'CLIENTE') returning id`).id
+      await tx`insert into client_assignment (user_id, client_party_id, valid) values (${externo}, ${m.otroCliente}, tstzrange(now() - interval '1 day', null, '[)'))`
+      await como(tx, m.op)
+      const gestion = await createServiceCase(tx, {
+        kind: 'OTRO', title: 'Interna', partyId: m.cliente, policyId: null, dueDate: null, note: null,
+      })
+      await createAssignment(tx, { type: 'GESTION', id: gestion }, m.op2, 'Llamar')
+      await como(tx, externo)
+      assert.deepEqual(await listServiceCaseActions(tx, gestion), [])
+      await tx`savepoint s1`
+      await assert.rejects(createAssignment(tx, { type: 'GESTION', id: gestion }, m.op2, 'Otra'), /row-level security/)
+      await tx`rollback to savepoint s1`
     })
   })
 
@@ -384,7 +462,7 @@ describe('tareas (0017)', () => {
         title: 'Queda', partyId: m.cliente, policyId: null, serviceCaseId: null,
         dueDate: null, assignedUserId: null, comment: null,
       })
-      await involveInTask(tx, id, m.admin, 'Revisar')
+      await createAssignment(tx, { type: 'TAREA', id: id }, m.admin, 'Revisar')
       await deleteTask(tx, id)
       assert.deepEqual((await listTasks(tx)).map((t) => t.id), [otra])
       assert.equal(await getTask(tx, id), null)
@@ -438,7 +516,7 @@ describe('tareas (0017)', () => {
         title: 'Con nombre', partyId: m.cliente, policyId: null, serviceCaseId: null,
         dueDate: null, assignedUserId: null, comment: null,
       })
-      await involveInTask(tx, id, m.op, 'Revisar')
+      await createAssignment(tx, { type: 'TAREA', id: id }, m.op, 'Revisar')
       const t = await getTask(tx, id)
       assert.ok(t)
       assert.equal(t.assignedName, 'Operadora')

@@ -39,6 +39,7 @@ import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplega
 import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCheck, IconoCopiar, IconoCorreo, IconoReloj, IconoTelefono, IconoWhatsapp } from '@/app/_componentes/Iconos'
 import { Retrato, etiquetasDeIntegrantes } from '@/app/_componentes/Retrato'
+import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
 import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fecha, fechaHora, importe, importeEditable } from '@/lib/formato'
 import { consultar, requireAdmitted } from '@/lib/sesion'
@@ -88,7 +89,7 @@ const MUEVE = [
 ] as const
 
 /** Eventos cuyo texto ya va en la línea: no se repite en un globo. */
-const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'INTERLOCUTOR'])
+const SIN_CUERPO = new Set(['ASIGNACION', 'ETAPA', 'REQUISITO', 'PROPUESTA', 'INTERLOCUTOR', 'ACCION'])
 
 /** La etapa a la que llevó un evento de etapa («Documentación → Inspección»). */
 const etapaDelEvento = (evento: ServiceCaseEvent): ClaimStage | undefined => {
@@ -213,6 +214,7 @@ export default async function SiniestroPage({
       case 'REQUISITO':
       case 'PROPUESTA':
       case 'INTERLOCUTOR':
+      case 'ACCION':
         return e.body ?? ''
       case 'ESTADO': {
         if (e.fromStatus === 'CERRADA') return 'reabrió el siniestro'
@@ -1016,6 +1018,8 @@ export default async function SiniestroPage({
               <ListaDeTareas tareas={susTareas} equipo={equipo} hoy={hoy} />
             )}
           </section>
+
+          <AsignacionesDeGestion principal={principal} gestion={s.id} equipo={equipo} asignables={asignables} hoy={hoy} cerrada={cerrado} />
         </aside>
       </div>
     </main>

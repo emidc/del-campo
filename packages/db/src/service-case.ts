@@ -104,7 +104,7 @@ export interface ServiceCaseSummary {
 
 export interface ServiceCaseEvent {
   readonly id: string
-  readonly kind: 'ALTA' | 'NOTA' | 'ESTADO' | 'CIERRE' | 'ASIGNACION' | 'ETAPA' | 'REQUISITO' | 'PROPUESTA' | 'INTERLOCUTOR'
+  readonly kind: 'ALTA' | 'NOTA' | 'ESTADO' | 'CIERRE' | 'ASIGNACION' | 'ETAPA' | 'REQUISITO' | 'PROPUESTA' | 'INTERLOCUTOR' | 'ACCION'
   readonly body: string | null
   readonly fromStatus: ServiceCaseStatus | null
   readonly toStatus: ServiceCaseStatus | null

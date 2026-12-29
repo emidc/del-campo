@@ -104,7 +104,8 @@ export {
   countTasks,
   listPartyPolicyOptions,
   getTask,
-  involveInTask,
+  createAssignment,
+  listServiceCaseActions,
   removeTaskAction,
   reopenTaskAction,
   listTaskAssignees,
@@ -123,6 +124,7 @@ export {
 export { MAX_PHOTO_BYTES, PHOTO_TYPES, getMemberPhoto, getOwnProfile, updateProfile } from './profile.ts'
 export type { MemberPhoto, OwnProfile, PhotoType } from './profile.ts'
 export type {
+  AssignmentOrigin,
   NewTask,
   TaskAction,
   TaskAssignment,

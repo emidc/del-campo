@@ -158,6 +158,7 @@ export {
   cambiarVencimientoTarea,
   renombrarTarea,
   comentarTarea,
+  asignacionesDeGestion,
   asignacionesPropias,
   contarAsignacion,
   hacerAsignacion,
@@ -171,7 +172,7 @@ export {
   esPrioridadDeTarea,
   esSeguimientoDeTarea,
   integrantesDelEquipo,
-  asignarParteDeTarea,
+  asignarParte,
   marcarTareaDeLaSemana,
   pasarTarea,
   polizasParaTarea,
@@ -181,6 +182,7 @@ export {
   tareas,
 } from './tareas/tareas.ts'
 export type {
+  AssignmentOrigin,
   NewTask,
   TaskAction,
   TaskAssignment,

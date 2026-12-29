@@ -102,7 +102,7 @@ export default async function TareaPage({
           <div className="ficha-siniestro__principal">
             <section className="tarjeta">
               <Asignaciones
-                tarea={t.id}
+                origen={{ type: 'TAREA', id: t.id }}
                 asignaciones={asignacionesDeTarea(t.actions, hoy)}
                 equipo={equipo}
                 integrantes={integrantes}
