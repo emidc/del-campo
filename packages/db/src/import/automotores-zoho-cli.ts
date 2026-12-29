@@ -61,7 +61,7 @@ try {
     // Sin la migración 0035 todavía no hay tabla: el dry run igual muestra qué cargaría.
     const [{ hay } = { hay: false }] = await tx<{ hay: boolean }[]>`select to_regclass('public.vehicle') is not null as hay`
     if (!hay && aplicarCambios) throw new Error('la base no tiene la migración 0035_automotores: aplicarla antes de cargar')
-    const existentes = new Set(hay ? (await tx<{ plate: string }[]>`select plate from vehicle`).map((r) => r.plate) : [])
+    const existentes = new Set(hay ? (await tx<{ plate: string }[]>`select plate from vehicle where plate is not null`).map((r) => r.plate) : [])
 
     const plan = planificar(filas, polizas, existentes)
     const porMotivo = new Map<string, number>()

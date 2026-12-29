@@ -114,7 +114,7 @@ interface Conflicto {
 interface Resultados {
   readonly resultado: string
   readonly advertencias: readonly { codigo: string; detalle: string }[]
-  readonly resultados: readonly { patente: string; estado: string; titular?: { cliente_id: string; nombre: string } }[]
+  readonly resultados: readonly { patente: string | null; estado: string; completado?: string[]; titular?: { cliente_id: string; nombre: string } }[]
 }
 
 interface Lectura {
@@ -329,6 +329,37 @@ describe('herramientas MCP de alta de pólizas', () => {
       assert.equal(uno(await tx<{ n: number }[]>`select count(*)::int as n from endorsement where policy_id = ${m.poliza}`).n, 3)
       const avisos = await listAgentLoadNotices(tx, 0)
       assert.deepEqual(avisos.map((x) => x.tool), ['registrar_endoso', 'registrar_endoso', 'registrar_refacturacion'])
+    })
+  })
+
+  it('un 0 km se suma con el chasis y después recibe la patente en el mismo automotor', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const auto = { marca: 'Fiat', modelo: 'Cronos', anio: '2026' }
+      const sumar = (...automotores: object[]) => llamar<Resultados>(tx, 'sumar_automotores', { poliza_id: m.poliza, automotores })
+      const chasis = '8APSINT0001'
+
+      const alta = await sumar({ ...auto, chasis: '8ap-sint-0001' }, auto)
+      assert.deepEqual(alta.resultados.map((r) => [r.patente, r.estado]), [[null, 'creado'], [null, 'error']])
+      const completa = await sumar({ ...auto, chasis, motor: 'MOT1', patente: 'AH 100 AA' })
+      assert.equal(completa.resultado, 'CREATED')
+      assert.deepEqual(completa.resultados, [{ patente: 'AH100AA', chasis, estado: 'ya_vinculado', completado: ['patente', 'motor'] }])
+      assert.equal((await sumar({ ...auto, chasis, patente: 'AH100AA' })).resultado, 'EXISTING')
+
+      // Lo que contradice lo guardado no cambia nada.
+      await sumar({ ...auto, patente: 'AH200BB' })
+      const mal = await sumar({ ...auto, chasis, patente: 'AH300CC' }, { ...auto, chasis, patente: 'AH200BB' }, { ...auto, chasis, motor: 'MOT2' })
+      assert.equal(mal.resultado, 'CONFLICT')
+      assert.deepEqual(mal.resultados.map((r) => r.estado), ['error', 'error', 'error'])
+      const autos = await tx`select plate, chassis, engine from vehicle where party_id = ${m.empresa} order by plate`
+      assert.deepEqual(autos.map((x) => ({ ...x })), [
+        { plate: 'AH100AA', chassis: chasis, engine: 'MOT1' },
+        { plate: 'AH200BB', chassis: null, engine: null },
+      ])
+
+      const buscado = await llamar<{ patente: string; motor: string }>(tx, 'buscar_automotor', { chasis: '8AP SINT 0001' })
+      assert.deepEqual([buscado.patente, buscado.motor], ['AH100AA', 'MOT1'])
+      await rechaza(llamar(tx, 'buscar_automotor', {}), /uno de los dos/)
     })
   })
 

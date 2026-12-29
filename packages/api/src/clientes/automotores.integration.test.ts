@@ -1,6 +1,6 @@
 // Automotores del cliente y de sus pólizas como los ve y edita el equipo: por `conDatos`,
 // como `broker_app`, con RLS decidiendo. Contra Postgres real, con datos sintéticos y cada
-// caso en una transacción revertida. Requiere DATABASE_URL con 0035 aplicada.
+// caso en una transacción revertida. Requiere DATABASE_URL con 0082 aplicada.
 
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
@@ -79,9 +79,9 @@ const sembrar = async (tx: postgres.TransactionSql, rol = 'OPERADOR', estado = '
   return { usuario, ana, beto, poliza }
 }
 
-const datos = (patente: string, marca = '', modelo = '', anio = '') => ({ patente, marca, modelo, anio })
+const datos = (patente: string, marca = '', modelo = '', anio = '') => ({ patente, chasis: '', motor: '', marca, modelo, anio })
 
-const patentes = async (tx: postgres.TransactionSql, parte: string): Promise<string[]> =>
+const patentes = async (tx: postgres.TransactionSql, parte: string): Promise<(string | null)[]> =>
   (await automotoresDeClienteCon(tx, quien, parte)).map((a) => a.plate)
 
 describe('automotores del cliente', () => {
@@ -90,7 +90,7 @@ describe('automotores del cliente', () => {
       const m = await sembrar(tx)
       assert.equal(await agregarAutomotorCon(tx, quien, m.ana, datos('ab 123-cd', 'Renault', 'Sandero', '2010')), 'guardado')
       const [a] = await automotoresDeClienteCon(tx, quien, m.ana)
-      assert.deepEqual({ ...a, id: undefined, partyId: undefined }, { id: undefined, partyId: undefined, plate: 'AB123CD', brand: 'Renault', model: 'Sandero', year: 2010 })
+      assert.deepEqual({ ...a, id: undefined, partyId: undefined }, { id: undefined, partyId: undefined, plate: 'AB123CD', chassis: null, engine: null, brand: 'Renault', model: 'Sandero', year: 2010 })
       const { autor } = uno(await tx<{ autor: string }[]>`select created_by_user_id as autor from vehicle where party_id = ${m.ana}`)
       assert.equal(autor, m.usuario)
     })
@@ -106,6 +106,26 @@ describe('automotores del cliente', () => {
       assert.equal(await agregarAutomotorCon(tx, quien, m.ana, datos('A/D')), 'invalido')
       assert.equal(await agregarAutomotorCon(tx, quien, m.ana, datos('AC456DE', '', '', '1578')), 'invalido')
       assert.deepEqual(await patentes(tx, m.beto), [])
+    })
+  })
+
+  it('un 0 km va con el chasis, que tampoco se repite, y después recibe la patente', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const ceroKm = { ...datos('', 'Fiat', 'Cronos', '2026'), chasis: '8ap-sint 0001', motor: 'mot.0001' }
+      assert.equal(await agregarAutomotorCon(tx, quien, m.ana, { ...ceroKm, chasis: '' }), 'invalido')
+      assert.equal(await agregarAutomotorCon(tx, quien, m.ana, { ...ceroKm, chasis: 'A?' }), 'invalido')
+      assert.equal(await agregarAutomotorCon(tx, quien, m.ana, ceroKm), 'guardado')
+      assert.equal(await agregarAutomotorCon(tx, quien, m.beto, { ...datos('AC456DE'), chasis: '8APSINT0001' }), 'repetido')
+      assert.equal(await agregarAutomotorCon(tx, quien, m.ana, { ...ceroKm, chasis: '8APSINT0002' }), 'guardado')
+      await agregarAutomotorCon(tx, quien, m.ana, datos('AB123CD'))
+      assert.deepEqual(await patentes(tx, m.ana), ['AB123CD', null, null])
+
+      const a = (await automotoresDeClienteCon(tx, quien, m.ana)).find((x) => x.chassis === '8APSINT0001')
+      if (a === undefined) throw new Error('sin automotor')
+      assert.equal(a.engine, 'MOT0001')
+      assert.equal(await corregirAutomotorCon(tx, quien, m.ana, a.id, { ...ceroKm, patente: 'AH100AA' }), 'guardado')
+      assert.deepEqual(await patentes(tx, m.ana), ['AB123CD', 'AH100AA', null])
     })
   })
 

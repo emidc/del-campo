@@ -1,25 +1,24 @@
-// Automotores de un cliente y de sus pólizas (0035_automotores.sql). La patente es única en
-// todo Broker OS; un automotor es de un solo cliente y puede estar en varias pólizas. Corren
+// Automotores de un cliente y de sus pólizas (0035 y 0082). Cada uno lleva patente o
+// chasis, y ninguno se repite en todo Broker OS; un automotor es de un solo cliente y puede estar en varias pólizas. Corren
 // con el Ejecutor que les dan: desde la app, la transacción restringida de `conDatos`.
 
 import type postgres from 'postgres'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
-export interface Vehicle {
-  readonly id: string
-  readonly partyId: string
-  readonly plate: string
+export interface VehicleData {
+  /** `null` en un 0 km que todavía no la tiene; en ese caso lleva chasis. */
+  readonly plate: string | null
+  readonly chassis: string | null
+  readonly engine: string | null
   readonly brand: string | null
   readonly model: string | null
   readonly year: number | null
 }
 
-export interface VehicleData {
-  readonly plate: string
-  readonly brand: string | null
-  readonly model: string | null
-  readonly year: number | null
+export interface Vehicle extends VehicleData {
+  readonly id: string
+  readonly partyId: string
 }
 
 /** La patente como se guarda: mayúsculas, sin espacios, guiones ni puntos. `null` si no sirve. */
@@ -28,6 +27,16 @@ export const normalizePlate = (raw: string): string | null => {
   return /^[A-Z0-9]{2,12}$/.test(plate) ? plate : null
 }
 
+/** Un número de chasis o de motor como se guarda. `null` si está vacío, `undefined` si no sirve. */
+const numero = (raw: string, forma: RegExp): string | null | undefined => {
+  const valor = raw.toUpperCase().replace(/[\s.*/-]/g, '')
+  if (valor === '') return null
+  return forma.test(valor) ? valor : undefined
+}
+
+/** El chasis como se guarda. `null` si está vacío, `undefined` si no sirve. */
+export const normalizeChassis = (raw: string): string | null | undefined => numero(raw, /^[A-Z0-9]{4,25}$/)
+
 const texto = (raw: string, max: number): string | null | undefined => {
   const valor = raw.trim().replace(/\s+/g, ' ')
   if (valor === '') return null
@@ -35,58 +44,64 @@ const texto = (raw: string, max: number): string | null | undefined => {
 }
 
 /**
- * Los datos de un automotor listos para guardar, o `null` si algo no sirve: la patente es
- * obligatoria; marca, modelo y año, opcionales. El año, de 1900 al año que viene.
+ * Los datos de un automotor listos para guardar, o `null` si algo no sirve: lleva
+ * patente o chasis; motor, marca, modelo y año son opcionales. El año, de 1900 al año que viene.
  */
-export const cleanVehicle = (plate: string, brand: string, model: string, year: string): VehicleData | null => {
-  const p = normalizePlate(plate)
-  const b = texto(brand, 80)
-  const m = texto(model, 120)
-  const a = year.trim()
-  if (p === null || b === undefined || m === undefined) return null
-  if (a === '') return { plate: p, brand: b, model: m, year: null }
+export const cleanVehicle = (raw: Readonly<Record<keyof VehicleData, string>>): VehicleData | null => {
+  const plate = raw.plate.trim() === '' ? null : normalizePlate(raw.plate)
+  if (plate === null && raw.plate.trim() !== '') return null
+  const chassis = normalizeChassis(raw.chassis)
+  const engine = numero(raw.engine, /^[A-Z0-9]{2,30}$/)
+  const brand = texto(raw.brand, 80)
+  const model = texto(raw.model, 120)
+  if (chassis === undefined || engine === undefined || brand === undefined || model === undefined) return null
+  if (plate === null && chassis === null) return null
+  const a = raw.year.trim()
+  if (a === '') return { plate, chassis, engine, brand, model, year: null }
   const n = /^\d{4}$/.test(a) ? Number(a) : NaN
   if (!(n >= 1900 && n <= new Date().getFullYear() + 1)) return null
-  return { plate: p, brand: b, model: m, year: n }
+  return { plate, chassis, engine, brand, model, year: n }
 }
 
-/** Los automotores de un cliente, por patente. */
+/** Los automotores de un cliente, por patente; al final, los que no tienen. */
 export const listVehicles = async (sql: QueryExecutor, partyId: string): Promise<Vehicle[]> =>
-  sql<Vehicle[]>`select id, party_id as "partyId", plate, brand, model, year from vehicle where party_id = ${partyId} order by plate`
+  sql<Vehicle[]>`select id, party_id as "partyId", plate, chassis, engine, brand, model, year from vehicle where party_id = ${partyId} order by plate, chassis`
 
-/** Los automotores de una póliza, por patente. */
+/** Los automotores de una póliza, por patente; al final, los que no tienen. */
 export const listPolicyVehicles = async (sql: QueryExecutor, policyId: string): Promise<Vehicle[]> =>
   sql<Vehicle[]>`
-    select v.id, v.party_id as "partyId", v.plate, v.brand, v.model, v.year
+    select v.id, v.party_id as "partyId", v.plate, v.chassis, v.engine, v.brand, v.model, v.year
     from policy_vehicle pv join vehicle v on v.id = pv.vehicle_id
     where pv.policy_id = ${policyId}
-    order by v.plate`
+    order by v.plate, v.chassis`
 
-const patenteTomada = async (sql: QueryExecutor, plate: string, salvo: string | null): Promise<boolean> => {
+/** Si la patente o el chasis ya están en otro automotor. */
+const tomado = async (sql: QueryExecutor, { plate, chassis }: VehicleData, salvo: string | null): Promise<boolean> => {
   const [fila] = await sql<{ n: number }[]>`
-    select count(*)::int as n from vehicle where plate = ${plate} and (${salvo}::uuid is null or id <> ${salvo}::uuid)`
+    select count(*)::int as n from vehicle
+    where (plate = ${plate}::text or chassis = ${chassis}::text) and (${salvo}::uuid is null or id <> ${salvo}::uuid)`
   return (fila?.n ?? 0) > 0
 }
 
 export type VehicleResult = { readonly kind: 'ok'; readonly id: string } | { readonly kind: 'duplicate' } | { readonly kind: 'not_found' }
 
-/** Agrega un automotor a un cliente. Si la patente ya está en Broker OS, no agrega nada. */
+/** Agrega un automotor a un cliente. Si la patente o el chasis ya están en Broker OS, no agrega nada. */
 export const addVehicle = async (sql: QueryExecutor, partyId: string, data: VehicleData): Promise<VehicleResult> => {
-  if (await patenteTomada(sql, data.plate, null)) return { kind: 'duplicate' }
+  if (await tomado(sql, data, null)) return { kind: 'duplicate' }
   const [row] = await sql<{ id: string }[]>`
-    insert into vehicle (party_id, plate, brand, model, year, created_by_user_id)
-    values (${partyId}, ${data.plate}, ${data.brand}, ${data.model}, ${data.year}, authz.usuario())
+    insert into vehicle (party_id, plate, chassis, engine, brand, model, year, created_by_user_id)
+    values (${partyId}, ${data.plate}, ${data.chassis}, ${data.engine}, ${data.brand}, ${data.model}, ${data.year}, authz.usuario())
     returning id`
   if (row === undefined) throw new Error('el automotor no se guardó')
   return { kind: 'ok', id: row.id }
 }
 
-/** Corrige un automotor de ese cliente. La patente nueva no puede estar en otro automotor. */
+/** Corrige un automotor de ese cliente. La patente y el chasis no pueden estar en otro automotor. */
 export const updateVehicle = async (sql: QueryExecutor, partyId: string, id: string, data: VehicleData): Promise<VehicleResult> => {
-  if (await patenteTomada(sql, data.plate, id)) return { kind: 'duplicate' }
+  if (await tomado(sql, data, id)) return { kind: 'duplicate' }
   const rows = await sql<{ id: string }[]>`
     update vehicle
-    set plate = ${data.plate}, brand = ${data.brand}, model = ${data.model}, year = ${data.year},
+    set plate = ${data.plate}, chassis = ${data.chassis}, engine = ${data.engine}, brand = ${data.brand}, model = ${data.model}, year = ${data.year},
         updated_by_user_id = authz.usuario(), updated_at = clock_timestamp()
     where id = ${id} and party_id = ${partyId}
     returning id`
@@ -139,23 +154,30 @@ export interface VehicleOwner {
   readonly policies: readonly { readonly policyId: string; readonly policyNumber: string; readonly insurer: string }[]
 }
 
-/** El automotor con esa patente (ya normalizada), su cliente y sus pólizas. `null` si no está en Broker OS. */
-export const findVehicleByPlate = async (sql: QueryExecutor, plate: string): Promise<VehicleOwner | null> => {
-  const [vehicle] = await sql<(Vehicle & { ownerName: string | null })[]>`
-    select v.id, v.party_id as "partyId", v.plate, v.brand, v.model, v.year, coalesce(p.display_name_cache, o.legal_name, pp.first_name || ' ' || pp.last_name) as "ownerName"
+/**
+ * Los automotores con esa patente o ese chasis (ya normalizados), con su cliente y sus pólizas.
+ * Ninguno si no están en Broker OS; dos si la patente es de uno y el chasis de otro.
+ */
+export const findVehicles = async (sql: QueryExecutor, { plate, chassis }: Pick<VehicleData, 'plate' | 'chassis'>): Promise<VehicleOwner[]> => {
+  const vehicles = await sql<(Vehicle & { ownerName: string | null })[]>`
+    select v.id, v.party_id as "partyId", v.plate, v.chassis, v.engine, v.brand, v.model, v.year,
+      coalesce(p.display_name_cache, o.legal_name, pp.first_name || ' ' || pp.last_name) as "ownerName"
     from vehicle v
     join party p on p.id = v.party_id
     left join organization_profile o on o.party_id = p.id
     left join person_profile pp on pp.party_id = p.id
-    where v.plate = ${plate}`
-  if (vehicle === undefined) return null
-  const policies = await sql<{ policyId: string; policyNumber: string; insurer: string }[]>`
-    select po.id as "policyId", po.policy_number as "policyNumber", i.canonical_name as insurer
+    where v.plate = ${plate}::text or v.chassis = ${chassis}::text`
+  if (vehicles.length === 0) return []
+  const policies = await sql<{ vehicleId: string; policyId: string; policyNumber: string; insurer: string }[]>`
+    select pv.vehicle_id as "vehicleId", po.id as "policyId", po.policy_number as "policyNumber", i.canonical_name as insurer
     from policy_vehicle pv join policy po on po.id = pv.policy_id join insurer i on i.id = po.insurer_id
-    where pv.vehicle_id = ${vehicle.id}
+    where pv.vehicle_id in ${sql(vehicles.map((v) => v.id))}
     order by po.created_at`
-  const { ownerName, ...datos } = vehicle
-  return { vehicle: datos, ownerName, policies }
+  return vehicles.map(({ ownerName, ...vehicle }) => ({
+    vehicle,
+    ownerName,
+    policies: policies.filter((p) => p.vehicleId === vehicle.id).map(({ policyId, policyNumber, insurer }) => ({ policyId, policyNumber, insurer })),
+  }))
 }
 
 /** El tomador de la póliza: el de la versión abierta o, si no hay, el de la más reciente. */

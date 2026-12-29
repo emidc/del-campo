@@ -27,6 +27,8 @@ const texto = (form: FormData, campo: string): string => {
 
 const datos = (form: FormData): DatosDeAutomotor => ({
   patente: texto(form, 'patente'),
+  chasis: texto(form, 'chasis'),
+  motor: texto(form, 'motor'),
   marca: texto(form, 'marca'),
   modelo: texto(form, 'modelo'),
   anio: texto(form, 'anio'),
@@ -61,11 +63,14 @@ export async function agregarAlCliente(_previo: Resultado, form: FormData): Prom
   return responder(await intentar(agregarAutomotor(principal, parte, datos(form))), [`/parte/${parte}`])
 }
 
+/** Desde el modal de la ficha del cliente o de la póliza. */
 export async function corregirDelCliente(_previo: Resultado, form: FormData): Promise<Resultado> {
   const principal = await requireAdmitted()
   const parte = texto(form, 'parte')
   if (!esUuid(parte)) return SIN_CLIENTE
-  return responder(await intentar(corregirAutomotor(principal, parte, texto(form, 'automotor'), datos(form))), [`/parte/${parte}`])
+  const poliza = texto(form, 'poliza')
+  const rutas = esUuid(poliza) ? [`/parte/${parte}`, `/poliza/${poliza}`] : [`/parte/${parte}`]
+  return responder(await intentar(corregirAutomotor(principal, parte, texto(form, 'automotor'), datos(form))), rutas)
 }
 
 /** Eliminar un automotor lo borra del cliente y de sus pólizas. */

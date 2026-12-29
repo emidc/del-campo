@@ -3,7 +3,7 @@
 // decidiendo. En la póliza se eligen los automotores del tomador; uno nuevo se suma
 // también al tomador.
 
-import type { Vehicle } from '@del-campo/db'
+import type { Vehicle, VehicleData } from '@del-campo/db'
 import {
   addVehicle,
   cleanVehicle,
@@ -27,6 +27,8 @@ export { riskTypeHasVehicles } from '@del-campo/db'
 
 export interface DatosDeAutomotor {
   readonly patente: string
+  readonly chasis: string
+  readonly motor: string
   readonly marca: string
   readonly modelo: string
   readonly anio: string
@@ -37,14 +39,16 @@ export type ResultadoDeAutomotor = 'guardado' | 'invalido' | 'repetido' | 'quita
 /** Lo que se le dice a la persona por cada resultado. */
 export const MENSAJE_DE_AUTOMOTOR: Readonly<Record<ResultadoDeAutomotor, string>> = {
   guardado: 'Guardado.',
-  invalido: 'No se guardó. La patente va con letras y números (por ejemplo AB123CD) y el año con cuatro cifras.',
-  repetido: 'Esa patente ya está cargada en Broker OS.',
+  invalido: 'No se guardó. Va con patente o chasis, con letras y números (por ejemplo AB123CD), y el año con cuatro cifras.',
+  repetido: 'Esa patente o ese chasis ya están cargados en Broker OS.',
   quitado: 'Eliminado.',
   inexistente: 'Ese automotor ya no estaba cargado.',
   sin_tomador: 'La póliza no tiene tomador: no se le pueden sumar automotores.',
 }
 
-const limpiar = (d: DatosDeAutomotor) => cleanVehicle(d.patente, d.marca, d.modelo, d.anio)
+/** Los datos listos para guardar, o `null` si algo no sirve. */
+export const limpiar = (d: DatosDeAutomotor): VehicleData | null =>
+  cleanVehicle({ plate: d.patente, chassis: d.chasis, engine: d.motor, brand: d.marca, model: d.modelo, year: d.anio })
 
 const deResultado = (r: { readonly kind: 'ok' | 'duplicate' | 'not_found' }): ResultadoDeAutomotor =>
   r.kind === 'ok' ? 'guardado' : r.kind === 'duplicate' ? 'repetido' : 'inexistente'

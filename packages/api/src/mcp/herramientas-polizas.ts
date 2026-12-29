@@ -3,9 +3,10 @@
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
-import type { CurrentTerms, Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, RequestedRenewalMode, VehicleOwner } from '@del-campo/db'
+import type { CurrentTerms, Difference, ExistingEndorsement, ExistingPolicy, PartyEditResult, RequestedRenewalMode, VehicleData, VehicleOwner } from '@del-campo/db'
 import {
   addPolicyComment,
+  addVehicle,
   cleanPolicyComment,
   convertProspect,
   createProspect,
@@ -16,9 +17,10 @@ import {
   findEndorsementsByDocument,
   findPolicyByNumber,
   listSimilarPolicyNumbers,
-  findVehicleByPlate,
+  findVehicles,
+  linkVehicle,
   listActiveInsurers,
-  listPolicyVehicles,
+  normalizeChassis,
   normalizePlate,
   POLICY_STATUS,
   policyDifferences,
@@ -29,12 +31,14 @@ import {
   updatePersonBirthDate,
   updatePersonCuil,
   updatePersonDni,
+  updateVehicle,
 } from '@del-campo/db'
 
 import type { Conexion } from '../acceso/base.ts'
+import type { Ejecutor } from '../acceso/datos.ts'
 import { conDatos } from '../acceso/datos.ts'
 import type { DatosDeAutomotor } from '../clientes/automotores.ts'
-import { MENSAJE_DE_AUTOMOTOR, nuevoAutomotorEnPolizaCon, sumarAutomotorAPolizaCon } from '../clientes/automotores.ts'
+import { MENSAJE_DE_AUTOMOTOR, limpiar } from '../clientes/automotores.ts'
 import { sql } from '../db.ts'
 import type { Dimension } from './estadisticas-polizas.ts'
 import { DIMENSIONES, estadisticasDePolizasCon } from './estadisticas-polizas.ts'
@@ -639,48 +643,104 @@ const registrarEndoso = escritura<ContextoPolizas>({
 })
 
 const automotor = (valor: unknown): DatosDeAutomotor => {
-  if (typeof valor !== 'object' || valor === null) throw new ErrorDeHerramienta('Cada automotor va con patente, marca, modelo y año.')
+  if (typeof valor !== 'object' || valor === null) throw new ErrorDeHerramienta('Cada automotor va con patente o chasis, marca, modelo y año.')
   const a = valor as Args
-  return { patente: texto(a, 'patente'), marca: texto(a, 'marca'), modelo: texto(a, 'modelo'), anio: texto(a, 'anio') }
+  return {
+    patente: texto(a, 'patente'),
+    chasis: texto(a, 'chasis'),
+    motor: texto(a, 'motor'),
+    marca: texto(a, 'marca'),
+    modelo: texto(a, 'modelo'),
+    anio: texto(a, 'anio'),
+  }
 }
 
-const titularidad = (encontrado: VehicleOwner) => ({
-  automotor_id: encontrado.vehicle.id,
-  marca: encontrado.vehicle.brand,
-  modelo: encontrado.vehicle.model,
-  anio: encontrado.vehicle.year,
-  titular: { cliente_id: encontrado.vehicle.partyId, nombre: encontrado.ownerName },
-  polizas: encontrado.policies.map((p) => ({ poliza_id: p.policyId, numero: p.policyNumber, compania: p.insurer })),
+const titularidad = ({ vehicle, ownerName, policies }: VehicleOwner) => ({
+  automotor_id: vehicle.id,
+  patente: vehicle.plate,
+  chasis: vehicle.chassis,
+  motor: vehicle.engine,
+  marca: vehicle.brand,
+  modelo: vehicle.model,
+  anio: vehicle.year,
+  titular: { cliente_id: vehicle.partyId, nombre: ownerName },
+  polizas: policies.map((p) => ({ poliza_id: p.policyId, numero: p.policyNumber, compania: p.insurer })),
 })
 
 const buscarAutomotor: Herramienta<ContextoPolizas> = {
   name: 'buscar_automotor',
   description:
-    'Busca una patente en todo Broker OS (la patente es única). Devuelve el automotor, su titular (el cliente al que ' +
-    'pertenece) y las pólizas en las que está. Usarla antes de cargar una póliza de automotor para ver si la patente ya ' +
-    'existe y de quién es.',
+    'Busca un automotor en todo Broker OS por patente o por chasis, uno de los dos (ninguno se repite). Devuelve el automotor, su titular ' +
+    '(el cliente al que pertenece) y las pólizas en las que está. Usarla antes de cargar una póliza de automotor para ver si ya ' +
+    'existe y de quién es. Un 0 km puede estar cargado sólo con el chasis: si la patente no aparece, buscarlo por chasis.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
-    properties: { patente: { type: 'string', description: 'Con o sin espacios ni guiones' } },
-    required: ['patente'],
+    properties: {
+      patente: { type: 'string', description: 'Con o sin espacios ni guiones' },
+      chasis: { type: 'string', description: 'Con o sin espacios ni guiones' },
+    },
     additionalProperties: false,
   },
   ejecutar: async (c, a) => {
-    const patente = normalizePlate(texto(a, 'patente'))
-    if (patente === null) throw new ErrorDeHerramienta('La patente va con letras y números, por ejemplo AB123CD.')
-    const encontrado = await conDatos(conexion(c), c.principal, (tx) => findVehicleByPlate(tx, patente))
-    return encontrado === null ? { patente, encontrado: false } : { patente, encontrado: true, ...titularidad(encontrado) }
+    const pedido = { patente: texto(a, 'patente'), chasis: texto(a, 'chasis') }
+    if ((pedido.patente === '') === (pedido.chasis === '')) throw new ErrorDeHerramienta('Buscar por "patente" o por "chasis", uno de los dos.')
+    const plate = pedido.patente === '' ? null : normalizePlate(pedido.patente)
+    const chassis = normalizeChassis(pedido.chasis) ?? null
+    if (plate === null && chassis === null) throw new ErrorDeHerramienta('La patente y el chasis van con letras y números, por ejemplo AB123CD.')
+    const [encontrado] = await conDatos(conexion(c), c.principal, (tx) => findVehicles(tx, { plate, chassis }))
+    if (encontrado !== undefined) return { encontrado: true, ...titularidad(encontrado) }
+    return plate === null ? { chasis: chassis, encontrado: false } : { patente: plate, encontrado: false }
   },
+}
+
+const DATOS_QUE_SE_COMPLETAN = [
+  ['plate', 'patente'],
+  ['chassis', 'chasis'],
+  ['engine', 'motor'],
+] as const
+
+/**
+ * Suma un automotor a la póliza, en una transacción. Si ya está cargado, por patente o por
+ * chasis, le completa los números que le falten; si alguno contradice lo guardado, no cambia nada.
+ */
+const sumarAutomotor = async (tx: Ejecutor, poliza: string, tomador: string, datos: VehicleData) => {
+  const [encontrado, otro] = await findVehicles(tx, datos)
+  if (encontrado === undefined) {
+    const alta = await addVehicle(tx, tomador, datos)
+    if (alta.kind !== 'ok') return { estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR.repetido }
+    await linkVehicle(tx, poliza, tomador, alta.id)
+    return { estado: 'creado' }
+  }
+  if (otro !== undefined) return { estado: 'error', detalle: 'La patente es de un automotor y el chasis de otro. No se cambió nada.' }
+  const { vehicle } = encontrado
+  const enLaPoliza = encontrado.policies.some((p) => p.policyId === poliza)
+  if (!enLaPoliza && vehicle.partyId !== tomador) return { estado: 'conflicto_titularidad', ...titularidad(encontrado) }
+  const distinto = DATOS_QUE_SE_COMPLETAN.find(([k]) => datos[k] !== null && vehicle[k] !== null && datos[k] !== vehicle[k])
+  if (distinto !== undefined)
+    return { estado: 'error', detalle: `Ese automotor ya está cargado con otro dato en "${distinto[1]}": ${vehicle[distinto[0]] ?? ''}. No se cambió nada.` }
+  const completado = DATOS_QUE_SE_COMPLETAN.filter(([k]) => datos[k] !== null && vehicle[k] === null).map(([, nombre]) => nombre)
+  if (completado.length > 0)
+    await updateVehicle(tx, vehicle.partyId, vehicle.id, {
+      ...vehicle,
+      plate: vehicle.plate ?? datos.plate,
+      chassis: vehicle.chassis ?? datos.chassis,
+      engine: vehicle.engine ?? datos.engine,
+    })
+  if (!enLaPoliza) await linkVehicle(tx, poliza, tomador, vehicle.id)
+  return { estado: enLaPoliza ? 'ya_vinculado' : 'vinculado', ...(completado.length === 0 ? {} : { completado }) }
 }
 
 const sumarAutomotores = escritura<ContextoPolizas>({
   name: 'sumar_automotores',
   description:
-    'Suma automotores a una póliza. Por cada patente devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
+    'Suma automotores a una póliza. Cada uno va con patente o chasis, al menos uno de los dos: un 0 km sin patente se carga con el chasis, ' +
+    'sin inventar una patente. Mandar también chasis y motor cuando el documento los trae. Por cada uno devuelve un estado: "creado" (no existía: se cargó en el tomador y ' +
     'se vinculó), "vinculado" (ya era del tomador y se vinculó), "ya_vinculado" (ya estaba en la póliza), ' +
-    '"conflicto_titularidad" (la patente es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
-    '"error" (no se guardó; trae el motivo). Si alguna no se sumó, también lo dice en "advertencias". Se puede volver a llamar sin duplicar nada.',
+    '"conflicto_titularidad" (es de otro cliente: no se vinculó; trae el titular y sus pólizas) o ' +
+    '"error" (no se guardó; trae el motivo). Si ya estaba cargado y le faltaba la patente, el chasis o el motor, lo completa en el mismo ' +
+    'automotor y lo dice en "completado": cuando llega la patente de un 0 km, volver a llamar con el chasis y la patente. ' +
+    'Nunca reemplaza un dato ya cargado. Si alguno no se sumó, también lo dice en "advertencias". Se puede volver a llamar sin duplicar nada.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -690,12 +750,14 @@ const sumarAutomotores = escritura<ContextoPolizas>({
         items: {
           type: 'object',
           properties: {
-            patente: { type: 'string' },
+            patente: { type: 'string', description: 'Omitirla si todavía no tiene; en ese caso va el chasis' },
+            chasis: { type: 'string', description: 'Obligatorio si no hay patente' },
+            motor: { type: 'string', description: 'Número de motor, si figura' },
             marca: { type: 'string' },
             modelo: { type: 'string' },
             anio: { type: 'string', description: 'Cuatro cifras' },
           },
-          required: ['patente', 'marca', 'modelo', 'anio'],
+          required: ['marca', 'modelo', 'anio'],
           additionalProperties: false,
         },
       },
@@ -707,42 +769,24 @@ const sumarAutomotores = escritura<ContextoPolizas>({
     const poliza = id(a, 'poliza_id')
     if (!Array.isArray(a.automotores) || a.automotores.length === 0) throw new ErrorDeHerramienta('Falta "automotores".')
     const pedidos = a.automotores.map(automotor)
-    const { tomador, enLaPoliza } = await conDatos(conexion(c), c.principal, async (tx) => ({
-      tomador: await policyHolder(tx, poliza),
-      enLaPoliza: await listPolicyVehicles(tx, poliza),
-    }))
+    const tomador = await conDatos(conexion(c), c.principal, (tx) => policyHolder(tx, poliza))
     if (tomador === null) throw new ErrorDeHerramienta(MENSAJE_DE_AUTOMOTOR.sin_tomador)
     const resultados = []
     for (const pedido of pedidos) {
-      const patente = normalizePlate(pedido.patente)
-      if (patente === null) {
-        resultados.push({ patente: pedido.patente, estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR.invalido })
-        continue
-      }
-      if (enLaPoliza.some((v) => v.plate === patente)) {
-        resultados.push({ patente, estado: 'ya_vinculado' })
-        continue
-      }
-      const encontrado = await conDatos(conexion(c), c.principal, (tx) => findVehicleByPlate(tx, patente))
-      if (encontrado !== null && encontrado.vehicle.partyId !== tomador) {
-        resultados.push({ patente, estado: 'conflicto_titularidad', ...titularidad(encontrado) })
-        continue
-      }
+      const datos = limpiar(pedido)
+      const patente = datos === null ? pedido.patente || null : datos.plate
+      const chasis = datos === null ? pedido.chasis || null : datos.chassis
       const r =
-        encontrado === null
-          ? await nuevoAutomotorEnPolizaCon(conexion(c), c.principal, poliza, pedido)
-          : await sumarAutomotorAPolizaCon(conexion(c), c.principal, poliza, encontrado.vehicle.id)
-      resultados.push(
-        r === 'guardado'
-          ? { patente, estado: encontrado === null ? 'creado' : 'vinculado' }
-          : { patente, estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR[r] },
-      )
+        datos === null
+          ? { estado: 'error', detalle: MENSAJE_DE_AUTOMOTOR.invalido }
+          : await conDatos(conexion(c), c.principal, (tx) => sumarAutomotor(tx, poliza, tomador, datos))
+      resultados.push({ patente, ...(chasis === null ? {} : { chasis }), ...r })
     }
-    const estados = resultados.map((r) => r.estado)
-    const sinSumar = resultados.filter((r) => r.estado === 'conflicto_titularidad' || r.estado === 'error').map((r) => r.patente)
+    const cambio = resultados.some((r) => r.estado === 'creado' || r.estado === 'vinculado' || 'completado' in r)
+    const sinSumar = resultados.filter((r) => r.estado === 'conflicto_titularidad' || r.estado === 'error').map((r) => r.patente ?? r.chasis ?? 'sin patente ni chasis')
     return {
       respuesta: { resultados },
-      resultado: estados.some((e) => e === 'creado' || e === 'vinculado') ? 'CREATED' : estados.every((e) => e === 'ya_vinculado') ? 'EXISTING' : 'CONFLICT',
+      resultado: cambio ? 'CREATED' : resultados.every((r) => r.estado === 'ya_vinculado') ? 'EXISTING' : 'CONFLICT',
       polizaId: poliza,
       advertencias: sinSumar.length === 0 ? [] : [{ codigo: 'VEHICLES_NOT_ADDED', detalle: `No se sumaron a la póliza: ${sinSumar.join(', ')}. El motivo está en "resultados".` }],
     }
