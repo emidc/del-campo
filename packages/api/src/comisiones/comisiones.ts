@@ -52,7 +52,7 @@ export type ResultadoDeComision = 'guardado' | ProblemaDeComision
 
 export const MENSAJE_DE_COMISION: Readonly<Record<ResultadoDeComision, string>> = {
   guardado: 'Guardado.',
-  sin_acceso: 'Las comisiones las ven y las cargan sólo Jimena y Manuel.',
+  sin_acceso: 'Las comisiones las ven y las cargan sólo Jimena, Manuel y Emiliano.',
   compania: 'Escribí la compañía (hasta 100 caracteres).',
   titular: 'El titular va hasta 100 caracteres.',
   nota: 'La nota es demasiado larga.',
