@@ -2,6 +2,8 @@
 
 // El campo para anotar una novedad en la actividad de un siniestro o una gestión: crece con
 // el texto (de dos a seis líneas) y Ctrl+Enter (⌘+Enter en Mac) anota sin ir al botón.
+// Con `alCerrar`, se abrió con un botón: tiene Cancelar, Escape lo cierra si está vacío y,
+// anotada la nota, se cierra solo.
 
 import { useRef } from 'react'
 
@@ -20,11 +22,14 @@ export function Anotador({
   accion,
   id,
   ayuda = 'Anotá una novedad: qué dijo la compañía, qué mandó el cliente…',
+  alCerrar,
 }: {
   /** La acción de servidor que guarda la nota; recibe `id` y `nota`. */
   readonly accion: (form: FormData) => Promise<void>
   readonly id: string
   readonly ayuda?: string
+  /** Si está, el campo se abrió con un botón y esto lo vuelve a cerrar. */
+  readonly alCerrar?: () => void
 }) {
   const campo = useRef<HTMLTextAreaElement>(null)
   return (
@@ -32,6 +37,10 @@ export function Anotador({
       action={accion}
       className="anotador"
       onReset={() => {
+        if (alCerrar !== undefined) {
+          alCerrar()
+          return
+        }
         requestAnimationFrame(() => {
           ajustar(campo.current)
         })
@@ -49,6 +58,7 @@ export function Anotador({
         required
         maxLength={5000}
         placeholder={ayuda}
+        autoFocus={alCerrar !== undefined}
         onInput={(e) => {
           ajustar(e.currentTarget)
         }}
@@ -57,11 +67,22 @@ export function Anotador({
             e.preventDefault()
             e.currentTarget.form?.requestSubmit()
           }
+          if (e.key === 'Escape' && alCerrar !== undefined && e.currentTarget.value.trim() === '') {
+            e.preventDefault()
+            alCerrar()
+          }
         }}
       />
       <div className="anotador__pie">
         <span className="anotador__ayuda">Ctrl+Enter para anotar</span>
-        <BotonEnviar className="boton--chico">Anotar</BotonEnviar>
+        <span className="anotador__botones">
+          {alCerrar === undefined ? null : (
+            <button type="button" className="boton-texto" onClick={alCerrar}>
+              Cancelar
+            </button>
+          )}
+          <BotonEnviar className="boton--chico">Anotar</BotonEnviar>
+        </span>
       </div>
     </form>
   )

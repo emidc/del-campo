@@ -20,10 +20,11 @@ import {
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 
-import { Anotador } from '@/app/_componentes/Anotador'
+import { Actividad } from '@/app/_componentes/Actividad'
+import { CorreosVinculados } from '@/app/_componentes/CorreosVinculados'
+import { CuerpoDeNota } from '@/app/_componentes/CuerpoDeNota'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
-import { Conversacion } from '@/app/_componentes/Conversacion'
 import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplegable'
 import { CampoEditable, TituloEditable } from '@/app/_componentes/Edicion'
 import { IconoReloj } from '@/app/_componentes/Iconos'
@@ -443,70 +444,57 @@ export default async function GestionPage({
             </section>
           )}
 
-          <section className="tarjeta" aria-labelledby="actividad">
-            <h2 id="actividad">Actividad</h2>
-            <Anotador accion={anotar} id={g.id} />
-            <ol className="actividad">
-              {[...g.events].reverse().map((e) => {
-                const autor = e.authorEmail === null ? undefined : porCorreo.get(e.authorEmail)
-                const nombre = nombreDe(e.authorEmail)
-                const cuando = (
-                  <time className="actividad__cuando" dateTime={e.createdAt} title={fechaHora(e.createdAt)}>
-                    {cuandoFue(e.createdAt, hoy)}
-                  </time>
-                )
-                const cuerpo = e.body === null || SIN_CUERPO.has(e.kind) ? null : e.body
-                if (cuerpo !== null) {
-                  return (
-                    <li key={e.id} className="actividad__hecho">
-                      {autor === undefined ? (
-                        <span className="retrato retrato--iniciales" aria-hidden="true" style={{ width: 28, height: 28, fontSize: 11 }}>
-                          ?
-                        </span>
-                      ) : (
-                        <Retrato usuario={autor.userId} nombre={autor.name} conFoto={autor.hasPhoto} tamano={28} />
-                      )}
-                      <div>
-                        <p className="actividad__linea">
-                          <strong>{nombre}</strong>
-                          {e.kind === 'NOTA' ? null : ` ${describir(e)}`} · {cuando}
-                        </p>
-                        <p className="actividad__cuerpo">{cuerpo}</p>
-                      </div>
-                    </li>
-                  )
-                }
+          <Actividad
+            accion={anotar}
+            id={g.id}
+            hechos={[...g.events].reverse().map((e) => {
+              const autor = e.authorEmail === null ? undefined : porCorreo.get(e.authorEmail)
+              const nombre = nombreDe(e.authorEmail)
+              const cuando = (
+                <time className="actividad__cuando" dateTime={e.createdAt} title={fechaHora(e.createdAt)}>
+                  {cuandoFue(e.createdAt, hoy)}
+                </time>
+              )
+              const cuerpo = e.body === null || SIN_CUERPO.has(e.kind) ? null : e.body
+              if (cuerpo !== null) {
                 return (
                   <li key={e.id} className="actividad__hecho">
-                    <span className="actividad__punto" aria-hidden="true" />
-                    <p className="actividad__linea">
-                      <strong>{nombre}</strong>
-                      {SIN_CUERPO.has(e.kind) && e.kind !== 'ASIGNACION' ? ' · ' : ' '}
-                      {describir(e)} · {cuando}
-                    </p>
+                    {autor === undefined ? (
+                      <span className="retrato retrato--iniciales" aria-hidden="true" style={{ width: 28, height: 28, fontSize: 11 }}>
+                        ?
+                      </span>
+                    ) : (
+                      <Retrato usuario={autor.userId} nombre={autor.name} conFoto={autor.hasPhoto} tamano={28} />
+                    )}
+                    <div>
+                      <p className="actividad__linea">
+                        <strong>{nombre}</strong>
+                        {e.kind === 'NOTA' ? null : ` ${describir(e)}`} · {cuando}
+                      </p>
+                      <CuerpoDeNota texto={cuerpo} />
+                    </div>
                   </li>
                 )
-              })}
-            </ol>
-          </section>
+              }
+              return (
+                <li key={e.id} className="actividad__hecho">
+                  <span className="actividad__punto" aria-hidden="true" />
+                  <p className="actividad__linea">
+                    <strong>{nombre}</strong>
+                    {SIN_CUERPO.has(e.kind) && e.kind !== 'ASIGNACION' ? ' · ' : ' '}
+                    {describir(e)} · {cuando}
+                  </p>
+                </li>
+              )
+            })}
+          />
 
-          <details className="tarjeta" id="correos" open={correos.hilos.length > 0}>
-            <summary>
-              <h2 style={{ display: 'inline' }}>Correos</h2>{' '}
-              <span className="meta">
-                {correos.hilos.length === 0
-                  ? 'ninguno'
-                  : `${String(correos.hilos.length)} ${correos.hilos.length === 1 ? 'hilo' : 'hilos'}`}
-              </span>
-            </summary>
-            {correos.hilos.length === 0 ? (
-              <p className="meta">
-                Para sumar uno, abrilo desde la pestaña Comunicación de la ficha del cliente y elegí esta gestión como tema.
-              </p>
-            ) : (
-              <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} cuenta={principal.email} />
-            )}
-          </details>
+          <CorreosVinculados
+            hilos={correos.hilos}
+            correos={correos.correos}
+            cuenta={principal.email}
+            comoSumar="Para sumar uno, abrilo desde la pestaña Comunicación de la ficha del cliente y elegí esta gestión como tema."
+          />
         </div>
 
         <aside className="ficha-siniestro__lateral">
