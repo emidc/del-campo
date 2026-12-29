@@ -6707,6 +6707,27 @@ button.valor-oculto__boton {
   }
 }
 
+/* Una fila con sus propios controles, que quedan por encima del enlace que la cubre. */
+.fila-gestion--con-accion {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.fila-gestion--con-accion :is(form, details) {
+  position: relative;
+  z-index: 1;
+}
+
+.fila-gestion--con-accion details {
+  width: fit-content;
+  margin-top: 4px;
+}
+
+@media (max-width: 700px) {
+  .fila-gestion--con-accion {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .gestiones-cerradas {
   margin-top: 14px;
 }

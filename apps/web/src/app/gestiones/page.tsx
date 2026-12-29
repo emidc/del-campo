@@ -1,5 +1,5 @@
 import type { ServiceCaseSummary } from '@del-campo/api'
-import { esUuid, gestiones, integrantesDelEquipo, latestBatch, todayInMendoza } from '@del-campo/api'
+import { caucionesPorTerminar, esUuid, gestiones, integrantesDelEquipo, latestBatch, todayInMendoza } from '@del-campo/api'
 import Link from 'next/link'
 
 import { Cabecera } from '@/app/_componentes/Cabecera'
@@ -9,6 +9,7 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import type { Espera } from '../siniestros/senales'
 import { esperaDe } from '../siniestros/senales'
+import { CaucionesPorTerminar } from './CaucionesPorTerminar'
 import { FilaDeGestion } from './FilaDeGestion'
 import { DIAS_POR_VENCER, DIAS_QUIETA, coincide, ordenDeGestiones, vencimientoDe } from './senales'
 
@@ -67,6 +68,7 @@ export default async function GestionesPage({
   )
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
+  const porTerminar = enCurso && busqueda === '' ? await consultar(caucionesPorTerminar(principal, hoy)) : []
   // La lista trae el correo del responsable; la foto y el nombre salen del perfil de Equipo.
   const porCorreo = new Map(integrantes.map((i) => [i.email, i]))
   const etiquetas = etiquetasDeIntegrantes(integrantes)
@@ -175,6 +177,8 @@ export default async function GestionesPage({
           {pestana('Historial', historial, '/gestiones?historial=1')}
         </nav>
       )}
+
+      <CaucionesPorTerminar cauciones={porTerminar} hoy={hoy} />
 
       {enCurso ? (
         <div className="barra-tablero">

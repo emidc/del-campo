@@ -1,4 +1,4 @@
-// Los datos de la garantía de una caución: con ellos se arma el pedido a la compañía y se
+// Los datos de la garantía de una caución o de su baja: con ellos se arma el pedido a la compañía y se
 // controla la póliza. Se guardan juntos; los que faltan se ven como pendientes.
 
 import type { ServiceCaseDetail, SuretyRequest } from '@del-campo/api'
@@ -18,11 +18,12 @@ const CAMPOS: readonly (readonly [keyof typeof LARGOS_DE_GARANTIA, string, strin
   ['beneficiaryAddress', 'Domicilio del beneficiario', 'Calle, número y localidad'],
   ['subject', 'Licitación o contrato', 'Nombre completo y expediente'],
   ['term', 'Plazo', '12 meses'],
+  ['policyNumber', 'N.º de póliza', 'Cuando la compañía la emita'],
 ]
 
 export function DatosDeGarantia({ g, datos }: { readonly g: ServiceCaseDetail; readonly datos: SuretyRequest }) {
   const cargados = CAMPOS.filter(([campo]) => datos[campo] !== null)
-  const faltan = CAMPOS.filter(([campo]) => datos[campo] === null).map(([, etiqueta]) => etiqueta.toLocaleLowerCase('es').replace('cuit', 'CUIT'))
+  const faltan = CAMPOS.filter(([campo]) => campo !== 'policyNumber' && datos[campo] === null).map(([, etiqueta]) => etiqueta.toLocaleLowerCase('es').replace('cuit', 'CUIT'))
   const vacia = cargados.length === 0 && datos.obligationEndsOn === null
   return (
     <section className="tarjeta" id="garantia" aria-labelledby="titulo-garantia">

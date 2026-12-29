@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, describe, it } from 'node:test'
 
-import { SURETY_REQUIREMENTS as R } from '@del-campo/db'
+import { SURETY_REQUIREMENTS as R, startSuretyRelease } from '@del-campo/db'
 import postgres from 'postgres'
 
 import { cifrar } from '../correo/cifrado.ts'
@@ -144,6 +144,24 @@ describe('El mail del próximo paso de la caución', () => {
       const pedido = { gestionId: m.caso, para: ['a@test.com'], asunto: 'Hola', cuerpo: 'Texto' }
       assert.deepEqual(await enviarMailDePasoDeCaucionCon(dependencias(tx, gmail), principal(PILAR), pedido), { estado: 'CERRADO' })
       assert.deepEqual(gmail.enviados, [])
+    })
+  })
+
+  it('la baja se le pide a la compañía elegida en la caución de origen', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const deps = dependencias(tx, new GmailDePrueba(PILAR))
+      await tx`select set_config('authz.usuario_id', (select id::text from app_user where email = ${PILAR}), true)`
+      await m.hasta(R.entrega)
+      await tx`update service_case_quote_option set status = 'ELEGIDA', premium = 1000 where service_case_id = ${m.caso}`
+      await tx`update service_case_requirement set done_at = now(), done_by_user_id = authz.usuario() where service_case_id = ${m.caso} and name = ${R.entrega}`
+      const baja = await startSuretyRelease(tx, m.caso)
+      await tx`update service_case_requirement set done_at = now(), done_by_user_id = authz.usuario() where service_case_id = ${baja} and stage in ('FIN', 'NOTA')`
+      const mail = await prepararMailDePasoDeCaucionCon(deps, principal(PILAR), baja, null)
+      assert.equal(mail.estado, 'LISTO')
+      assert.equal(mail.para, 'COMPANIA')
+      assert.match(mail.cuerpo, /Te pedimos la baja/)
+      assert.deepEqual(mail.opciones[1]?.sugeridos, [{ mail: 'laura@aseguradora.test', nombre: 'Laura Gestora (Aseguradora Sintética)' }])
     })
   })
 })

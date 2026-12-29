@@ -1,16 +1,17 @@
-// El mail del próximo paso de una caución: al cliente o a la compañía. Sale del Gmail de quien
+// El mail del próximo paso de una caución o de su baja: al cliente o a la compañía. Sale del Gmail de quien
 // está en sesión, con un texto que la persona revisa antes de enviar, y queda como hilo de la
 // gestión y en la ficha del cliente, igual que en Renovaciones.
 
-import { getOwnProfile, getServiceCase, getSuretyRequest, listInsurerHandlers, sendSuretyPolicyBack, setSuretyRequirement } from '@del-campo/db'
+import { getOwnProfile, getServiceCase, getSuretyRequest, listInsurerHandlers, sendSuretyPolicyBack, setSuretyRequirement, suretyReleaseOf } from '@del-campo/db'
 
 import { conDatos } from '../acceso/datos.ts'
 import {
   companiaElegida,
+  mailDeBaja,
   mailDeCaucion,
   pasoAparteDeCaucion,
   proximoPasoDeCaucion,
-  type CaucionParaMail,
+  type BajaParaMail,
   type DestinatarioDeCaucion,
   type MailAparteDeCaucion,
   type PasoDeCaucion,
@@ -61,7 +62,8 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
     const userId = yo?.equipo === true ? yo.id : null
     if (userId === null) return null
     const gestion = await getServiceCase(tx, id)
-    if (gestion?.kind !== 'CAUCION') return null
+    if (gestion?.kind !== 'CAUCION' && gestion?.kind !== 'BAJA_CAUCION') return null
+    const baja = gestion.kind === 'BAJA_CAUCION'
     const mails = await tx<{ direccion: string }[]>`
       select direccion from (
         select distinct on (lower(btrim(value))) lower(btrim(value)) as direccion, is_primary, created_at
@@ -78,8 +80,14 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
       left join organization_profile op on op.party_id = p.id
       where p.id = ${gestion.partyId}`
     // A quién escribirle: la elegida o, mientras no hay, todas las consultadas que no declinaron.
-    const elegida = companiaElegida(gestion.quoteOptions)
-    const consultadas = elegida === null ? gestion.quoteOptions.filter((o) => o.status !== 'DECLINADA') : [elegida]
+    // En una baja, la compañía es la de la póliza o la que se eligió en la caución de origen.
+    const origen = baja ? (await suretyReleaseOf(tx, id)).originId : null
+    const opcionesDeOrigen = origen === null ? gestion.quoteOptions : ((await getServiceCase(tx, origen))?.quoteOptions ?? [])
+    const [dePoliza] = await tx<{ insurerId: string; insurerName: string }[]>`
+      select i.id as "insurerId", i.canonical_name as "insurerName"
+      from policy p join insurer i on i.id = p.insurer_id where p.id = ${gestion.policyId}`
+    const elegida = (baja ? dePoliza : undefined) ?? companiaElegida(opcionesDeOrigen)
+    const consultadas = elegida === null ? opcionesDeOrigen.filter((o) => o.status !== 'DECLINADA') : [elegida]
     const sugeridos: { mail: string; nombre: string }[] = []
     for (const o of consultadas) {
       const [i] = await tx<{ party: string }[]>`select organization_party_id as party from insurer where id = ${o.insurerId}`
@@ -87,12 +95,14 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
       for (const g of await listInsurerHandlers(tx, i.party))
         if (g.email !== null) sugeridos.push({ mail: g.email, nombre: `${g.name} (${o.insurerName})` })
     }
-    const caucion: CaucionParaMail = {
+    const datos = await getSuretyRequest(tx, id)
+    const caucion: BajaParaMail = {
       status: gestion.status,
       dueDate: gestion.dueDate,
       requirements: gestion.requirements,
       quoteOptions: gestion.quoteOptions,
-      datos: await getSuretyRequest(tx, id),
+      datos,
+      numeroDePoliza: datos.policyNumber ?? gestion.policyNumber,
       clienteNombre: gestion.partyName,
       clienteNombreDePila: cliente?.pila ?? null,
       clienteCuit: cliente?.cuit ?? null,
@@ -107,7 +117,7 @@ const leer = (conexion: Conexion, principal: Principal, id: string) =>
         sugeridos,
       },
     ]
-    return { userId, clienteId: gestion.partyId, caucion, opciones, perfil: await getOwnProfile(tx) }
+    return { userId, clienteId: gestion.partyId, baja, caucion, opciones, perfil: await getOwnProfile(tx) }
   })
 
 /** Lo que muestra el modal. Con `aparte`, el reclamo o la corrección en vez del próximo paso. */
@@ -135,7 +145,7 @@ export const prepararMailDePasoDeCaucionCon = async (
     para: elegido,
     opciones,
     de: propios.de,
-    ...mailDeCaucion(caucion, paso, elegido, cierreDe(propios.de, leido.perfil)),
+    ...(leido.baja ? mailDeBaja : mailDeCaucion)(caucion, paso, elegido, cierreDe(propios.de, leido.perfil)),
   }
 }
 

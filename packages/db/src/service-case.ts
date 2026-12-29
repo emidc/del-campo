@@ -17,6 +17,7 @@ export const SERVICE_CASE_KINDS = [
   'OTRO',
   'COMERCIAL',
   'CAUCION',
+  'BAJA_CAUCION',
 ] as const
 export type ServiceCaseKind = (typeof SERVICE_CASE_KINDS)[number]
 
@@ -41,12 +42,16 @@ export type RenewalStage = (typeof RENEWAL_STAGES)[number]
 export const SURETY_STAGES = ['PEDIDO', 'COTIZACION', 'EMISION', 'ENTREGA'] as const
 export type SuretyStage = (typeof SURETY_STAGES)[number]
 
-/** Todas, en un orden que respeta el de cada tipo de gestión: COTIZACION y EMISION son de dos. */
-const ORDEN_DE_ETAPAS = [...CLAIM_STAGES, 'PEDIDO', ...RENEWAL_STAGES, 'ENTREGA'] as const
+/** Etapas de la baja de una caución, en orden (0076_baja_de_caucion.sql). */
+export const SURETY_RELEASE_STAGES = ['FIN', 'NOTA', 'TRAMITE', 'CIERRE'] as const
+export type SuretyReleaseStage = (typeof SURETY_RELEASE_STAGES)[number]
+
+/** Todas, en un orden que respeta el de cada tipo de gestión: COTIZACION, EMISION y CIERRE son de dos. */
+const ORDEN_DE_ETAPAS = ['FIN', 'NOTA', 'TRAMITE', ...CLAIM_STAGES, 'PEDIDO', ...RENEWAL_STAGES, 'ENTREGA'] as const
 
 export interface ServiceCaseRequirement {
   readonly id: string
-  readonly stage: ClaimStage | RenewalStage | SuretyStage
+  readonly stage: ClaimStage | RenewalStage | SuretyStage | SuretyReleaseStage
   readonly name: string
   readonly doneAt: string | null
   readonly doneByEmail: string | null
@@ -302,7 +307,7 @@ export const getServiceCase = async (sql: QueryExecutor, id: string): Promise<Se
     order by e.created_at, e.id
   `
   const requirements = await sql<
-    { id: string; stage: ClaimStage | RenewalStage | SuretyStage; name: string; done_at: string | null; done_by_email: string | null; not_applicable: boolean }[]
+    { id: string; stage: ClaimStage | RenewalStage | SuretyStage | SuretyReleaseStage; name: string; done_at: string | null; done_by_email: string | null; not_applicable: boolean }[]
   >`
     select r.id, r.stage, r.name, r.done_at::text as done_at,
       authz.correo_integrante(r.done_by_user_id) as done_by_email, r.not_applicable

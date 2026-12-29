@@ -1,4 +1,4 @@
-// Gestión de caución (0075_gestion_de_caucion.sql). Contra Postgres real, con datos sintéticos y
+// Gestión de caución y su baja (0075 y 0076). Contra Postgres real, con datos sintéticos y
 // cada caso en una transacción revertida.
 
 import assert from 'node:assert/strict'
@@ -7,7 +7,18 @@ import { after, describe, it } from 'node:test'
 import postgres from 'postgres'
 
 import { createServiceCase, getServiceCase, requestQuoteOption } from './service-case.ts'
-import { SURETY_REQUIREMENTS as R, getSuretyRequest, saveSuretyRequest, sendSuretyPolicyBack, setSuretyRequirement } from './surety-case.ts'
+import {
+  SURETY_RELEASE_REQUIREMENTS as B,
+  SURETY_REQUIREMENTS as R,
+  getSuretyRequest,
+  listEndingSureties,
+  postponeSuretyEnd,
+  saveSuretyRequest,
+  sendSuretyPolicyBack,
+  setSuretyRequirement,
+  startSuretyRelease,
+  suretyReleaseOf,
+} from './surety-case.ts'
 import type { SuretyRequest } from './surety-case.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -54,6 +65,7 @@ const DATOS: SuretyRequest = {
   beneficiaryAddress: 'Calle Falsa 123',
   subject: 'Licitación 1/2026',
   term: '12 meses',
+  policyNumber: null,
   obligationEndsOn: null,
 }
 
@@ -141,6 +153,50 @@ describe('Gestión de caución', () => {
       await assert.rejects(saveSuretyRequest(tx, m.caso, DATOS), /inexistente/)
       await assert.rejects(tx.savepoint((s) => s`insert into surety_request (service_case_id) values (${m.caso})`), /row-level security/)
       assert.deepEqual((await m.leer()).requirements, [])
+    })
+  })
+
+  it('entregada y por terminar, se avisa hasta que se inicia la baja o se prorroga, aunque esté cerrada', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const avisadas = async () => (await listEndingSureties(tx, '2028-01-31')).filter((c) => c.id === m.caso).length
+      await saveSuretyRequest(tx, m.caso, { ...DATOS, policyNumber: 'C-123', obligationEndsOn: '2028-01-10' })
+      assert.equal(await avisadas(), 0)
+      await assert.rejects(startSuretyRelease(tx, m.caso), /todavía no se entregó/)
+      await m.marcar(R.entrega)
+      await tx`update service_case set status = 'CERRADA', closed_at = now() where id = ${m.caso}`
+      assert.equal(await avisadas(), 1)
+      await postponeSuretyEnd(tx, m.caso, '2028-06-30')
+      assert.equal(await avisadas(), 0)
+      await postponeSuretyEnd(tx, m.caso, '2028-01-20')
+      const baja = await startSuretyRelease(tx, m.caso)
+      assert.equal(await avisadas(), 0)
+      assert.equal(await startSuretyRelease(tx, m.caso), baja)
+      assert.deepEqual(await suretyReleaseOf(tx, m.caso), { releaseId: baja, originId: null })
+      assert.deepEqual(await suretyReleaseOf(tx, baja), { releaseId: null, originId: m.caso })
+      assert.deepEqual(await getSuretyRequest(tx, baja), { ...DATOS, policyNumber: 'C-123', obligationEndsOn: '2028-01-20' })
+    })
+  })
+
+  it('la baja recorre sus cuatro etapas y espera a quien le toca', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await m.marcar(R.entrega)
+      const baja = await startSuretyRelease(tx, m.caso)
+      const leer = async () => {
+        const g = await getServiceCase(tx, baja)
+        assert.ok(g)
+        return g
+      }
+      const g = await leer()
+      assert.deepEqual(g.requirements.map((r) => r.name), Object.values(B))
+      const estados: string[] = []
+      for (const r of g.requirements.slice(0, 5)) {
+        await setSuretyRequirement(tx, baja, r.id, 'CUMPLIDO')
+        estados.push((await leer()).status)
+      }
+      assert.deepEqual(estados, ['ESPERANDO_CLIENTE', 'EN_CURSO', 'EN_CURSO', 'ESPERANDO_COMPANIA', 'EN_CURSO'])
+      assert.equal((await leer()).events.some((e) => e.kind === 'ETAPA' && e.body === 'Trámite → Cierre'), true)
     })
   })
 })

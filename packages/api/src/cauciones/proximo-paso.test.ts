@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { QuoteOption } from '@del-campo/db'
-import { SURETY_REQUIREMENTS as R } from '@del-campo/db'
+import { SURETY_RELEASE_REQUIREMENTS as B, SURETY_RELEASE_STAGES, SURETY_REQUIREMENTS as R } from '@del-campo/db'
 
-import { mailAparteDeCaucion, mailDeCaucion, pasoAparteDeCaucion, proximoPasoDeCaucion, type CaucionParaMail, type DestinatarioDeCaucion } from './proximo-paso.ts'
+import { mailAparteDeCaucion, mailDeBaja, mailDeCaucion, pasoAparteDeCaucion, proximoPasoDeCaucion, type CaucionParaMail, type DestinatarioDeCaucion } from './proximo-paso.ts'
 
 const ETAPA: Readonly<Record<string, 'PEDIDO' | 'COTIZACION' | 'EMISION' | 'ENTREGA'>> = {
   [R.datos]: 'PEDIDO', [R.pliego]: 'PEDIDO',
@@ -24,7 +24,7 @@ const caucion = (paso: string, cambios: Partial<CaucionParaMail> = {}): CaucionP
     quoteOptions: [],
     datos: {
       guaranteeType: 'Cumplimiento de contrato', amount: '$ 12.500.000', beneficiary: 'Ministerio Sintético', beneficiaryTaxId: '30-00000000-0',
-      beneficiaryAddress: 'Calle Falsa 123', subject: 'Licitación 1/2026', term: '12 meses', obligationEndsOn: null,
+      beneficiaryAddress: 'Calle Falsa 123', subject: 'Licitación 1/2026', term: '12 meses', policyNumber: null, obligationEndsOn: null,
     },
     clienteNombre: 'Constructora Sintética',
     clienteNombreDePila: null,
@@ -80,5 +80,36 @@ describe('El próximo paso de una caución', () => {
     const paso = pasoAparteDeCaucion(control, 'CORRECCION')
     assert.ok(paso)
     assert.match(mailDeCaucion(control, paso, 'COMPANIA', []).cuerpo, /Qué corregir: \[completar/)
+  })
+})
+
+describe('El próximo paso de una baja', () => {
+  const nombres = Object.values(B) as string[]
+  const baja = (paso: string): CaucionParaMail => ({
+    ...caucion(R.datos),
+    requirements: nombres.map((name, i) => ({
+      id: String(i), stage: SURETY_RELEASE_STAGES[i === 0 ? 0 : i < 3 ? 1 : i < 5 ? 2 : 3], name,
+      doneAt: i < nombres.indexOf(paso) ? '2026-12-29' : null, doneByEmail: null, notApplicable: false,
+    })),
+  })
+  const cuerpo = (paso: string, para: DestinatarioDeCaucion, numeroDePoliza: string | null = 'C-123'): string => {
+    const c = baja(paso)
+    const p = proximoPasoDeCaucion(c)
+    assert.equal(p?.requisito?.nombre, paso)
+    return mailDeBaja({ ...c, datos: { ...c.datos, obligationEndsOn: '2027-01-20' }, numeroDePoliza }, p, para, ['Lucía']).cuerpo
+  }
+
+  it('al cliente le pregunta si terminó y después le pide la nota', () => {
+    assert.match(cuerpo(B.fin, 'CLIENTE'), /terminara el 20\/01\/2027/)
+    assert.match(cuerpo(B.nota, 'CLIENTE'), /Firma, aclaración y sello/)
+  })
+
+  it('a la compañía le pide la baja, y la reclama si el endoso no llega', () => {
+    assert.match(cuerpo(B.pedido, 'COMPANIA'), /Póliza: C-123/)
+    assert.match(cuerpo(B.pedido, 'COMPANIA', null), /Póliza: \[completar: número\]/)
+    const c = baja(B.endoso)
+    const aparte = pasoAparteDeCaucion(c, 'RECLAMO')
+    assert.ok(aparte)
+    assert.match(mailDeBaja({ ...c, numeroDePoliza: 'C-123' }, aparte, 'COMPANIA', []).cuerpo, /Todavía no recibimos el endoso/)
   })
 })
