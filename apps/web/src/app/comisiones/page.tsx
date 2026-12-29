@@ -55,7 +55,7 @@ export default async function ComisionesPage({ searchParams }: { readonly search
         <h1>Comisiones de las compañías</h1>
         {control.cuentas.length === 0 ? null : <EditarComision cuentas={control.cuentas} mes={mes} texto="Cargar comisión" className="boton" />}
       </div>
-      <p className="meta">Sólo las ven Jimena y Manuel.</p>
+      <p className="meta">Sólo las ven Jimena, Manuel y Emiliano.</p>
 
       <nav className="segmentos" aria-label="Vista">
         {segmentos.map((s) => (
