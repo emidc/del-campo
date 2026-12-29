@@ -7,26 +7,29 @@ const tamano = (bytes: number): string =>
   bytes < 1024 ? `${String(bytes)} B` : bytes < 1024 * 1024 ? `${String(Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`
 
 /**
- * T-0073 — Los correos de un tema como una conversación, del más viejo al más nuevo. Cada
- * correo se guardó una vez, así que lo que cita de los anteriores queda plegado. El texto
- * se muestra como texto: el HTML de un correo nunca se inserta en la página. Los adjuntos
- * quedan en Gmail: se listan y se abren con «Abrir en Gmail».
+ * T-0073 — Los correos de un tema como una conversación, del más viejo al más nuevo (o al
+ * revés, con `recientesArriba`). Cada correo se guardó una vez, así que lo que cita de los
+ * anteriores queda plegado. El texto se muestra como texto: el HTML de un correo nunca se
+ * inserta en la página. Los adjuntos quedan en Gmail: se listan y se abren con «Abrir en Gmail».
  */
 export function Conversacion({
   correos,
   hilos,
   cuenta,
+  recientesArriba = false,
 }: {
   readonly correos: readonly CorreoDeTema[]
   /** El correo de quien mira: el enlace abre Gmail en esa cuenta. */
   readonly cuenta: string
   /** Con varios hilos (una gestión), el título de cada uno, para mostrar de cuál es cada correo. */
   readonly hilos?: ReadonlyMap<string, string>
+  /** El más nuevo primero, como en la ficha de una gestión. */
+  readonly recientesArriba?: boolean
 }) {
   if (correos.length === 0) return <p className="meta">No hay correos guardados.</p>
   return (
     <ol className="correos">
-      {correos.map((c) => {
+      {(recientesArriba ? [...correos].reverse() : correos).map((c) => {
         const enGmail = enlaceAGmail(c.messageId, cuenta)
         return (
           <li key={c.id} className="correo">
