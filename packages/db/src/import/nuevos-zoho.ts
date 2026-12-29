@@ -544,7 +544,7 @@ export const cargarNuevos = async (sql: Ejecutor, lote: LoteZoho, vinculosExtern
         limit 1
       ) ultima on true`
     const polizas = new Map<string, PolizaDestino>(destinos.map((d) => [d.zoho, { policyId: d.policy_id, tomador: d.tomador, inicio: d.inicio }]))
-    const patentes = new Set((await sql<{ plate: string }[]>`select plate from vehicle`).map((r) => r.plate))
+    const patentes = new Set((await sql<{ plate: string }[]>`select plate from vehicle where plate is not null`).map((r) => r.plate))
     const plan = planificarAutomotores(filas, polizas, patentes)
     await aplicarAutomotores(sql, plan)
     automotores = { nuevos: plan.altas.length, vinculos: plan.vinculos.length, yaCargados: plan.yaCargadas, aRevisar: plan.revisar.length }

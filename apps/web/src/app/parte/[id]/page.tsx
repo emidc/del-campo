@@ -593,7 +593,7 @@ export default async function PartePage({
             ) : (
               <ul className="lista">
                 {susAutomotores.map((a) => (
-                  <FilaDeAutomotor key={a.id} parte={vista.partyId} automotor={a} />
+                  <FilaDeAutomotor key={a.id} automotor={a} />
                 ))}
               </ul>
             )}

@@ -175,6 +175,8 @@ const leerPoliza: Herramienta<ContextoMcp> = {
     const automotores = (await automotoresDePolizaCon(base, principal, polizaId)).enLaPoliza.map((v) => ({
       automotor_id: v.id,
       patente: v.plate,
+      chasis: v.chassis,
+      motor: v.engine,
       marca: v.brand,
       modelo: v.model,
       anio: v.year,

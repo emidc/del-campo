@@ -1,22 +1,26 @@
 'use client'
 
-// Automotores en la ficha del cliente (como Teléfonos y mails: lápiz para editar en la
-// misma fila y + para agregar) y en la de la póliza (+ para sumar uno del tomador o
-// cargar uno nuevo, ✕ para quitarlo de la póliza).
+// Automotores en la ficha del cliente (+ para agregar) y en la de la póliza (+ para sumar
+// uno del tomador o cargar uno nuevo, ✕ para quitarlo de la póliza). En las dos, un clic en
+// la fila abre el modal con todos los datos.
 
-import type { KeyboardEvent } from 'react'
-import { useActionState, useEffect, useRef, useState } from 'react'
+import { useActionState, useCallback, useEffect, useRef, useState } from 'react'
 
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import type { Resultado } from '@/app/_componentes/Edicion'
-import { BotonLapiz, Confirmar } from '@/app/_componentes/Edicion'
+import { Confirmar } from '@/app/_componentes/Edicion'
 import { IconoCruz, IconoMas, IconoPapelera } from '@/app/_componentes/Iconos'
+import { Campo, ModalDeFormulario } from '@/app/poliza/FormularioDePoliza'
 
 import { agregarAlCliente, corregirDelCliente, eliminarDelCliente, quitarDePoliza, sumarAPoliza } from './acciones'
 
 export interface AutomotorDeFicha {
   readonly id: string
-  readonly plate: string
+  readonly partyId: string
+  /** `null` en un 0 km que todavía no la tiene. */
+  readonly plate: string | null
+  readonly chassis: string | null
+  readonly engine: string | null
   readonly brand: string | null
   readonly model: string | null
   readonly year: number | null
@@ -43,84 +47,96 @@ export const descripcion = (a: AutomotorDeFicha): string | null => {
   return partes.length === 0 ? null : partes.join(' · ')
 }
 
-/** Patente, marca, modelo y año. Sólo la patente es obligatoria. */
-const Campos = ({ valores, onEscape }: { readonly valores?: AutomotorDeFicha; readonly onEscape: () => void }) => {
-  const escape = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') onEscape()
-  }
+const nombre = (a: AutomotorDeFicha): string => a.plate ?? 'Sin patente'
+
+const CAMPOS = [
+  { name: 'patente', dato: 'plate', etiqueta: 'Patente', maxLength: 16 },
+  { name: 'marca', dato: 'brand', etiqueta: 'Marca', maxLength: 80 },
+  { name: 'modelo', dato: 'model', etiqueta: 'Modelo', maxLength: 120 },
+  { name: 'anio', dato: 'year', etiqueta: 'Año', maxLength: 4 },
+  { name: 'chasis', dato: 'chassis', etiqueta: 'Chasis', maxLength: 40 },
+  { name: 'motor', dato: 'engine', etiqueta: 'Motor', maxLength: 40 },
+] as const
+
+const atributos = ({ name, maxLength }: (typeof CAMPOS)[number]) => ({
+  name,
+  maxLength,
+  ...(name === 'anio' ? { inputMode: 'numeric' as const, pattern: '\\d{4}' } : {}),
+})
+
+/** Los campos de un automotor nuevo. Lleva patente o chasis; lo demás es opcional. */
+const Campos = ({ onEscape }: { readonly onEscape: () => void }) => (
+  <>
+    {CAMPOS.map((c) => (
+      <input
+        key={c.name}
+        {...atributos(c)}
+        placeholder={c.etiqueta}
+        aria-label={c.etiqueta}
+        autoFocus={c.name === 'patente'}
+        className={c.name === 'anio' ? 'automotor-anio' : undefined}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onEscape()
+        }}
+      />
+    ))}
+  </>
+)
+
+/** La fila abre el modal con todos los datos del automotor, también chasis y motor, para verlos y editarlos. */
+const VistaConModal = ({ automotor, poliza }: { readonly automotor: AutomotorDeFicha; readonly poliza?: string }) => {
+  const [abierto, setAbierto] = useState(false)
+  const [estadoBaja, eliminar] = useActionState(eliminarDelCliente, null)
+  const cerrar = useCallback(() => {
+    setAbierto(false)
+  }, [])
+  const detalle = descripcion(automotor)
   return (
     <>
-      <input name="patente" defaultValue={valores?.plate ?? ''} required maxLength={16} placeholder="Patente" aria-label="Patente" autoFocus onKeyDown={escape} />
-      <input name="marca" defaultValue={valores?.brand ?? ''} maxLength={80} placeholder="Marca" aria-label="Marca" onKeyDown={escape} />
-      <input name="modelo" defaultValue={valores?.model ?? ''} maxLength={120} placeholder="Modelo" aria-label="Modelo" onKeyDown={escape} />
-      <input
-        name="anio"
-        defaultValue={valores?.year ?? ''}
-        inputMode="numeric"
-        pattern="\d{4}"
-        maxLength={4}
-        placeholder="Año"
-        aria-label="Año"
-        className="automotor-anio"
-        onKeyDown={escape}
-      />
+      <button
+        type="button"
+        className="automotor-abrir"
+        title="Ver y editar el automotor"
+        onClick={() => {
+          setAbierto(true)
+        }}
+      >
+        <span className="automotor-patente">{nombre(automotor)}</span>
+        {detalle === null ? null : <span className="meta"> · {detalle}</span>}
+      </button>
+      <ModalDeFormulario titulo="Automotor" abierto={abierto} onCerrar={cerrar} accion={corregirDelCliente}>
+        {() => (
+          <>
+            <input type="hidden" name="parte" value={automotor.partyId} />
+            <input type="hidden" name="automotor" value={automotor.id} />
+            {poliza === undefined ? null : <input type="hidden" name="poliza" value={poliza} />}
+            <div className="formulario-modal">
+              {CAMPOS.map((c) => (
+                <Campo key={c.name} etiqueta={c.etiqueta}>
+                  <input {...atributos(c)} defaultValue={automotor[c.dato] ?? ''} />
+                </Campo>
+              ))}
+            </div>
+            {poliza === undefined ? (
+              <div className="fila">
+                <BotonEnviar formAction={eliminar} formNoValidate className="boton--secundario boton--chico boton--peligro-suave">
+                  <IconoPapelera /> Eliminar automotor
+                </BotonEnviar>
+                <MensajeDeError estado={estadoBaja} />
+              </div>
+            ) : null}
+          </>
+        )}
+      </ModalDeFormulario>
     </>
   )
 }
 
-const Vista = ({ automotor }: { readonly automotor: AutomotorDeFicha }) => {
-  const detalle = descripcion(automotor)
+/** Una fila de la ficha del cliente. */
+export function FilaDeAutomotor({ automotor }: { readonly automotor: AutomotorDeFicha }) {
   return (
-    <span>
-      <span className="automotor-patente">{automotor.plate}</span>
-      {detalle === null ? null : <span className="meta"> · {detalle}</span>}
-    </span>
-  )
-}
-
-/** Una fila de la ficha del cliente: lápiz para editar; al editar, ✕, ✓ y Eliminar. */
-export function FilaDeAutomotor({ parte, automotor }: { readonly parte: string; readonly automotor: AutomotorDeFicha }) {
-  const [editando, setEditando] = useState(false)
-  const [estado, guardar] = useActionState(corregirDelCliente, null)
-  const [estadoBaja, eliminar] = useActionState(eliminarDelCliente, null)
-  const cerrar = () => {
-    setEditando(false)
-  }
-  useCerrarAlGuardar(estado, cerrar)
-
-  return (
-    <li className={editando ? 'contacto editable editable--abierto' : 'contacto editable'}>
-      <div>
-        {editando ? (
-          <>
-            <form action={guardar} className="edicion-en-fila">
-              <input type="hidden" name="parte" value={parte} />
-              <input type="hidden" name="automotor" value={automotor.id} />
-              <Campos valores={automotor} onEscape={cerrar} />
-              <Confirmar onCancelar={cerrar} />
-              <MensajeDeError estado={estado} />
-            </form>
-            <form action={eliminar} className="fila">
-              <input type="hidden" name="parte" value={parte} />
-              <input type="hidden" name="automotor" value={automotor.id} />
-              <BotonEnviar className="boton--secundario boton--chico boton--peligro-suave">
-                <IconoPapelera /> Eliminar automotor
-              </BotonEnviar>
-              <MensajeDeError estado={estadoBaja} />
-            </form>
-          </>
-        ) : (
-          <span className="editable__valor">
-            <Vista automotor={automotor} />
-            <BotonLapiz
-              etiqueta={`Editar automotor ${automotor.plate}`}
-              onClick={() => {
-                setEditando(true)
-              }}
-            />
-          </span>
-        )}
-      </div>
+    <li className="contacto">
+      <VistaConModal automotor={automotor} />
     </li>
   )
 }
@@ -164,11 +180,11 @@ export function FilaDeAutomotorEnPoliza({ poliza, automotor }: { readonly poliza
     <li className="contacto editable">
       <div>
         <span className="editable__valor">
-          <Vista automotor={automotor} />
+          <VistaConModal automotor={automotor} poliza={poliza} />
           <form action={quitar}>
             <input type="hidden" name="poliza" value={poliza} />
             <input type="hidden" name="automotor" value={automotor.id} />
-            <BotonEnviar className="boton-icono lapiz" aria-label={`Quitar ${automotor.plate} de la póliza`} title="Quitar de la póliza">
+            <BotonEnviar className="boton-icono lapiz" aria-label={`Quitar ${nombre(automotor)} de la póliza`} title="Quitar de la póliza">
               <IconoCruz />
             </BotonEnviar>
           </form>
@@ -228,7 +244,7 @@ export function SumarAutomotor({
       >
         {delTomador.map((a) => (
           <option key={a.id} value={a.id}>
-            {[a.plate, descripcion(a)].filter((x) => x !== null).join(' · ')}
+            {[nombre(a), descripcion(a)].filter((x) => x !== null).join(' · ')}
           </option>
         ))}
         <option value="nuevo">Nuevo automotor…</option>
