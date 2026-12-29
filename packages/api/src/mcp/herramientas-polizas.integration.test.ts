@@ -565,7 +565,8 @@ describe('herramientas MCP de alta de pólizas', () => {
         await tx`insert into user_credential (user_id, provider, subject) values (${u}, 'google', ${correo})`
         return { sub: correo, email: correo, displayName: null }
       }
-      const victoria = await integrante('victoria@delcamposeguros.com')
+      const victoria = await integrante('vgv@delcamposeguros.com')
+      const emiliano = await integrante('emi.delcampo@gmail.com')
       const vigencia = { inicio_vigencia: '2026-12-01', fin_vigencia: '2027-12-01' }
       const nueva = { ...alta, ...vigencia, renovacion: 'SIN_CONFIRMAR', cliente_id: m.empresa, numero: 'SINT-AV-1', compania_id: m.aseguradora, agente: 'Dot', ejecucion_id: 'corrida-1' }
       const { poliza_id } = await llamar<{ poliza_id: string }>(tx, 'crear_poliza', nueva)
@@ -604,6 +605,14 @@ describe('herramientas MCP de alta de pólizas', () => {
       const despues = await avisosDeCargasCon(tx, victoria)
       assert.deepEqual([despues?.pendientes.length, despues?.leidas.map((a) => a.id)], [2, [primera.id]])
       assert.equal(await cargasSinLeerCon(tx, victoria), 2)
+
+      // Emiliano ve las últimas cargas, sin marcarlas ni contarlas, y no cambia lo que ve Victoria.
+      await marcarCargaLeidaCon(tx, emiliano, avisos.pendientes[0]?.id ?? '')
+      const deEmiliano = await avisosDeCargasCon(tx, emiliano)
+      assert.deepEqual([deEmiliano?.marca, deEmiliano?.pendientes.length, deEmiliano?.leidas.length], [false, 3, 0])
+      assert.equal(await cargasSinLeerCon(tx, emiliano), 0)
+      assert.equal(await cargasSinLeerCon(tx, victoria), 2)
+      assert.equal(uno(await tx<{ n: number }[]>`select count(*)::int as n from agent_operation_read`).n, 1, 'sólo Victoria marca')
 
       // Manuel, con cuya cuenta entra Dot, no los recibe.
       assert.equal(await avisosDeCargasCon(tx, quien), null)
