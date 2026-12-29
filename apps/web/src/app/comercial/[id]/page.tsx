@@ -29,7 +29,7 @@ import { notFound } from 'next/navigation'
 import { Anotador } from '@/app/_componentes/Anotador'
 import { BotonEnviar } from '@/app/_componentes/BotonEnviar'
 import { Cabecera } from '@/app/_componentes/Cabecera'
-import { Conversacion } from '@/app/_componentes/Conversacion'
+import { CorreosVinculados } from '@/app/_componentes/CorreosVinculados'
 import { Desplegable, type OpcionDesplegable } from '@/app/_componentes/Desplegable'
 import { CampoEditable } from '@/app/_componentes/Edicion'
 import { IconoCheck } from '@/app/_componentes/Iconos'
@@ -431,17 +431,7 @@ export default async function OportunidadPage({
             )}
           </section>
 
-          {correos.hilos.length === 0 ? null : (
-            <details className="tarjeta" id="correos">
-              <summary>
-                <h2 style={{ display: 'inline' }}>Correos</h2>{' '}
-                <span className="meta">
-                  {correos.hilos.length} {correos.hilos.length === 1 ? 'hilo' : 'hilos'}
-                </span>
-              </summary>
-              <Conversacion correos={correos.correos} hilos={new Map(correos.hilos.map((h) => [h.id, h.titulo]))} cuenta={principal.email} />
-            </details>
-          )}
+          <CorreosVinculados hilos={correos.hilos} correos={correos.correos} cuenta={principal.email} gestion={o.id} />
         </div>
 
         <aside className="ficha-siniestro__lateral">
