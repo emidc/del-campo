@@ -6,6 +6,7 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import { getCaseFolder, saveCaseFolder } from './case-folder.ts'
 import { createServiceCase, getServiceCase, getWorkload, listServiceCases, requestQuoteOption } from './service-case.ts'
 import { SURETY_REQUIREMENTS as R, getSuretyRequest, saveSuretyRequest, sendSuretyPolicyBack, setSuretyRequirement, skipToSuretyRelease } from './surety-case.ts'
 import type { SuretyRequest } from './surety-case.ts'
@@ -182,6 +183,25 @@ describe('Gestión de caución', () => {
       assert.deepEqual(await m.pendientes(), [R.nota, R.baja, R.endoso, R.cierre])
       const g = await m.leer()
       assert.deepEqual([g.inForce, g.dueDate, g.status], [false, null, 'EN_CURSO'])
+    })
+  })
+
+  it('cada gestión guarda el enlace a su carpeta de Drive; las cauciones de un cliente lo comparten', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const carpeta = 'https://drive.google.com/drive/folders/carpetaSintetica'
+      assert.equal(await saveCaseFolder(tx, m.caso, 'https://drive.google.com/file/d/archivo/view'), false)
+      assert.equal(await getCaseFolder(tx, m.caso), null)
+      assert.equal(await saveCaseFolder(tx, m.caso, carpeta), true)
+      const { partyId } = await m.leer()
+      const nueva = (kind: 'CAUCION' | 'COTIZACION') => createServiceCase(tx, { kind, title: 'Otra', partyId, policyId: null, dueDate: null, note: null })
+      assert.equal(await getCaseFolder(tx, await nueva('CAUCION')), carpeta)
+      const cotizacion = await nueva('COTIZACION')
+      assert.equal(await getCaseFolder(tx, cotizacion), null)
+      assert.equal(await saveCaseFolder(tx, cotizacion, carpeta), true)
+      assert.equal(await getCaseFolder(tx, cotizacion), carpeta)
+      assert.equal(await saveCaseFolder(tx, cotizacion, ''), true)
+      assert.equal(await getCaseFolder(tx, cotizacion), null)
     })
   })
 })

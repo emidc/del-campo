@@ -9,6 +9,7 @@ import {
   RENEWAL_STAGES,
   SURETY_STAGES,
   TIPOS_DE_GESTION,
+  carpetaDeGestion,
   companiasActivas,
   controlDePoliza,
   correosDeGestion,
@@ -51,6 +52,7 @@ import {
   tildarRequisitoDeRenovacion,
   tomar,
 } from '@/app/gestiones/acciones'
+import { CarpetaDeDrive } from '@/app/gestiones/CarpetaDeDrive'
 import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
 import { ListaDeTareas } from '@/app/tareas/ListaDeTareas'
 import { fecha, fechaHora } from '@/lib/formato'
@@ -128,6 +130,7 @@ export default async function GestionPage({
   // Los siniestros tienen su propia ficha, con etapas, requisitos e interlocutores.
   if (g.kind === 'SINIESTRO') redirect(`/siniestros/${g.id}`)
   if (g.kind === 'COMERCIAL') redirect(`/comercial/${g.id}`)
+  const carpeta = await consultar(carpetaDeGestion(principal, id))
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
   const garantia = g.kind === 'CAUCION' ? await consultar(datosDeGarantia(principal, id)) : null
@@ -549,6 +552,7 @@ export default async function GestionPage({
               </dd>
               <dt>Póliza</dt>
               <dd>{g.policyId === null ? <span className="meta">Sin póliza</span> : <Link href={`/poliza/${g.policyId}`}>{g.policyNumber}</Link>}</dd>
+              <CarpetaDeDrive gestion={g.id} url={carpeta} />
               <dt>Tipo</dt>
               <dd>{TIPOS_DE_GESTION[g.kind]}</dd>
               {g.kind === 'CAUCION' && etapaDeCaucion === 'BAJA' ? null : abierta ? (
