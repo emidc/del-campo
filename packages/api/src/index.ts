@@ -746,3 +746,30 @@ export {
   commercialStage,
 } from '@del-campo/db'
 export type { CommercialChannel, CommercialOrigin, CommercialRequirement, CommercialStage, Opportunity, OpportunityDetail, OpportunityEvent } from '@del-campo/db'
+
+// Comisiones de las compañías (0078): sólo para quien las ve.
+export {
+  MENSAJE_DE_COMISION,
+  cargarInflacion,
+  conceptosImportados,
+  controlDeComisiones,
+  eliminarComision,
+  guardarComision,
+  guardarCuenta,
+  historiaDeComisiones,
+  importarCobros,
+  veComisiones,
+} from './comisiones/comisiones.ts'
+export type {
+  CobroParaImportar,
+  ControlConCuentas,
+  CuentaDeConcepto,
+  DatosDeComision,
+  DatosDeCuenta,
+  ResultadoDeComision,
+  ResultadoDeImportacion,
+} from './comisiones/comisiones.ts'
+export { DIAS_PARA_RECLAMAR, sumarMeses } from './comisiones/estado.ts'
+export type { ControlDeComisiones, Falta, FilaDeComision, Pendiente } from './comisiones/estado.ts'
+export type { AnioDeComisiones, GrupoDeComisiones, HistoriaDeComisiones } from './comisiones/historia.ts'
+export type { Commission, CommissionAccount } from '@del-campo/db'

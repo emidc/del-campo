@@ -634,3 +634,29 @@ export {
   skipToSuretyRelease,
 } from './surety-case.ts'
 export type { SuretyRequest } from './surety-case.ts'
+
+// Comisiones de las compañías (0078).
+export {
+  addMonthlyInflation,
+  deleteCommission,
+  findCommission,
+  importCollections,
+  listCommissionAccounts,
+  listCommissions,
+  listImportedConcepts,
+  listMonthlyCollections,
+  listPriceIndex,
+  saveCommission,
+  saveCommissionAccount,
+  seesCommissions,
+} from './commission.ts'
+export type {
+  Commission,
+  CommissionAccount,
+  CommissionAccountData,
+  CommissionData,
+  CommissionSource,
+  ImportedCollection,
+  MonthlyCollection,
+  PriceIndex,
+} from './commission.ts'

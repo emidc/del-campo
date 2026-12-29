@@ -11,6 +11,7 @@ import { comentariosDePolizaCon } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
 import { datosQueFaltan, enFecha } from '../polizas/en-fecha.ts'
 import { party, policyCon, searchOrSimilar } from '../vs01/queries.ts'
+import { HERRAMIENTAS_COMISIONES } from './herramientas-comisiones.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
 import { HERRAMIENTAS_TAREAS } from './herramientas-tareas.ts'
@@ -202,6 +203,7 @@ export const HERRAMIENTAS_MCP: readonly Herramienta<ContextoMcp>[] = [
   ...HERRAMIENTAS_POLIZAS,
   ...HERRAMIENTAS_RIESGOS,
   ...HERRAMIENTAS_TAREAS,
+  ...HERRAMIENTAS_COMISIONES,
 ]
 
 export const INSTRUCCIONES_MCP =
@@ -210,6 +212,7 @@ export const INSTRUCCIONES_MCP =
   'no estar al día. No inventar datos que las herramientas no devuelvan. crear_cliente, actualizar_cliente, crear_poliza, renovar_poliza, registrar_refacturacion y ' +
   'sumar_automotores y comentar_poliza cargan pólizas como lo haría la persona en la app: llamarlas sólo después de que la persona ' +
   'aprobó los datos en la conversación. En cada una declarar agente, skill, version_skill, documento_origen, aprobado_por y ejecucion_id: ' +
-  'la ficha muestra quién hizo la carga. crear_tarea le asigna un trabajo a una persona del equipo: a quién y cuándo lo dice la skill. Las herramientas de riesgos guardan el ' +
+  'la ficha muestra quién hizo la carga. crear_tarea le asigna un trabajo a una persona del equipo: a quién y cuándo lo dice la skill. registrar_comision y leer_comisiones ' +
+  'son de las comisiones que cobra el broker: no mostrarlas a quien no las ve en la app. Las herramientas de riesgos guardan el ' +
   'trabajo del agente firmado con su nombre y versión; lo que propone queda para que una persona del equipo lo revise ' +
   'en la ficha de la empresa. Guardar sólo lo que la persona aprobó en la conversación.'

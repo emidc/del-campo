@@ -56,6 +56,12 @@ const ICONOS: Record<string, ReactNode> = {
       <path d="M6.5 9.5v5M17.5 9.5v5" />
     </>
   ),
+  comisiones: (
+    <>
+      <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z" />
+      <path d="M9 8.5h6M9 12.5h6" />
+    </>
+  ),
   marketing: (
     <>
       <path d="M4 10v4h3l6 4V6L7 10z" />
@@ -94,6 +100,7 @@ const SECCIONES = [
   { id: 'tareas', texto: 'Tareas', href: '/tareas', rutas: ['/tareas'] },
   { id: 'renovaciones', texto: 'Renovaciones', href: '/renovaciones', rutas: ['/renovaciones'] },
   { id: 'pagos', texto: 'Pagos', href: '/pagos', rutas: ['/pagos'] },
+  { id: 'comisiones', texto: 'Comisiones', href: '/comisiones', rutas: ['/comisiones'], reservada: true },
   { id: 'marketing', texto: 'Marketing', href: '/marketing', rutas: ['/marketing'] },
   { id: 'riesgos', texto: 'Riesgos', href: '/riesgos', rutas: ['/riesgos'] },
   { id: 'comunicacion', texto: 'Comunicación', href: '/comunicacion', rutas: ['/comunicacion', '/correos'] },
@@ -106,15 +113,18 @@ const SECCIONES = [
 export function Navegacion({
   pie,
   avisos = {},
+  comisiones = false,
 }: {
   readonly pie: ReactNode
   /** Cuántos avisos pendientes tiene quien mira en cada sección (T-0072). */
   readonly avisos?: Readonly<Partial<Record<string, number>>>
+  /** Si quien mira ve las comisiones (0078); a los demás no les aparece la sección. */
+  readonly comisiones?: boolean
 }) {
   const ruta = usePathname()
   return (
     <nav className="lateral" aria-label="Navegación principal">
-      {SECCIONES.map((s) => {
+      {SECCIONES.filter((s) => !('reservada' in s) || comisiones).map((s) => {
         const actual = s.rutas.some((r) => ruta === r || ruta.startsWith(`${r}/`))
         const pendientes = avisos[s.id] ?? 0
         return (
