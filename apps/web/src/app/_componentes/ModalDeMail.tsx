@@ -1,6 +1,6 @@
 'use client'
 
-// El modal del mail del próximo paso, de un siniestro o de una renovación: al abrirse pide el
+// El modal del mail del próximo paso, de un siniestro, una renovación o una oportunidad comercial: al abrirse pide el
 // texto precargado para el destinatario del paso. La persona puede elegir otro destinatario,
 // cambiar los mails y el texto, y lo envía desde su Gmail. Si el envío falla, el modal sigue
 // abierto con el aviso.
@@ -43,6 +43,8 @@ export type MailPreparado =
       readonly de: readonly { readonly nombre: string; readonly direccion: string; readonly firma: string | null }[]
       readonly asunto: string
       readonly cuerpo: string
+      /** En Comercial, el envío también fija el próximo contacto y hasta cuándo vale la cotización. */
+      readonly seguimiento?: { readonly proximoContacto: string; readonly desde: string; readonly validez: string | null }
     }
 
 export type ResultadoDelEnvio = null | { readonly ok: true; readonly aviso: string | null } | { readonly ok: false; readonly error: string }
@@ -50,11 +52,16 @@ export type ResultadoDelEnvio = null | { readonly ok: true; readonly aviso: stri
 /** Lo que cambia entre un siniestro y una renovación. */
 export interface TextosDelModal {
   readonly impedimentos: Readonly<Record<'INEXISTENTE' | 'CERRADO' | 'NO_CORRESPONDE', string>>
+  /** El rótulo de la lista de opciones; por defecto, «A quién». */
+  readonly opciones?: string
   /** Qué se dice cuando el destinatario no tiene mails cargados. */
   readonly sinMail: (destinatario: string, etiqueta: string) => string
   /** Dónde queda guardado el mail. */
   readonly dondeQueda: string
 }
+
+/** Una parte del texto que hay que completar, o revisar porque sale de una nota interna. */
+const PARTE = /\[(?:completar|revisar)[^\]]*\]?/
 
 const IMPEDIMENTOS: Readonly<Record<Exclude<Impedimento, keyof TextosDelModal['impedimentos']>, string>> = {
   SIN_CONFIGURAR: 'El envío por mail no está disponible.',
@@ -76,6 +83,7 @@ interface Props {
 export function ModalDeMail({ gestion, boton, secundario, textos, preparar, accion }: Props) {
   const campo = useId()
   const dialogo = useRef<HTMLDialogElement>(null)
+  const mensaje = useRef<HTMLTextAreaElement>(null)
   const router = useRouter()
   const [abierto, setAbierto] = useState(false)
   const [elegido, setElegido] = useState<string | null>(null)
@@ -146,7 +154,13 @@ export function ModalDeMail({ gestion, boton, secundario, textos, preparar, acci
   const faltaAdjuntar = adjuntos.length === 0 && /\badjunt/i.test(texto.cuerpo)
 
   // Hay textos con partes para completar: no salen con una sin tocar.
-  const sinCompletar = texto.cuerpo.includes('[completar')
+  const sinCompletar = PARTE.test(texto.cuerpo) || PARTE.test(texto.asunto)
+  const irALaProxima = () => {
+    const parte = PARTE.exec(texto.cuerpo)
+    if (parte === null) return
+    mensaje.current?.focus()
+    mensaje.current?.setSelectionRange(parte.index, parte.index + parte[0].length)
+  }
 
   return (
     <>
@@ -195,7 +209,7 @@ export function ModalDeMail({ gestion, boton, secundario, textos, preparar, acci
                 <input type="hidden" name="cumplir" value={ofreceCumplir && cumplir ? (mail.paso.requisito?.id ?? '') : ''} />
                 <div className="formulario-modal">
                   <label className="campo campo--ancho">
-                    <span>A quién</span>
+                    <span>{textos.opciones ?? 'A quién'}</span>
                     <select
                       value={mail.para}
                       onChange={(e) => {
@@ -314,6 +328,7 @@ export function ModalDeMail({ gestion, boton, secundario, textos, preparar, acci
                   <label className="campo campo--ancho">
                     <span>Mensaje</span>
                     <textarea
+                      ref={mensaje}
                       name="cuerpo"
                       value={texto.cuerpo}
                       onChange={(e) => {
@@ -325,8 +340,36 @@ export function ModalDeMail({ gestion, boton, secundario, textos, preparar, acci
                     />
                   </label>
                   {sinCompletar ? (
-                    <p className="estado estado--aviso campo--ancho">Completá o borrá las partes entre corchetes para poder enviarlo.</p>
+                    <p className="estado estado--aviso campo--ancho">
+                      Completá o borrá las partes entre corchetes para poder enviarlo.{' '}
+                      {PARTE.test(texto.cuerpo) ? (
+                        <button type="button" className="boton-texto" onClick={irALaProxima}>
+                          Ir a la próxima
+                        </button>
+                      ) : null}
+                    </p>
                   ) : null}
+                  {mail.seguimiento === undefined ? null : (
+                    <>
+                      <label className="campo">
+                        <span>Próximo contacto</span>
+                        <input
+                          key={mail.para}
+                          name="proximo"
+                          type="date"
+                          required
+                          min={mail.seguimiento.desde}
+                          defaultValue={mail.seguimiento.proximoContacto}
+                        />
+                      </label>
+                      {mail.seguimiento.validez === null ? null : (
+                        <label className="campo">
+                          <span>Cotización válida hasta</span>
+                          <input name="validez" type="date" required min={mail.seguimiento.desde} defaultValue={mail.seguimiento.validez} />
+                        </label>
+                      )}
+                    </>
+                  )}
                   <div className="campo campo--ancho">
                     <label htmlFor={`${campo}-adjuntos`}>Adjuntos (hasta 4 MB en total)</label>
                     <input
@@ -392,7 +435,7 @@ export function ModalDeMail({ gestion, boton, secundario, textos, preparar, acci
                   </label>
                 ) : null}
                 <p className="meta">
-                  Cambiar «A quién» vuelve a cargar el texto. El mail sale de tu Gmail y queda en {textos.dondeQueda}.
+                  Cambiar «{textos.opciones ?? 'A quién'}» vuelve a cargar el texto. El mail sale de tu Gmail y queda en {textos.dondeQueda}.
                 </p>
               </>
             )}

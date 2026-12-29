@@ -113,6 +113,7 @@ export default async function GestionPage({
   if (g === null) notFound()
   // Los siniestros tienen su propia ficha, con etapas, requisitos e interlocutores.
   if (g.kind === 'SINIESTRO') redirect(`/siniestros/${g.id}`)
+  if (g.kind === 'COMERCIAL') redirect(`/comercial/${g.id}`)
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.

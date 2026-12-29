@@ -147,7 +147,7 @@ export default async function NuevaGestionPage({
             <option value="" disabled>
               Elegí el tipo
             </option>
-            {SERVICE_CASE_KINDS.filter((tipo) => tipo !== 'SINIESTRO').map((tipo) => (
+            {SERVICE_CASE_KINDS.filter((tipo) => tipo !== 'SINIESTRO' && tipo !== 'COMERCIAL').map((tipo) => (
               <option key={tipo} value={tipo}>
                 {TIPOS_DE_GESTION[tipo]}
               </option>

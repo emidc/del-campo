@@ -8006,3 +8006,252 @@ button.mas1--abierto {
   min-height: 36px;
   border: 0;
 }
+
+/* ── Gestión comercial: usa el tablero y la ficha de Siniestros, con sus cinco etapas ── */
+
+.etapa-CONTACTO {
+  --etapa-texto: #3f4a8a;
+  --etapa-fondo: #eef0fa;
+  --etapa-borde: #c5cbeb;
+  --etapa-trazo: #5b67b5;
+}
+
+.etapa-DATOS {
+  --etapa-texto: #254760;
+  --etapa-fondo: #e8f0f6;
+  --etapa-borde: #b9cfe0;
+  --etapa-trazo: #3d6f93;
+}
+
+.comercial .etapa-COTIZACION {
+  --etapa-texto: #1d5f6b;
+  --etapa-fondo: #e3f2f4;
+  --etapa-borde: #a9d6dd;
+  --etapa-trazo: #2f8796;
+}
+
+.etapa-PROPUESTA {
+  --etapa-texto: #6e3b66;
+  --etapa-fondo: #f6edf4;
+  --etapa-borde: #e0c4da;
+  --etapa-trazo: #9a5a8f;
+}
+
+.comercial .etapa-CIERRE {
+  --etapa-texto: #2f6440;
+  --etapa-fondo: #e9f4ec;
+  --etapa-borde: #b7dcc2;
+  --etapa-trazo: #3f8a57;
+}
+
+.tarjeta-comercial__paso {
+  font-weight: 600;
+}
+
+.grupo-comercial h2 {
+  margin: 20px 0 8px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.en-pausa {
+  margin-top: 14px;
+}
+
+.en-pausa summary,
+.acciones-comerciales summary {
+  cursor: pointer;
+}
+
+.en-pausa[open] summary {
+  margin-bottom: 10px;
+}
+
+/* Anotar, pausar o cerrar: enlaces en una fila; el que se abre ocupa el renglón siguiente. */
+.acciones-comerciales {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--borde);
+}
+
+.acciones-comerciales summary {
+  padding: 6px 0;
+  color: var(--acento);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.acciones-comerciales details[open] {
+  order: 1;
+  width: 100%;
+}
+
+.contacto {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding: 8px 0 4px;
+}
+
+.contacto > :not(button) {
+  width: 100%;
+}
+
+.contacto label {
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.contacto label :is(input, select, textarea) {
+  font-weight: 400;
+}
+
+.contacto__par {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 14px;
+}
+
+.contacto.tarjeta {
+  margin-top: 16px;
+  padding: 20px;
+}
+
+.opciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opciones legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.contacto .opciones label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 4px 13px;
+  border-radius: 10px;
+  background: #eef4f6;
+  color: var(--marca);
+  cursor: pointer;
+}
+
+.opciones input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  opacity: 0;
+}
+
+.contacto .opciones label:has(:checked) {
+  background: var(--marca);
+  color: #fff;
+}
+
+.opciones label:has(:focus-visible) {
+  outline: 3px solid var(--marca-profunda);
+  outline-offset: 2px;
+}
+
+.requisito__dato {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0 6px 30px;
+}
+
+.requisito__dato input[name='dato'] {
+  flex: 1 1 12rem;
+}
+
+.elegido {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+
+.sugeridos {
+  margin: 6px 0 0;
+  padding: 4px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-chico);
+  list-style: none;
+}
+
+.sugeridos button {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--tinta);
+  text-align: left;
+}
+
+.sugeridos button:hover {
+  background: var(--papel);
+}
+
+.revision {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.revision__fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)) auto;
+  gap: 8px 20px;
+  align-items: start;
+  font-size: 14px;
+}
+
+.revision__fila p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.revision__fila p > .meta {
+  display: block;
+}
+
+.mejora {
+  margin-top: 14px;
+}
+
+.mejora label {
+  font-weight: 650;
+}
+
+.mejora .fila {
+  margin-top: 8px;
+}
+
+.mejora input {
+  flex: 1 1 16rem;
+}
+
+@media (max-width: 800px) {
+  .revision__fila {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

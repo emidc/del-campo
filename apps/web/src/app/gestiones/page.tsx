@@ -54,6 +54,7 @@ export default async function GestionesPage({
       latestBatch(principal),
       gestiones(principal, {
         excludeClaims: true,
+        excludeCommercial: true,
         onlyMine: mias,
         ...(historial ? { onlyClosed: true } : {}),
         ...(acotada ? { includeClosed: true } : {}),

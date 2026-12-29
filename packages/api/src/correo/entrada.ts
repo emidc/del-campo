@@ -17,6 +17,14 @@ import {
   type ResultadoDeMailDeSiniestro,
 } from '../envios/siniestro.ts'
 import {
+  enviarMailDeOportunidadCon,
+  prepararMailDeOportunidadCon,
+  type MailDeOportunidad,
+  type PedidoDeMailDeOportunidad,
+  type ResultadoDeMailDeOportunidad,
+} from '../envios/comercial.ts'
+import type { PlantillaComercial } from '../comercial/proximo-paso.ts'
+import {
   enviarMailDePasoDeRenovacionCon,
   prepararMailDePasoDeRenovacionCon,
   prepararReclamoDePolizaCon,
@@ -337,6 +345,29 @@ export const enviarMailDeSiniestro = (
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return enviarMailDeSiniestroCon(dependencias(config, baseDeLaApp()), principal, pedido)
+}
+
+/** El mail de una oportunidad comercial: el del próximo paso o el de la plantilla elegida. */
+export const prepararMailDeOportunidad = (
+  principal: Principal,
+  oportunidadId: string,
+  plantilla: PlantillaComercial | null,
+  env: Env = process.env,
+): Promise<MailDeOportunidad> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDeOportunidadCon(dependencias(config, baseDeLaApp()), principal, oportunidadId, plantilla)
+}
+
+/** Envía el mail de una oportunidad desde el Gmail de quien está en sesión. */
+export const enviarMailDeOportunidad = (
+  principal: Principal,
+  pedido: PedidoDeMailDeOportunidad,
+  env: Env = process.env,
+): Promise<ResultadoDeMailDeOportunidad> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDeOportunidadCon(dependencias(config, baseDeLaApp()), principal, pedido)
 }
 
 /** El mail del próximo paso de una renovación, con el texto precargado, para revisarlo antes de enviar. */
