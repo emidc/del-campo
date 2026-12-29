@@ -9,6 +9,14 @@ import { enviarMailDePagoCon, prepararMailDePagoCon } from '../envios/pago.ts'
 import { enviarMailDeRenovacionCon, prepararMailDeRenovacionCon } from '../envios/renovacion.ts'
 import type { Momento } from '../envios/mail.ts'
 import { enviarMailDeMomentoCon, prepararMailDeMomentoCon } from '../envios/momentos.ts'
+import type { DestinatarioDeCaucion, MailAparteDeCaucion } from '../cauciones/proximo-paso.ts'
+import {
+  enviarMailDePasoDeCaucionCon,
+  prepararMailDePasoDeCaucionCon,
+  type MailDePasoDeCaucion,
+  type PedidoDeMailDeCaucion,
+  type ResultadoDeMailDeCaucion,
+} from '../envios/paso-de-caucion.ts'
 import {
   enviarMailDeSiniestroCon,
   prepararMailDeSiniestroCon,
@@ -393,6 +401,30 @@ export const prepararReclamoDePoliza = (
   const config = configSegura(env)
   if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
   return prepararReclamoDePolizaCon(dependencias(config, baseDeLaApp()), principal, gestionId, claves)
+}
+
+/** El mail del próximo paso de una caución, con el texto precargado, para revisarlo antes de enviar. */
+export const prepararMailDePasoDeCaucion = (
+  principal: Principal,
+  gestionId: string,
+  para: DestinatarioDeCaucion | null,
+  aparte: MailAparteDeCaucion | null = null,
+  env: Env = process.env,
+): Promise<MailDePasoDeCaucion> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return prepararMailDePasoDeCaucionCon(dependencias(config, baseDeLaApp()), principal, gestionId, para, aparte)
+}
+
+/** Envía el mail de una caución desde el Gmail de quien está en sesión. */
+export const enviarMailDePasoDeCaucion = (
+  principal: Principal,
+  pedido: PedidoDeMailDeCaucion,
+  env: Env = process.env,
+): Promise<ResultadoDeMailDeCaucion> => {
+  const config = configSegura(env)
+  if (config === null) return Promise.resolve({ estado: 'SIN_CONFIGURAR' })
+  return enviarMailDePasoDeCaucionCon(dependencias(config, baseDeLaApp()), principal, pedido)
 }
 
 /** Envía el mail de una renovación desde el Gmail de quien está en sesión. */

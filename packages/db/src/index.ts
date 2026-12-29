@@ -41,6 +41,7 @@ export {
   CLAIM_STAGES,
   CLAIM_STAGE_LABELS,
   RENEWAL_STAGES,
+  SURETY_STAGES,
   SERVICE_CASE_KINDS,
   addClaimRequirement,
   moveClaimStage,
@@ -70,6 +71,7 @@ export {
 export type {
   ClaimStage,
   RenewalStage,
+  SuretyStage,
   InsurerOption,
   NewServiceCase,
   QuoteAnswer,
@@ -618,3 +620,15 @@ export type {
   SentMessage,
   StageChange,
 } from './commercial.ts'
+
+// Gestión de caución (0075).
+export {
+  SURETY_REQUIREMENTS,
+  SURETY_STAGE_LABELS,
+  getSuretyRequest,
+  isSuretyRequestComplete,
+  saveSuretyRequest,
+  sendSuretyPolicyBack,
+  setSuretyRequirement,
+} from './surety-case.ts'
+export type { SuretyRequest } from './surety-case.ts'

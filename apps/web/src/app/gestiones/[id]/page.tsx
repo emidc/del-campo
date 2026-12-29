@@ -1,13 +1,18 @@
-import type { QuoteOption, ServiceCaseEvent, TeamMember } from '@del-campo/api'
+import type { QuoteOption, ServiceCaseEvent, ServiceCaseRequirement, TeamMember } from '@del-campo/api'
 import {
   ESTADOS_DE_GESTION,
   ESTADOS_DE_PROPUESTA,
+  ETAPAS_DE_CAUCION,
+  ETAPAS_DE_RENOVACION,
   QUOTE_CURRENCIES,
   RENEWAL_CHECK_REQUIREMENT,
+  RENEWAL_STAGES,
+  SURETY_STAGES,
   TIPOS_DE_GESTION,
   companiasActivas,
   controlDePoliza,
   correosDeGestion,
+  datosDeGarantia,
   formatQuotePremium,
   gestion,
   integrantesAsignables,
@@ -39,7 +44,11 @@ import {
   pedirACompania,
   reabrir,
   renombrar,
+  requisitoDeCaucionNoAplica,
+  requisitoNoAplica,
   responderCotizacion,
+  tildarRequisitoDeCaucion,
+  tildarRequisitoDeRenovacion,
   tomar,
 } from '@/app/gestiones/acciones'
 import { AsignacionesDeGestion } from '@/app/tareas/AsignacionesDeGestion'
@@ -49,8 +58,10 @@ import { consultar, requireAdmitted } from '@/lib/sesion'
 
 import { ESPERAS, cuandoFue, esperaDe } from '../../siniestros/senales'
 import { masBaratas, vencimientoDe } from '../senales'
-import { EtapasDeRenovacion } from './EtapasDeRenovacion'
+import { DatosDeGarantia } from './DatosDeGarantia'
+import { EtapasConRequisitos } from './EtapasConRequisitos'
 import { ProximoPaso } from './ProximoPaso'
+import { ProximoPasoDeCaucion } from './ProximoPasoDeCaucion'
 
 export const dynamic = 'force-dynamic'
 
@@ -77,6 +88,7 @@ const EJEMPLO_DE_CIERRE: Readonly<Record<string, string>> = {
   RENOVACION: 'Por ejemplo: renovó con la misma compañía',
   RECLAMO_COMPANIA: 'Por ejemplo: la compañía devolvió la diferencia',
   FACTURACION: 'Por ejemplo: se refacturó la cuota',
+  CAUCION: 'Por ejemplo: se entregó la póliza; o no se hizo por precio, rechazo de la compañía o falta de respuesta',
 }
 
 /** Las propuestas: primero la elegida y las que cotizaron (más barata primero, por moneda), después las pedidas y las que no cotizan. */
@@ -118,6 +130,7 @@ export default async function GestionPage({
   if (g.kind === 'COMERCIAL') redirect(`/comercial/${g.id}`)
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
+  const garantia = g.kind === 'CAUCION' ? await consultar(datosDeGarantia(principal, id)) : null
   // El día en Argentina: después de las 21 h, en UTC ya es mañana.
   const hoy = todayInMendoza()
   const cerrada = g.status === 'CERRADA'
@@ -172,6 +185,9 @@ export default async function GestionPage({
       }
     }
   }
+
+  const pedida = typeof etapaPedida === 'string' ? etapaPedida : undefined
+  const quien = (r: ServiceCaseRequirement): string => `${nombreDe(r.doneByEmail)}${r.doneAt === null ? '' : ` · ${cuandoFue(r.doneAt, hoy)}`}`
 
   const propuestas = ordenDePropuestas(g.quoteOptions)
   const baratas = masBaratas(g.quoteOptions)
@@ -336,13 +352,34 @@ export default async function GestionPage({
           {g.kind === 'RENOVACION' && g.requirements.length > 0 ? (
             <>
               <ProximoPaso g={g} control={control} hoy={hoy} />
-              <EtapasDeRenovacion
+              <EtapasConRequisitos
                 g={g}
-                pedida={typeof etapaPedida === 'string' ? etapaPedida : undefined}
-                quien={(r) => `${nombreDe(r.doneByEmail)}${r.doneAt === null ? '' : ` · ${cuandoFue(r.doneAt, hoy)}`}`}
+                etapas={RENEWAL_STAGES}
+                nombres={ETAPAS_DE_RENOVACION}
+                de="la renovación"
+                tildar={tildarRequisitoDeRenovacion}
+                noAplica={requisitoNoAplica}
+                pedida={pedida}
+                quien={quien}
               />
             </>
           ) : null}
+          {garantia === null ? null : (
+            <>
+              <ProximoPasoDeCaucion g={g} />
+              <DatosDeGarantia g={g} datos={garantia} />
+              <EtapasConRequisitos
+                g={g}
+                etapas={SURETY_STAGES}
+                nombres={ETAPAS_DE_CAUCION}
+                de="la caución"
+                tildar={tildarRequisitoDeCaucion}
+                noAplica={requisitoDeCaucionNoAplica}
+                pedida={pedida}
+                quien={quien}
+              />
+            </>
+          )}
           {g.quote === null ? null : (
             <section className="tarjeta" id="propuestas" aria-labelledby="titulo-propuestas">
               <h2 id="titulo-propuestas">Propuestas de las compañías</h2>
@@ -512,7 +549,7 @@ export default async function GestionPage({
               <dt>Tipo</dt>
               <dd>{TIPOS_DE_GESTION[g.kind]}</dd>
               {abierta ? (
-                <CampoEditable etiqueta="Vence" valor={g.dueDate ?? ''} tipo="date" accion={editarVencimiento} ocultos={{ id: g.id }}>
+                <CampoEditable etiqueta={g.kind === 'CAUCION' ? 'Fecha límite' : 'Vence'} valor={g.dueDate ?? ''} tipo="date" accion={editarVencimiento} ocultos={{ id: g.id }}>
                   {g.dueDate === null ? <span className="meta">Sin fecha</span> : fecha(g.dueDate)}
                 </CampoEditable>
               ) : (

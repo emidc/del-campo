@@ -538,7 +538,7 @@ describe('gestiones manuales (0013)', () => {
         kind: 'ENDOSO', title: 'x', partyId: m.cliente, policyId: null, dueDate: null, note: null,
       })
       await tx`savepoint s1`
-      await assert.rejects(requestQuoteOption(tx, endoso, compania.id), /sólo una cotización tiene propuestas/)
+      await assert.rejects(requestQuoteOption(tx, endoso, compania.id), /sólo una cotización o una caución tiene propuestas/)
       await tx`rollback to savepoint s1`
       assert.equal((await getServiceCase(tx, endoso))?.quote, null)
 

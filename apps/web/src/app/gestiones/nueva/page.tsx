@@ -181,6 +181,7 @@ export default async function NuevaGestionPage({
         <div className="campo">
           <label htmlFor="vence">Vence</label>
           <input id="vence" name="vence" type="date" defaultValue={venceInicial} />
+          <span className="meta">En una caución, la apertura de la licitación o para cuándo la necesitan.</span>
         </div>
         <div className="campo formulario-gestion__ancho">
           <label htmlFor="nota">Primera nota (opcional)</label>
