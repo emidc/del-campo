@@ -264,7 +264,7 @@ describe('sección Comunicación (T-0066)', () => {
         await tx`insert into user_credential (user_id, provider, subject) values (${u.id}, 'google', ${correo})`
         return u.id
       }
-      const victoria = await integrante('victoria@delcamposeguros.com')
+      const victoria = await integrante('vgv@delcamposeguros.com')
       const matias = await integrante('matias@delcamposeguros.com')
       const avisos = async () =>
         (await conversacionesCon(tx, principal('sub-com'))).conversaciones.map((c) => [c.profileName, c.avisaA?.userId, c.awaitingReply])
@@ -273,7 +273,7 @@ describe('sección Comunicación (T-0066)', () => {
         ['Ana', victoria, true],
         ['Desconocido', matias, true],
       ])
-      assert.equal(await avisosPendientesCon(tx, principal('victoria@delcamposeguros.com')), 1)
+      assert.equal(await avisosPendientesCon(tx, principal('vgv@delcamposeguros.com')), 1)
 
       // Cualquiera del equipo asigna el responsable desde la ficha, y queda quién lo hizo.
       assert.deepEqual(await editarResponsableDeMensajesCon(tx, principal('sub-com'), m.ana, m.usuario), { kind: 'ok' })
@@ -283,7 +283,7 @@ describe('sección Comunicación (T-0066)', () => {
         ['Desconocido', matias, true],
       ])
       assert.equal(await avisosPendientesCon(tx, principal('sub-com')), 1)
-      assert.equal(await avisosPendientesCon(tx, principal('victoria@delcamposeguros.com')), 0)
+      assert.equal(await avisosPendientesCon(tx, principal('vgv@delcamposeguros.com')), 0)
       const [auditoria] = await tx<{ actor: string }[]>`
         select actor_user_id as actor from audit_event where action = 'party.update_message_owner' and object_id = ${m.ana}`
       assert.equal(auditoria?.actor, m.usuario)

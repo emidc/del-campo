@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { destinatarioDelAviso } from './avisos.ts'
 
 const ana = { userId: 'u-ana', email: 'ana@sintetico.test' }
-const victoria = { userId: 'u-vic', email: 'Victoria@delcamposeguros.com' }
+const victoria = { userId: 'u-vic', email: 'Vgv@delcamposeguros.com' }
 const matias = { userId: 'u-mat', email: 'matias@delcamposeguros.com' }
 const equipo = [ana, victoria, matias]
 
