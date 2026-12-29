@@ -634,3 +634,14 @@ export {
   skipToSuretyRelease,
 } from './surety-case.ts'
 export type { SuretyRequest } from './surety-case.ts'
+
+// Gestión de endoso en tres pasos (0078).
+export {
+  ENDORSEMENT_STAGES,
+  ENDORSEMENT_STAGE_LABELS,
+  getRequestNumber,
+  saveRequestNumber,
+  sendEndorsementBack,
+  setEndorsementRequirement,
+} from './endorsement-case.ts'
+export type { EndorsementStage } from './endorsement-case.ts'

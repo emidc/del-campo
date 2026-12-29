@@ -17,7 +17,10 @@ import {
   leerPrima,
   guardarCarpetaDeGestion,
   guardarDatosDeGarantia,
+  guardarNumeroDeSolicitud,
   LARGOS_DE_GARANTIA,
+  LARGO_DE_SOLICITUD,
+  marcarPasoDeEndoso,
   marcarRequisitoDeCaucion,
   pasarCaucionABaja,
   marcarRequisitoDeRenovacion,
@@ -211,6 +214,26 @@ export async function editarCarpeta(_previo: Resultado, form: FormData): Promise
   refrescar(id)
   revalidatePath(`/comercial/${id}`)
   return { ok: true }
+}
+
+/** El número de solicitud de un endoso. Vacío lo quita. */
+export async function editarSolicitud(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  if (!esUuid(id)) return { ok: false, error: 'No se encontró la gestión.' }
+  await consultar(guardarNumeroDeSolicitud(principal, id, texto(form, 'valor').slice(0, LARGO_DE_SOLICITUD)))
+  refrescar(id)
+  return { ok: true }
+}
+
+/** Mueve un endoso sin mail: el paso se cumplió por otro lado, o se marcó por error y vuelve. */
+export async function moverEndoso(form: FormData): Promise<void> {
+  const principal = await requireAdmitted()
+  const id = texto(form, 'id')
+  const requisito = texto(form, 'requisito')
+  if (!esUuid(id) || !esUuid(requisito)) throw new Error('Gestión inválida.')
+  await consultar(marcarPasoDeEndoso(principal, id, requisito, texto(form, 'volver') === '1' ? 'PENDIENTE' : 'CUMPLIDO'))
+  refrescar(id)
 }
 
 /** El vencimiento, editado desde los datos de la ficha. Vacío lo quita. */

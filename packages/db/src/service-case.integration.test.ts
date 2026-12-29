@@ -432,7 +432,7 @@ describe('gestiones manuales (0013)', () => {
       const m = await sembrar(tx)
       await como(tx, m.op)
       const id = await createServiceCase(tx, {
-        kind: 'ENDOSO', title: 'x', partyId: m.cliente, policyId: null, dueDate: null, note: null,
+        kind: 'OTRO', title: 'x', partyId: m.cliente, policyId: null, dueDate: null, note: null,
       })
       const g = await getServiceCase(tx, id)
       assert.ok(g)

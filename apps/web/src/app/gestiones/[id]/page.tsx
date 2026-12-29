@@ -8,6 +8,7 @@ import {
   RENEWAL_CHECK_REQUIREMENT,
   RENEWAL_STAGES,
   SURETY_STAGES,
+  LARGO_DE_SOLICITUD,
   TIPOS_DE_GESTION,
   carpetaDeGestion,
   companiasActivas,
@@ -19,6 +20,7 @@ import {
   integrantesAsignables,
   integrantesDelEquipo,
   latestBatch,
+  numeroDeSolicitud,
   proximoPasoDeRenovacion,
   tareas,
   todayInMendoza,
@@ -39,6 +41,7 @@ import {
   anotar,
   asignar,
   cerrar,
+  editarSolicitud,
   editarVencimiento,
   elegir,
   esperar,
@@ -64,6 +67,7 @@ import { DatosDeGarantia } from './DatosDeGarantia'
 import { EtapasConRequisitos } from './EtapasConRequisitos'
 import { ProximoPaso } from './ProximoPaso'
 import { ProximoPasoDeCaucion } from './ProximoPasoDeCaucion'
+import { ProximoPasoDeEndoso } from './ProximoPasoDeEndoso'
 
 export const dynamic = 'force-dynamic'
 
@@ -134,6 +138,7 @@ export default async function GestionPage({
   const enControl = g.kind === 'RENOVACION' && proximoPasoDeRenovacion(g)?.requisito?.nombre === RENEWAL_CHECK_REQUIREMENT
   const control = enControl ? await consultar(controlDePoliza(principal, id)) : null
   const garantia = g.kind === 'CAUCION' ? await consultar(datosDeGarantia(principal, id)) : null
+  const solicitud = g.kind === 'ENDOSO' ? await consultar(numeroDeSolicitud(principal, id)) : null
   const etapaDeCaucion = SURETY_STAGES.find((e) => g.requirements.some((r) => r.stage === e && r.doneAt === null)) ?? 'BAJA'
   // La ficha de una caución muestra lo que usa la etapa que se está viendo.
   const vistaDeCaucion = SURETY_STAGES.find((e) => e === etapaPedida) ?? etapaDeCaucion
@@ -370,6 +375,7 @@ export default async function GestionPage({
               />
             </>
           ) : null}
+          {g.kind === 'ENDOSO' && g.requirements.length > 0 ? <ProximoPasoDeEndoso g={g} solicitud={solicitud} hoy={hoy} /> : null}
           {garantia === null ? null : (
             <>
               <ProximoPasoDeCaucion g={g} />
@@ -552,6 +558,11 @@ export default async function GestionPage({
               </dd>
               <dt>Póliza</dt>
               <dd>{g.policyId === null ? <span className="meta">Sin póliza</span> : <Link href={`/poliza/${g.policyId}`}>{g.policyNumber}</Link>}</dd>
+              {g.kind !== 'ENDOSO' ? null : (
+                <CampoEditable etiqueta="N.º de solicitud" valor={solicitud ?? ''} largo={LARGO_DE_SOLICITUD} accion={editarSolicitud} ocultos={{ id: g.id }}>
+                  {solicitud ?? <span className="sin-cargar">Sin cargar</span>}
+                </CampoEditable>
+              )}
               <CarpetaDeDrive gestion={g.id} url={carpeta} />
               <dt>Tipo</dt>
               <dd>{TIPOS_DE_GESTION[g.kind]}</dd>
