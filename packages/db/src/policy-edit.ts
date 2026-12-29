@@ -249,6 +249,12 @@ const openVersion = async (sql: QueryExecutor, policyId: string): Promise<OpenVe
 }
 
 export interface CurrentTerms {
+  readonly termStartDate: string
+  readonly termEndDate: string
+  readonly riskType: string | null
+  /** Con dos decimales, como `sumInsured`. */
+  readonly premium: string | null
+  readonly totalPremium: string | null
   readonly renewalMode: 'AUTOMATIC' | 'MANUAL'
   readonly producer: string | null
   /** Con dos decimales: `parseAmount` lee «12.500» como doce mil quinientos. */
@@ -260,7 +266,9 @@ export interface CurrentTerms {
 /** Las condiciones vigentes que un alta puede conservar o heredar, o `null` si la póliza no tiene una versión abierta. */
 export const currentTerms = async (sql: QueryExecutor, policyId: string): Promise<CurrentTerms | null> => {
   const [fila] = await sql<CurrentTerms[]>`
-    select renewal_mode as "renewalMode", producer, round(sum_insured, 2)::text as "sumInsured", currency, payment_method as "paymentMethod"
+    select to_char(term_start_date, 'YYYY-MM-DD') as "termStartDate", to_char(term_end_date, 'YYYY-MM-DD') as "termEndDate",
+      product_reference as "riskType", round(premium, 2)::text as premium, round(total_premium, 2)::text as "totalPremium",
+      renewal_mode as "renewalMode", producer, round(sum_insured, 2)::text as "sumInsured", currency, payment_method as "paymentMethod"
     from policy_version where policy_id = ${policyId} and effective_to is null
     order by version_number desc limit 1`
   return fila ?? null

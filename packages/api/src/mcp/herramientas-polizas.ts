@@ -1,5 +1,5 @@
 // Las altas de póliza que un agente puede hacer desde el PDF que emitió la compañía: dar de
-// alta al tomador si no existe, crear una póliza nueva, renovar una póliza, registrar una refacturación y sumarle los automotores. Son las mismas altas de
+// alta al tomador si no existe, crear una póliza nueva, renovar una póliza, registrar una refacturación u otro endoso y sumarle los automotores. Son las mismas altas de
 // la app (Renovaciones y la ficha de la póliza), con las mismas validaciones: corren por
 // `conDatos`, como `broker_app` y a nombre de quien conectó el agente.
 
@@ -10,6 +10,7 @@ import {
   convertProspect,
   createProspect,
   currentTerms,
+  ENDORSEMENT_KINDS,
   findAgentComment,
   findEndorsementByNumber,
   findEndorsementsByDocument,
@@ -172,9 +173,9 @@ const polizaRepetida = (a: Args, existente: ExistingPolicy, diferencias: readonl
       }
 }
 
-const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args): Hecho => {
+const endosoRepetido = (poliza: string, existente: ExistingEndorsement, a: Args, tipo = 'REFACTURACION'): Hecho => {
   const diferencias: Difference[] = [
-    ...(existente.kind === 'REFACTURACION' ? [] : [{ field: 'tipo_endoso', existing: existente.kind, requested: 'REFACTURACION' }]),
+    ...(existente.kind === tipo ? [] : [{ field: 'tipo_endoso', existing: existente.kind, requested: tipo }]),
     ...(existente.effectiveFrom === texto(a, 'desde') ? [] : [{ field: 'desde', existing: existente.effectiveFrom, requested: texto(a, 'desde') }]),
     ...termDifferences(existente, pedidos(a)),
   ]
@@ -484,7 +485,7 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
   description:
     'Registra un endoso de refacturación en una póliza, como en la app: crea una versión nueva que rige desde ' +
     '"desde" y cierra la anterior ese día. Mandar numero_endoso si figura en el documento; sin número usa el siguiente libre. ' +
-    'productor, suma_asegurada y forma_pago conservan los vigentes si no se mandan. ' +
+    'productor, suma_asegurada y forma_pago conservan los vigentes si no se mandan. Para otro tipo de endoso, registrar_endoso. ' +
     REPETIBLE +
     'Llamarla sólo con los datos ' +
     'que la persona aprobó.',
@@ -550,6 +551,89 @@ const registrarRefacturacion = escritura<ContextoPolizas>({
         pedidas.sumInsured === '' && !conservaSuma && (vigentes?.sumInsured ?? null) !== null
           ? [{ codigo: 'SUM_INSURED_NOT_KEPT', detalle: `Cambió la moneda y no vino la suma asegurada: quedó vacía (era ${vigentes?.currency ?? 'sin moneda'} ${vigentes?.sumInsured ?? ''}).` }]
           : [],
+    }
+  },
+})
+
+const TIPOS_DE_ENDOSO: readonly string[] = ENDORSEMENT_KINDS.map((k) => k.code).filter((k) => k !== 'REFACTURACION')
+
+const registrarEndoso = escritura<ContextoPolizas>({
+  name: 'registrar_endoso',
+  description:
+    'Registra en una póliza un endoso que no es una refacturación, como en la app: crea una versión nueva que rige desde "desde" y ' +
+    'cierra la anterior ese día. Lo que no se manda queda como en la versión vigente: mandar sólo lo que el endoso cambia. ' +
+    'prima, premio y suma_asegurada son los totales de la póliza después del endoso, nunca la diferencia que cobra o ' +
+    'devuelve: si el documento sólo trae la diferencia, no mandarlos y dejarla en un comentario. "desde" tiene que ser posterior al ' +
+    'inicio de la versión vigente: los endosos se cargan en orden de fecha. No cambia los automotores: una unidad incluida se suma ' +
+    'con sumar_automotores; una excluida la quita una persona en la app. No sirve para anular. ' +
+    REPETIBLE +
+    'Llamarla sólo con los datos que la persona aprobó.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      poliza_id: { type: 'string' },
+      tipo: { type: 'string', enum: TIPOS_DE_ENDOSO },
+      numero_endoso: { type: 'integer', minimum: 1, description: 'El que figura en el documento' },
+      desde: { type: 'string', description: 'AAAA-MM-DD, desde cuándo rige el endoso' },
+      ...PROPIEDADES_DEL_ALTA,
+      prima: { type: 'string', description: 'Prima total de la póliza después del endoso, sólo si el documento la informa' },
+      premio: { type: 'string', description: 'Premio total de la póliza después del endoso, sólo si el documento lo informa' },
+      suma_asegurada: { type: 'string', description: 'Suma asegurada total después del endoso, sólo si cambia' },
+      renovacion: { type: 'string', enum: ['MANUAL', 'AUTOMATIC'], description: 'Sólo si el endoso la cambia' },
+    },
+    required: ['poliza_id', 'tipo', 'numero_endoso', 'desde', 'drive_url'],
+    additionalProperties: false,
+  },
+  ejecutar: async (c, a) => {
+    const poliza = id(a, 'poliza_id')
+    const tipo = texto(a, 'tipo').toUpperCase()
+    if (!TIPOS_DE_ENDOSO.includes(tipo)) throw new ErrorDeHerramienta(`"tipo" es uno de: ${TIPOS_DE_ENDOSO.join(', ')}. Una refacturación va con registrar_refacturacion.`)
+    const numero = a.numero_endoso
+    if (typeof numero !== 'number' || !Number.isInteger(numero) || numero < 1) throw new ErrorDeHerramienta('"numero_endoso" es un entero mayor que cero.')
+    if (texto(a, 'drive_url') === '') throw new ErrorDeHerramienta('Falta "drive_url": el PDF del endoso.')
+    const pedida = modalidadPedida(a)
+    if (pedida === 'SIN_CONFIRMAR') throw new ErrorDeHerramienta('En un endoso, si el documento no dice la modalidad, no mandar "renovacion": se conserva la vigente.')
+    // Con la póliza bloqueada, dos endosos a la vez no parten de las mismas condiciones.
+    const { existente, vigentes } = await conDatos(conexion(c), c.principal, async (tx) => {
+      await tx`select 1 from policy where id = ${poliza} for update`
+      return { existente: await findEndorsementByNumber(tx, poliza, numero), vigentes: await currentTerms(tx, poliza) }
+    })
+    if (existente !== null) return endosoRepetido(poliza, existente, a, tipo)
+    if (vigentes === null) throw new ErrorDeHerramienta('No existe una póliza con ese id o no tiene una versión abierta.')
+    const modalidad = pedida ?? vigentes.renewalMode
+    const pedidas = terminos(a, modalidad)
+    const arrastrados = [
+      ...(pedidas.premium === '' && vigentes.premium !== null ? ['prima'] : []),
+      ...(pedidas.totalPremium === '' && vigentes.totalPremium !== null ? ['premio'] : []),
+      ...(pedidas.sumInsured === '' && vigentes.sumInsured !== null ? ['suma_asegurada'] : []),
+    ]
+    if (pedidas.currency !== '' && !mismaMoneda(a, vigentes) && arrastrados.length > 0)
+      throw new ErrorDeHerramienta(`El endoso cambia la moneda (era ${vigentes.currency ?? 'sin cargar'}): mandar también ${arrastrados.join(', ')} en la moneda nueva.`)
+    const condiciones: PolicyTerms = {
+      termStartDate: pedidas.termStartDate || vigentes.termStartDate,
+      termEndDate: pedidas.termEndDate || vigentes.termEndDate,
+      premium: pedidas.premium || (vigentes.premium ?? ''),
+      totalPremium: pedidas.totalPremium || (vigentes.totalPremium ?? ''),
+      sumInsured: pedidas.sumInsured || (vigentes.sumInsured ?? ''),
+      currency: pedidas.currency || (vigentes.currency ?? ''),
+      producer: pedidas.producer || (vigentes.producer ?? ''),
+      riskType: pedidas.riskType || (vigentes.riskType ?? ''),
+      paymentMethod: pedidas.paymentMethod || (vigentes.paymentMethod ?? ''),
+      renewalMode: modalidad,
+      driveUrl: texto(a, 'drive_url'),
+    }
+    const r = await refacturarCon(conexion(c), c.principal, { ...condiciones, policyId: poliza, effectiveFrom: texto(a, 'desde'), endorsementNumber: numero, kind: tipo })
+    if (r.kind === 'invalid') throw new ErrorDeHerramienta(r.message)
+    if (r.kind !== 'ok') throw new ErrorDeHerramienta('No se pudo registrar el endoso.')
+    return {
+      respuesta: { poliza_id: poliza, numero_endoso: r.endorsementNumber, tipo },
+      resultado: 'CREATED',
+      polizaId: poliza,
+      renovacion: { pedida, guardada: modalidad },
+      advertencias:
+        arrastrados.length === 0
+          ? []
+          : [{ codigo: 'AMOUNTS_KEPT', detalle: `Quedaron como en la versión anterior porque no se mandaron: ${arrastrados.join(', ')}.` }],
     }
   },
 })
@@ -745,6 +829,7 @@ export const HERRAMIENTAS_POLIZAS: readonly Herramienta<ContextoPolizas>[] = [
   crearPoliza,
   renovarPoliza,
   registrarRefacturacion,
+  registrarEndoso,
   buscarAutomotor,
   sumarAutomotores,
   comentarPoliza,

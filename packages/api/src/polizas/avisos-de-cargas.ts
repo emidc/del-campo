@@ -26,6 +26,7 @@ export const TIPO_DE_CARGA: Readonly<Record<LoadTool, string>> = {
   crear_poliza: 'registró una nueva póliza',
   renovar_poliza: 'registró la renovación de una póliza',
   registrar_refacturacion: 'registró la refacturación de una póliza',
+  registrar_endoso: 'registró un endoso en la póliza',
 }
 
 export interface AvisosDeCargas {
