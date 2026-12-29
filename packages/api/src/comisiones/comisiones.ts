@@ -2,17 +2,19 @@
 // Por `conDatos`: como `broker_app`, a nombre de quien mira. La base deja pasar sólo a quien
 // ve las comisiones (`authz.ve_comisiones`).
 
-import type { CommissionAccount, CommissionAccountData, CommissionData, ImportedCollection } from '@del-campo/db'
+import type { Collection, Commission, CommissionAccount, CommissionAccountData, CommissionData, ImportedCollection } from '@del-campo/db'
 import {
   addMonthlyInflation,
   deleteCommission,
   importCollections,
+  listCollections,
   isDate,
   listCommissionAccounts,
   listCommissions,
   listImportedConcepts,
   listMonthlyCollections,
   listPriceIndex,
+  mergeCommissionAccounts,
   saveCommission,
   saveCommissionAccount,
   seesCommissions,
@@ -26,8 +28,8 @@ import { esUuid, todayInMendoza } from '../polizas/edicion.ts'
 import type { Principal } from '../session/admission.ts'
 import type { ControlDeComisiones } from './estado.ts'
 import { armarControl } from './estado.ts'
-import type { HistoriaDeComisiones } from './historia.ts'
-import { armarHistoria } from './historia.ts'
+import type { HistoriaDeComisiones, TotalDelMes } from './historia.ts'
+import { armarHistoria, totalDelMes } from './historia.ts'
 
 export type ProblemaDeComision =
   | 'sin_acceso'
@@ -44,6 +46,9 @@ export type ProblemaDeComision =
   | 'cobro'
   | 'vacia'
   | 'repetido'
+  | 'cuenta_repetida'
+  | 'union'
+  | 'choque'
   | 'inexistente'
   | 'inflacion'
   | 'importacion'
@@ -66,6 +71,9 @@ export const MENSAJE_DE_COMISION: Readonly<Record<ResultadoDeComision, string>> 
   cobro: 'El cobro necesita la fecha y el importe.',
   vacia: 'Cargá al menos la liquidación, la factura o el cobro.',
   repetido: 'Ya está cargado. Si es otra liquidación del mismo mes, distinguila en el detalle: por ejemplo, 2ª quincena.',
+  cuenta_repetida: 'Ya hay una compañía con ese nombre y titular. Para juntarlas, marcá las dos en Compañías y tocá Unir.',
+  union: 'Marcá al menos dos compañías.',
+  choque: 'No se unieron: hay comisiones cargadas del mismo mes y con el mismo detalle. Distinguilas en el detalle y volvé a probar.',
   inexistente: 'Ya no está. Actualizá la página.',
   inflacion: 'La inflación va en por ciento, con hasta dos decimales. Por ejemplo: 1,5',
   importacion: 'Hay movimientos que no se pueden leer. Volvé a elegir el archivo.',
@@ -158,6 +166,28 @@ export const controlDeComisionesCon = (conexion: Conexion, principal: Principal,
     return { cuentas, ...armarControl(cuentas, await listCommissions(tx), mes, hoy) }
   })
 
+/** Un cobro del mes, con su cuenta. `comision` viene sólo si se cargó en Broker OS, para abrirla. */
+export interface CobroDelMes extends Collection {
+  readonly cuenta: CommissionAccount
+  readonly comision: Commission | null
+}
+
+export interface MesDeComisiones extends TotalDelMes {
+  readonly cobros: readonly CobroDelMes[]
+}
+
+/** Lo que entró en un mes, importado o cargado. `null` si quien mira no ve las comisiones. */
+export const mesDeComisionesCon = (conexion: Conexion, principal: Principal, mes: string, hoy: string = todayInMendoza()): Promise<MesDeComisiones | null> =>
+  conComisiones<MesDeComisiones | null>(conexion, principal, null, async (tx) => {
+    const cuentas = new Map((await listCommissionAccounts(tx)).map((c) => [c.id, c]))
+    const cargadas = new Map((await listCommissions(tx)).map((c) => [c.id, c]))
+    const cobros = (await listCollections(tx, mes)).flatMap((c): CobroDelMes[] => {
+      const cuenta = cuentas.get(c.accountId)
+      return cuenta === undefined ? [] : [{ ...c, cuenta, comision: cargadas.get(c.id) ?? null }]
+    })
+    return { cobros, ...totalDelMes(await listMonthlyCollections(tx), await listPriceIndex(tx), mes, hoy.slice(0, 7)) }
+  })
+
 export const historiaDeComisionesCon = (conexion: Conexion, principal: Principal, hoy: string = todayInMendoza()): Promise<HistoriaDeComisiones | null> =>
   conComisiones<HistoriaDeComisiones | null>(conexion, principal, null, async (tx) =>
     armarHistoria(await listMonthlyCollections(tx), await listPriceIndex(tx), hoy.slice(0, 7)),
@@ -167,7 +197,56 @@ export const guardarCuentaCon = (conexion: Conexion, principal: Principal, id: s
   if (id !== '' && !esUuid(id)) return Promise.resolve('inexistente')
   const limpia = limpiarCuenta(datos)
   if (typeof limpia === 'string') return Promise.resolve(limpia)
-  return conComisiones<ResultadoDeComision>(conexion, principal, 'sin_acceso', async (tx) => (await saveCommissionAccount(tx, oNulo(id), limpia)).result)
+  return conComisiones<ResultadoDeComision>(conexion, principal, 'sin_acceso', async (tx) => {
+    const { result } = await saveCommissionAccount(tx, oNulo(id), limpia)
+    return result === 'repetido' ? 'cuenta_repetida' : result
+  })
+}
+
+export interface UnionDeCuentas {
+  readonly cuentas: readonly string[]
+  /** El nombre con el que queda la compañía. */
+  readonly compania: string
+  /** `undefined` conserva el titular de cada una; vacío las deja sin titular. */
+  readonly titular?: string
+}
+
+class NoSeUnen extends Error {
+  readonly problema: ProblemaDeComision
+  constructor(problema: ProblemaDeComision) {
+    super(problema)
+    this.problema = problema
+  }
+}
+
+/** Une compañías repetidas, todas o ninguna. Si conservan el titular, queda una por titular. */
+export const unirCuentasCon = async (conexion: Conexion, principal: Principal, u: UnionDeCuentas): Promise<ResultadoDeComision> => {
+  const ids = [...new Set(u.cuentas)]
+  if (ids.length < 2) return 'union'
+  if (!ids.every(esUuid)) return 'inexistente'
+  const limpia = limpiarCuenta({ compania: u.compania, titular: u.titular ?? '', comoSeFactura: '', diaLimite: '', mensual: false })
+  if (typeof limpia === 'string') return limpia
+  try {
+    return await conComisiones<ResultadoDeComision>(conexion, principal, 'sin_acceso', async (tx) => {
+      const elegidas = (await listCommissionAccounts(tx)).filter((c) => ids.includes(c.id))
+      if (elegidas.length !== ids.length) return 'inexistente'
+      const porTitular = new Map<string, { holder: string | null; ids: string[] }>()
+      for (const c of elegidas) {
+        const holder = u.titular === undefined ? c.holder : limpia.holder
+        const grupo = porTitular.get((holder ?? '').toLowerCase()) ?? { holder, ids: [] }
+        grupo.ids.push(c.id)
+        porTitular.set((holder ?? '').toLowerCase(), grupo)
+      }
+      for (const g of porTitular.values()) {
+        const r = await mergeCommissionAccounts(tx, g.ids, limpia.company, g.holder)
+        if (r !== 'guardado') throw new NoSeUnen(r === 'repetido' ? 'choque' : r)
+      }
+      return 'guardado'
+    })
+  } catch (error) {
+    if (error instanceof NoSeUnen) return error.problema
+    throw error
+  }
 }
 
 /** Sin `id`, suma una comisión; con `id`, cambia ésa. */
@@ -279,6 +358,8 @@ export const importarCobrosCon = (conexion: Conexion, principal: Principal, cobr
 export const veComisiones = (principal: Principal): Promise<boolean> => veComisionesCon(sql(), principal)
 export const controlDeComisiones = (principal: Principal, mes: string): Promise<ControlConCuentas | null> => controlDeComisionesCon(sql(), principal, mes)
 export const historiaDeComisiones = (principal: Principal): Promise<HistoriaDeComisiones | null> => historiaDeComisionesCon(sql(), principal)
+export const mesDeComisiones = (principal: Principal, mes: string): Promise<MesDeComisiones | null> => mesDeComisionesCon(sql(), principal, mes)
+export const unirCuentas = (principal: Principal, u: UnionDeCuentas): Promise<ResultadoDeComision> => unirCuentasCon(sql(), principal, u)
 export const guardarCuenta = (principal: Principal, id: string, datos: DatosDeCuenta): Promise<ResultadoDeComision> => guardarCuentaCon(sql(), principal, id, datos)
 export const guardarComision = (principal: Principal, id: string, datos: DatosDeComision): Promise<ResultadoDeComision> => guardarComisionCon(sql(), principal, id, datos)
 export const eliminarComision = (principal: Principal, id: string): Promise<ResultadoDeComision> => eliminarComisionCon(sql(), principal, id)

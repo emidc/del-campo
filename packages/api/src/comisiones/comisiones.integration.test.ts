@@ -20,6 +20,8 @@ import {
   guardarCuentaCon,
   historiaDeComisionesCon,
   importarCobrosCon,
+  mesDeComisionesCon,
+  unirCuentasCon,
   veComisionesCon,
 } from './comisiones.ts'
 
@@ -69,7 +71,7 @@ describe('comisiones', () => {
   it('las carga y las completa quien las ve', async () => {
     await conEquipo(async (tx) => {
       const cuenta = await cuentaDe(tx)
-      assert.equal(await guardarCuentaCon(tx, VE, '', { ...CUENTA, compania: 'SINTÉTICA' }), 'repetido')
+      assert.equal(await guardarCuentaCon(tx, VE, '', { ...CUENTA, compania: 'SINTÉTICA' }), 'cuenta_repetida')
       const datos = { ...VACIA, cuenta, liquidada: '2026-12-02', importeLiquidado: '1.234,56' }
       assert.equal(await guardarComisionCon(tx, VE, '', datos), 'guardado')
       assert.equal(await guardarComisionCon(tx, VE, '', datos), 'repetido')
@@ -154,6 +156,72 @@ describe('importar de ContaMoney', () => {
       assert.equal((await historiaDeComisionesCon(tx, VE, HOY))?.anios.at(-1)?.nominal, 126)
       // Las importadas son historia: no aparecen como pendientes.
       assert.equal((await controlDeComisionesCon(tx, VE, '2026-10', HOY))?.delMes.length, 0)
+    })
+  })
+})
+
+describe('por mes y unir compañías', () => {
+  const cobro = (concepto: string, compania: string, titular: string, importe: string, fecha = '2026-10-05'): CobroParaImportar => ({
+    clave: `${fecha}|${concepto}|${importe}|1`, fecha, concepto, importe, compania, titular,
+  })
+  const sembrar = async (tx: postgres.TransactionSql) => {
+    await importarCobrosCon(tx, VE, [
+      cobro('sintetica', 'Sintética', '', '10.00'),
+      cobro('sintetika', 'Sintetika', '', '20.00'),
+      cobro('sintetika ana', 'Sintetika', 'Ana', '30.00'),
+      cobro('otra', 'Otra', '', '5.00', '2026-11-05'),
+    ])
+    const cuentas = (await controlDeComisionesCon(tx, VE, '2026-10', HOY))?.cuentas ?? []
+    const ids = (nombre: string) => cuentas.filter((c) => c.company === nombre).map((c) => c.id)
+    return { cuentas, ids }
+  }
+  const nombres = async (tx: postgres.TransactionSql) =>
+    ((await controlDeComisionesCon(tx, VE, '2026-10', HOY))?.cuentas ?? []).map((c) => `${c.company}/${c.holder ?? ''}`)
+
+  it('el mes muestra lo importado y lo cargado, sin contar dos veces', async () => {
+    await conEquipo(async (tx) => {
+      const { ids } = await sembrar(tx)
+      const cuenta = ids('Sintética')[0] ?? ''
+      await guardarComisionCon(tx, VE, '', { ...VACIA, cuenta, mes: '2026-09', cobrada: '2026-10-07', importeCobrado: '10,00' })
+      const m = await mesDeComisionesCon(tx, VE, '2026-10', HOY)
+      assert.equal(m?.cobrado, 60)
+      assert.deepEqual(m.cobros.map((c) => [c.cuenta.company, c.collectedAmount, c.comision?.period ?? null]).sort((a, b) => Number(a[1]) - Number(b[1])), [
+        ['Sintética', '10.00', '2026-09-01'], ['Sintetika', '20.00', null], ['Sintetika', '30.00', null],
+      ])
+      assert.equal(await mesDeComisionesCon(tx, NO, '2026-10', HOY), null)
+    })
+  })
+
+  it('une conservando titulares, no pierde cobros y la próxima importación lo recuerda', async () => {
+    await conEquipo(async (tx) => {
+      const { ids } = await sembrar(tx)
+      const cuentas = [...ids('Sintética'), ...ids('Sintetika')]
+      assert.equal(await unirCuentasCon(tx, NO, { cuentas, compania: 'Sintética' }), 'sin_acceso')
+      assert.equal(await unirCuentasCon(tx, VE, { cuentas: cuentas.slice(0, 1), compania: 'Sintética' }), 'union')
+      assert.equal(await unirCuentasCon(tx, VE, { cuentas, compania: 'Sintética' }), 'guardado')
+      assert.deepEqual(await nombres(tx), ['Otra/', 'Sintética/', 'Sintética/Ana'])
+      assert.equal((await mesDeComisionesCon(tx, VE, '2026-10', HOY))?.cobrado, 60)
+      assert.deepEqual((await conceptosImportadosCon(tx, VE))?.find((c) => c.concepto === 'sintetika'), { concepto: 'sintetika', compania: 'Sintética', titular: '' })
+      assert.deepEqual(await importarCobrosCon(tx, VE, [cobro('sintetika', 'Sintética', '', '20.00')]), { ok: true, nuevos: 0, salteados: 1 })
+    })
+  })
+
+  it('une con un titular o con un nombre nuevo', async () => {
+    await conEquipo(async (tx) => {
+      const { cuentas } = await sembrar(tx)
+      assert.equal(await unirCuentasCon(tx, VE, { cuentas: cuentas.map((c) => c.id), compania: 'Nueva', titular: 'Ana' }), 'guardado')
+      assert.deepEqual(await nombres(tx), ['Nueva/Ana'])
+    })
+  })
+
+  it('no une nada si hay dos comisiones cargadas del mismo mes', async () => {
+    await conEquipo(async (tx) => {
+      const { ids } = await sembrar(tx)
+      const [a = '', b = ''] = [ids('Sintética')[0], ids('Otra')[0]]
+      for (const cuenta of [a, b]) await guardarComisionCon(tx, VE, '', { ...VACIA, cuenta, liquidada: '2026-12-02' })
+      const antes = await nombres(tx)
+      assert.equal(await unirCuentasCon(tx, VE, { cuentas: [a, b, ...ids('Sintetika')], compania: 'Sintética', titular: '' }), 'choque')
+      assert.deepEqual(await nombres(tx), antes)
     })
   })
 })

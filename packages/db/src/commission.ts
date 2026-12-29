@@ -98,6 +98,40 @@ export const saveCommissionAccount = async (
   return fila === undefined ? { result: 'inexistente', id: null } : { result: 'guardado', id: fila.id }
 }
 
+/**
+ * Pasa las comisiones de `ids` a la cuenta de esa compañía y titular, y borra las que quedan
+ * vacías. Si esa cuenta no existe, la primera toma el nombre. `repetido` si dos tienen una
+ * comisión cargada del mismo mes y detalle: ahí hay que decidir a mano cuál vale.
+ */
+export const mergeCommissionAccounts = async (sql: QueryExecutor, ids: readonly string[], company: string, holder: string | null): Promise<SaveCommissionResult> => {
+  const [destino] = await sql<{ id: string }[]>`
+    select id from commission_account
+    where (lower(company) = lower(${company}) and lower(coalesce(holder, '')) = lower(${holder ?? ''})) or id = any(${[...ids]}::uuid[])
+    order by (lower(company) = lower(${company}) and lower(coalesce(holder, '')) = lower(${holder ?? ''})) desc, created_at, id limit 1`
+  if (destino === undefined) return 'inexistente'
+  const otras = ids.filter((id) => id !== destino.id)
+  const [choque] = await sql`
+    select 1 from commission where source <> 'CONTAMONEY' and account_id = any(${[destino.id, ...otras]}::uuid[])
+    group by period, lower(coalesce(reference, '')) having count(*) > 1 limit 1`
+  if (choque !== undefined) return 'repetido'
+  await sql`
+    update commission set account_id = ${destino.id}, updated_by_user_id = authz.usuario(), updated_at = clock_timestamp()
+    where account_id = any(${otras}::uuid[])`
+  await sql`
+    update commission_account d set company = ${company}, holder = ${holder},
+      monthly = d.monthly or coalesce(o.monthly, false), billing_note = coalesce(d.billing_note, o.billing_note), bill_by_day = coalesce(d.bill_by_day, o.bill_by_day),
+      updated_by_user_id = authz.usuario(), updated_at = clock_timestamp()
+    from (select bool_or(monthly) as monthly, max(billing_note) as billing_note, min(bill_by_day) as bill_by_day from commission_account where id = any(${otras}::uuid[])) o
+    where d.id = ${destino.id}`
+  for (const id of otras) {
+    await sql`delete from commission_account where id = ${id}`
+    await sql`
+      insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+      values (authz.usuario(), 'app', 'commission_account.merge', 'commission_account', ${id}, 'ok')`
+  }
+  return 'guardado'
+}
+
 const columnas = (sql: QueryExecutor) => sql`
   id, account_id as "accountId", period::text as period, reference, settled_on::text as "settledOn", settled_amount::text as "settledAmount",
   invoice_needed as "invoiceNeeded", invoiced_on::text as "invoicedOn", invoice_number as "invoiceNumber",
@@ -180,15 +214,36 @@ export const importCollections = async (sql: QueryExecutor, filas: readonly Impo
   return nuevas.length
 }
 
+/** Un cobro importado que después también se cargó en Broker OS (alias `c`): no se cuenta de nuevo. */
+const yaCargado = (sql: QueryExecutor) => sql`
+  (c.source = 'CONTAMONEY' and exists (
+    select 1 from commission o
+    where o.source <> 'CONTAMONEY' and o.account_id = c.account_id and o.collected_amount = c.collected_amount and abs(o.collected_on - c.collected_on) <= 5))`
+
+/** Un cobro, importado o cargado en Broker OS. */
+export interface Collection {
+  readonly id: string
+  readonly accountId: string
+  readonly collectedOn: string
+  readonly collectedAmount: string
+  readonly source: CommissionSource
+}
+
+/** Los cobros de un mes (`AAAA-MM`), con los importados. */
+export const listCollections = async (sql: QueryExecutor, month: string): Promise<Collection[]> =>
+  sql<Collection[]>`
+    select c.id, c.account_id as "accountId", c.collected_on::text as "collectedOn", c.collected_amount::text as "collectedAmount", c.source
+    from commission c join commission_account a on a.id = c.account_id
+    where c.collected_on >= ${`${month}-01`}::date and c.collected_on < ${`${month}-01`}::date + interval '1 month' and not ${yaCargado(sql)}
+    order by lower(a.company), lower(coalesce(a.holder, '')), c.collected_on, c.id`
+
 /** Lo cobrado por mes y cuenta. Un cobro importado que después también se cargó en Broker OS cuenta una sola vez. */
 export const listMonthlyCollections = async (sql: QueryExecutor): Promise<MonthlyCollection[]> =>
   sql<MonthlyCollection[]>`
     select a.company, a.holder, to_char(c.collected_on, 'YYYY-MM') as month, sum(c.collected_amount)::text as amount, max(c.collected_on)::text as "lastOn"
     from commission c join commission_account a on a.id = c.account_id
     where c.collected_on is not null
-      and not (c.source = 'CONTAMONEY' and exists (
-        select 1 from commission o
-        where o.source <> 'CONTAMONEY' and o.account_id = c.account_id and o.collected_amount = c.collected_amount and abs(o.collected_on - c.collected_on) <= 5))
+      and not ${yaCargado(sql)}
     group by a.id, to_char(c.collected_on, 'YYYY-MM')
     order by month, lower(a.company), lower(coalesce(a.holder, ''))`
 

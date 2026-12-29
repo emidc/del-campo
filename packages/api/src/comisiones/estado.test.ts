@@ -5,7 +5,7 @@ import type { Commission, CommissionAccount } from '@del-campo/db'
 
 import { leerImporte } from './comisiones.ts'
 import { armarControl, limiteParaFacturar, queFalta } from './estado.ts'
-import { armarHistoria } from './historia.ts'
+import { armarHistoria, totalDelMes } from './historia.ts'
 
 const cuenta = (id: string, d: Partial<CommissionAccount> = {}): CommissionAccount => ({ id, company: id, holder: null, billingNote: null, billByDay: null, monthly: true, ...d })
 const comision = (d: Partial<Commission>): Commission => ({
@@ -81,6 +81,13 @@ describe('historia ajustada', () => {
     assert.deepEqual([h.periodo, h.ultimos], [{ desde: '2025-12', hasta: '2026-11' }, { nominal: 150, ajustado: 250 }])
     assert.deepEqual(h.companias.map((g) => [g.nombre, g.ultimos]), [['A', 200], ['A ART', 50]])
     assert.deepEqual(h.mayor, { nombre: 'A', parte: 1 })
+  })
+
+  it('compara un mes con el mismo del año anterior, sólo si terminó y tiene IPC', () => {
+    const cobros = [cobro('2024-11', '10'), cobro('2025-11', '4'), cobro('2026-11', '60'), cobro('2026-12', '9')]
+    const conAnterior = [...indice.slice(0, 2), { month: '2025-11', value: '100' }, ...indice.slice(2)]
+    assert.deepEqual(totalDelMes(cobros, conAnterior, '2026-11', '2026-12'), { cobrado: 60, variacion: 0.5 })
+    assert.deepEqual(totalDelMes(cobros, conAnterior, '2026-12', '2026-12'), { cobrado: 9, variacion: null })
   })
 
   it('un mes cerrado que todavía no tiene IPC no entra en la comparación', () => {

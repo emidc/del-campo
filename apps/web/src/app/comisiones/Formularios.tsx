@@ -12,8 +12,7 @@ import { importeEditable } from '@/lib/formato'
 import { Campo, ModalDeFormulario } from '../poliza/FormularioDePoliza'
 
 import { cargarInflacionDesde, guardarComisionDesde, guardarCuentaDesde } from './acciones'
-
-export const nombreDeCuenta = (c: Pick<CommissionAccount, 'company' | 'holder'>): string => (c.holder === null ? c.company : `${c.company} · ${c.holder}`)
+import { nombreDeCuenta } from './nombre'
 
 /** Abre una comisión para completarla o, sin `comision`, una nueva. */
 export function EditarComision({

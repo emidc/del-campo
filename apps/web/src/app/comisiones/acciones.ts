@@ -4,7 +4,7 @@
 // base deja pasar sólo a quien ve las comisiones.
 
 import type { CobroParaImportar, ResultadoDeComision } from '@del-campo/api'
-import { MENSAJE_DE_COMISION, cargarInflacion, eliminarComision, guardarComision, guardarCuenta, importarCobros } from '@del-campo/api'
+import { MENSAJE_DE_COMISION, cargarInflacion, eliminarComision, guardarComision, guardarCuenta, importarCobros, unirCuentas } from '@del-campo/api'
 import { revalidatePath } from 'next/cache'
 
 import type { Resultado } from '@/app/_componentes/Edicion'
@@ -59,6 +59,18 @@ export async function guardarCuentaDesde(_previo: Resultado, form: FormData): Pr
       comoSeFactura: texto(form, 'comoSeFactura'),
       diaLimite: texto(form, 'diaLimite'),
       mensual: texto(form, 'mensual') !== '',
+    }),
+  )
+}
+
+export async function unirCuentasDesde(_previo: Resultado, form: FormData): Promise<Resultado> {
+  const principal = await requireAdmitted()
+  const titular = texto(form, 'titular')
+  return responder(
+    unirCuentas(principal, {
+      cuentas: form.getAll('cuentas').filter((c) => typeof c === 'string'),
+      compania: texto(form, 'compania'),
+      ...(titular === 'NINGUNO' ? { titular: '' } : titular.startsWith('=') ? { titular: titular.slice(1) } : {}),
     }),
   )
 }
