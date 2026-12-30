@@ -11,6 +11,7 @@ import { after, describe, it } from 'node:test'
 
 import postgres from 'postgres'
 
+import { loadCoverages } from './coverage-load.ts'
 import {
   confirmCoverage,
   coverageHistory,
@@ -368,6 +369,75 @@ describe('modelo de riesgos (0029)', () => {
       await sql`delete from party where id = ${party}`
       await sql`delete from app_user where id = ${op}`
       await otra.end()
+    }
+  })
+
+  it('la base no guarda dos coberturas iguales ni una ubicación de otra empresa', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const c = {
+        policyId: m.poliza, endorsementId: null, kind: 'COBERTURA' as const, coverage: 'Daño eléctrico', limitAmount: 1, currency: 'USD',
+        effectiveFrom: '2026-08-17', sourceDocument: 'Póliza', sourceLocation: 'p. 1', agent: AGENTE,
+      }
+      await recordCoverage(tx, c)
+      await tx`savepoint s1`
+      await assert.rejects(recordCoverage(tx, { ...c, coverage: ' DAÑO  electrico', limitAmount: 5 }), /policy_coverage_sin_repetir/)
+      await tx`rollback to savepoint s1`
+      await recordCoverage(tx, { ...c, occurrence: 2 })
+      const ajena = await createLocation(tx, { partyId: m.otra, name: 'Ajena' })
+      await assert.rejects(recordCoverage(tx, { ...c, locationId: ajena }), /no es de un titular/)
+    })
+  })
+
+  it('dos cargas a la vez de la misma cobertura guardan una sola', async () => {
+    const otra = postgres(databaseUrl, { max: 1, prepare: false, onnotice: () => undefined })
+    let m: Mundo | null = null
+    let aseguradora = ''
+    await sql.begin(async (tx) => {
+      m = await sembrar(tx)
+      const [i] = await tx<Id[]>`select insurer_id as id from policy where id = ${m.poliza}`
+      aseguradora = i?.id ?? ''
+    })
+    const { bodega, otra: segunda, poliza, op } = m as unknown as Mundo
+    const cargar = (conexion: postgres.Sql, antes: () => Promise<void>, despues: () => Promise<void>) =>
+      conexion.begin(async (tx) => {
+        await tx`select set_config('authz.usuario_id', ${op}, true)`
+        await tx`set local role broker_app`
+        await antes()
+        const r = await loadCoverages(tx, poliza, [{
+          endorsementId: null, kind: 'COBERTURA', coverage: 'Incendio', limitAmount: 100, currency: 'USD', effectiveFrom: '2026-08-17', occurrence: 1,
+          ref: null, replacesRef: null, locationRef: null, sourceDocument: 'Póliza', sourceLocation: 'p. 1', agent: AGENTE,
+        }], { dryRun: false })
+        await despues()
+        return r
+      })
+    try {
+      let avisar = (): void => undefined
+      const guardada = new Promise<void>((listo) => {
+        avisar = listo
+      })
+      const [a, b] = await Promise.all([
+        cargar(sql, () => Promise.resolve(), async () => {
+          avisar()
+          await new Promise((listo) => setTimeout(listo, 300))
+        }),
+        cargar(otra, () => guardada, () => Promise.resolve()),
+      ])
+      assert.deepEqual([a?.saved, b?.saved, b?.rows[0]?.status], [1, 0, 'EXISTING'])
+      assert.equal(b?.rows[0]?.id, a?.rows[0]?.id)
+    } finally {
+      await otra.end()
+      // Un rol de una parte no se borra (INV-004): se sacan los triggers sólo para limpiar.
+      await sql.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`
+        for (const tabla of ['policy_coverage', 'policy_version', 'endorsement']) await tx`delete from ${tx(tabla)} where policy_id = ${poliza}`
+        await tx`delete from policy where id = ${poliza}`
+        const [org] = await tx<Id[]>`delete from insurer where id = ${aseguradora} returning organization_party_id as id`
+        const partes = [bodega, segunda, ...(org === undefined ? [] : [org.id])]
+        for (const tabla of ['party_role', 'organization_profile']) await tx`delete from ${tx(tabla)} where party_id = any(${partes})`
+        await tx`delete from party where id = any(${partes})`
+        await tx`delete from app_user where id = ${op}`
+      })
     }
   })
 })

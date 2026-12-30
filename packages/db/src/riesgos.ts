@@ -202,7 +202,12 @@ export interface NewCoverage {
   readonly sourceDocument: string
   /** Página, cláusula o anexo. */
   readonly sourceLocation: string
+  /** El ítem de ese contrato, que puede cambiar en la renovación. */
+  readonly itemNumber?: string | null
+  /** Distingue coberturas iguales que el contrato repite. Por omisión, 1. */
+  readonly occurrence?: number
   readonly agent?: string | null
+  readonly executionId?: string | null
 }
 
 export const recordCoverage = async (sql: QueryExecutor, c: NewCoverage): Promise<string> =>
@@ -210,11 +215,12 @@ export const recordCoverage = async (sql: QueryExecutor, c: NewCoverage): Promis
     await sql<Id[]>`
       insert into policy_coverage (policy_id, endorsement_id, kind, coverage, location_id, asset, limit_amount,
                                    currency, limit_basis, deductible, detail, effective_from, replaces_id,
-                                   source_document, source_location, created_by_user_id, agent)
+                                   source_document, source_location, item_number, occurrence, created_by_user_id, agent, execution_id)
       values (${c.policyId}, ${c.endorsementId}, ${c.kind}, ${c.coverage}, ${c.locationId ?? null}, ${c.asset ?? null},
               ${c.limitAmount ?? null}, ${c.currency ?? null}, ${c.limitBasis ?? null}, ${c.deductible ?? null},
               ${c.detail ?? null}, ${c.effectiveFrom}, ${c.replacesId ?? null}, ${c.sourceDocument},
-              ${c.sourceLocation}, authz.usuario(), ${c.agent ?? null})
+              ${c.sourceLocation}, ${c.itemNumber ?? null}, ${c.occurrence ?? 1}, authz.usuario(), ${c.agent ?? null},
+              ${c.executionId ?? null})
       returning id
     `,
   )
@@ -281,7 +287,10 @@ export const coverageHistory = async (sql: QueryExecutor, coverageId: string): P
 /** Una cobertura con quién la cargó y el nombre de su ubicación. */
 export interface LoadedCoverage extends Coverage {
   readonly locationName: string | null
+  readonly itemNumber: string | null
+  readonly occurrence: number
   readonly agent: string | null
+  readonly executionId: string | null
   /** El integrante del equipo con cuya cuenta se cargó. */
   readonly loadedBy: string | null
   readonly loadedAt: Date
@@ -325,6 +334,7 @@ export const readCoverages = async (
            c.limit_basis as "limitBasis", c.deductible, c.detail, c.effective_from::text as "effectiveFrom",
            c.replaces_id as "replacesId", c.source_document as "sourceDocument",
            c.source_location as "sourceLocation", c.confirmed_at is not null as confirmed,
+           c.item_number as "itemNumber", c.occurrence, c.execution_id as "executionId",
            c.agent, authz.nombre_integrante(c.created_by_user_id) as "loadedBy", c.created_at as "loadedAt"
     from ${filas} c
     left join endorsement e on e.id = c.endorsement_id

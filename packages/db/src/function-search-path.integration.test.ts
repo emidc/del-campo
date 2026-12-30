@@ -416,10 +416,12 @@ describe('T-0023 — catálogo: toda función propia fija su search_path', () =>
         'eliminar_contacto(uuid)',
         'eliminar_poliza(uuid)',
         'eliminar_tarea(uuid)',
+        'cobertura_comparable(text)',
         'coberturas_a_fecha(uuid,date)',
         'policy_number_canonical(text,text)',
         'policy_number_normalize()',
         'policy_coverage_reemplazo_posterior()',
+        'policy_coverage_ubicacion_del_titular()',
         'risk_conclusion_poliza_del_cliente()',
         'communication.hilos_del_cliente_eliminado()',
       ].includes(firma)
@@ -435,7 +437,7 @@ describe('T-0023 — catálogo: toda función propia fija su search_path', () =>
     // Las funciones de predicado de `authz` (0007, T-0035) son SECURITY DEFINER y fijan un
     // search_path vacío, más estricto: califican cada nombre (D-0022, condición 4).
     for (const fila of antes) {
-      const estricta = fila.firma.startsWith('authz.') || ['bloqueos_de_contacto(uuid)', 'eliminar_contacto(uuid)', 'eliminar_poliza(uuid)', 'eliminar_tarea(uuid)', 'coberturas_a_fecha(uuid,date)', 'communication.hilos_del_cliente_eliminado()'].includes(
+      const estricta = fila.firma.startsWith('authz.') || ['bloqueos_de_contacto(uuid)', 'eliminar_contacto(uuid)', 'eliminar_poliza(uuid)', 'eliminar_tarea(uuid)', 'cobertura_comparable(text)', 'coberturas_a_fecha(uuid,date)', 'communication.hilos_del_cliente_eliminado()'].includes(
         fila.firma,
       )
       const esperado = estricta ? ['search_path=""'] : ['search_path=public, pg_temp']
