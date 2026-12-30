@@ -14,6 +14,8 @@ import type {
   CoverageKind,
   CoverageRequest,
   CoverageRowStatus,
+  CoverageVoid,
+  CoverageVoidPlan,
   FactSource,
   FactStatus,
   FindingAspect,
@@ -270,8 +272,9 @@ const leerCoberturas: Herramienta<ContextoRiesgos> = {
     'Lee las coberturas, sublímites, condiciones y exclusiones que rigen en una póliza a una fecha (hoy si no se indica), ' +
     'con el endoso, el documento y la página o cláusula de donde sale cada valor, quién lo cargó y si una persona del equipo lo confirmó. ' +
     'Si la póliza no existe o la cuenta no puede leerla, da error. alcance.cargadas_en_total cuenta todas las filas de la póliza, también las ' +
-    'reemplazadas y las que no rigen ese día: con cero, no hay nada cargado. Una póliza que todavía no empezó se lee con su inicio de vigencia ' +
-    'en "fecha". Con historial en true devuelve además todas las filas, para reconstruir la emisión y cada cambio.',
+    'reemplazadas, las bajas y las que no rigen ese día: con cero, no hay nada cargado. Una póliza que todavía no empezó se lee con su inicio de vigencia ' +
+    'en "fecha". Con historial en true devuelve además todas las filas, para reconstruir la emisión y cada cambio: isRemoval es una baja ' +
+    'contractual y voidedAt, una fila cargada por error que no rigió nunca.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
@@ -302,6 +305,7 @@ const leerCoberturas: Herramienta<ContextoRiesgos> = {
       alcance: {
         acceso_comprobado: true,
         cargadas_en_total: lectura.total,
+        anuladas_por_error: lectura.voided,
         rigen_en_la_fecha: lectura.inForce.length,
         aclaracion: ACLARACION,
       },
@@ -586,6 +590,13 @@ const ESTADO_DE_FILA: Readonly<Record<CoverageRowStatus, string>> = {
   MISSING_REFERENCE: 'REFERENCIA_FALTANTE',
 }
 
+const ESTADO_DE_ANULACION: Readonly<Record<CoverageVoidPlan['status'], string>> = {
+  TO_VOID: 'ANULADA',
+  ALREADY_VOIDED: 'YA_ANULADA',
+  CONFLICT: 'CONFLICTO',
+  MISSING_REFERENCE: 'REFERENCIA_FALTANTE',
+}
+
 const repeticion = (a: Args): number => {
   const valor = a.repeticion
   if (valor === undefined || valor === null) return 1
@@ -601,6 +612,10 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
     'la que cambia (leer_coberturas_poliza da los ids), o con reemplaza_ref si está en la misma llamada. Una exclusión sólo se registra si está ' +
     'escrita en la póliza. Si la póliza renueva a otra, usar los mismos nombres de cobertura, bien y ubicación que la anterior (leerla primero): ' +
     'Broker OS las compara para controlar la póliza nueva antes de enviarla. ' +
+    'Una baja contractual (el endoso elimina una cobertura, una ubicación o un bien) va en "bajas", una por cada cobertura que termina, con la fecha ' +
+    'de efecto y su documento: antes de esa fecha la cobertura rigió. Un error de carga va en "anulaciones", con el motivo: la fila no cuenta en ' +
+    'ninguna fecha y lo que reemplazaba vuelve a regir; si corresponde, mandar la correcta en la misma llamada. Nunca usar una baja para corregir un error ni un importe cero ' +
+    'para una baja. ' +
     'Se puede repetir: guarda sólo lo que falta. Ante una respuesta incierta, mandar otra vez la misma llamada. Cada fila vuelve con su ' +
     'estado: NUEVA, EXISTENTE, EXISTENTE_CON_OTRA_REFERENCIA (cambió el documento o la página), DIFERENCIA_CONTRACTUAL (cambió el detalle: no se ' +
     'guarda y la revisa una persona), CONFLICTO o REFERENCIA_FALTANTE. Con un conflicto o una referencia faltante no se guarda ninguna. Sólo con conciliada en ' +
@@ -636,12 +651,38 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
             reemplaza_ref: { type: 'string', description: 'La ref de la fila de esta llamada que reemplaza' },
             documento: { type: 'string' },
             pagina_o_clausula: { type: 'string' },
+            aunque_anulada: { type: 'boolean', description: 'true sólo si una persona confirmó que una igual se anuló por equivocación' },
           },
           required: ['tipo', 'cobertura', 'rige_desde', 'documento', 'pagina_o_clausula'],
         },
       },
+      bajas: {
+        type: 'array',
+        description: 'Coberturas que un documento del contrato termina',
+        items: {
+          type: 'object',
+          properties: {
+            reemplaza_id: { type: 'string', description: 'La cobertura que termina' },
+            reemplaza_ref: { type: 'string', description: 'O la ref de una fila de esta llamada' },
+            rige_desde: { type: 'string', description: 'AAAA-MM-DD, desde cuándo deja de regir' },
+            detalle: { type: 'string' },
+            documento: { type: 'string' },
+            pagina_o_clausula: { type: 'string' },
+          },
+          required: ['rige_desde', 'documento', 'pagina_o_clausula'],
+        },
+      },
+      anulaciones: {
+        type: 'array',
+        description: 'Filas que se cargaron por error y nunca rigieron',
+        items: {
+          type: 'object',
+          properties: { cobertura_id: { type: 'string' }, motivo: { type: 'string', description: 'Qué estaba mal' } },
+          required: ['cobertura_id', 'motivo'],
+        },
+      },
     },
-    required: ['poliza_id', 'coberturas'],
+    required: ['poliza_id'],
     additionalProperties: false,
   },
   ejecutar: async (contexto, a) => {
@@ -651,7 +692,8 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
     const firma = firmaDeCarga(a)
     const ejecucion = opcional(a, 'ejecucion_id', 120)
     const refs = new Set<string>()
-    const coberturas: CoverageRequest[] = lista(a, 'coberturas', 200).map((c, i) =>
+    const vienen = (campo: string): readonly Args[] => (Array.isArray(a[campo]) && a[campo].length === 0 ? [] : a[campo] === undefined || a[campo] === null ? [] : lista(a, campo, 200))
+    const altas: CoverageRequest[] = vienen('coberturas').map((c, i) =>
       enElemento('coberturas', i, () => {
         const desde = fecha(c, 'rige_desde')
         if (desde === null) throw new ErrorDeHerramienta('Falta "rige_desde".')
@@ -681,6 +723,7 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
           sourceLocation: requerido(c, 'pagina_o_clausula', 200),
           agent: firma,
           executionId: ejecucion,
+          evenIfVoided: siNo(c, 'aunque_anulada'),
         }
         if (fila.locationRef !== null && !comprobar) throw new ErrorDeHerramienta('"ubicacion_ref" sólo sirve con solo_comprobar: crear la ubicación y mandar ubicacion_id.')
         if (fila.locationRef !== null && fila.locationId !== null) throw new ErrorDeHerramienta('Mandar "ubicacion_id" o "ubicacion_ref", no las dos.')
@@ -690,27 +733,68 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
         return fila
       }),
     )
-    const carga = await correr(contexto, (tx) => loadCoverages(tx, poliza, coberturas, { dryRun: comprobar }))
+    const bajas: CoverageRequest[] = vienen('bajas').map((c, i) =>
+      enElemento('bajas', i, () => {
+        const desde = fecha(c, 'rige_desde')
+        if (desde === null) throw new ErrorDeHerramienta('Falta "rige_desde".')
+        const fila = { replacesId: idOpcional(c, 'reemplaza_id')?.toLowerCase() ?? null, replacesRef: opcional(c, 'reemplaza_ref', 100) }
+        if ((fila.replacesId === null) === (fila.replacesRef === null)) throw new ErrorDeHerramienta('Una baja va con "reemplaza_id" o "reemplaza_ref": la cobertura que termina.')
+        return {
+          ...fila,
+          isRemoval: true,
+          endorsementId: endoso,
+          // Qué cobertura es lo dice la que termina.
+          kind: 'COBERTURA',
+          coverage: '',
+          locationId: null,
+          locationRef: null,
+          detail: opcional(c, 'detalle', 2000),
+          occurrence: 1,
+          effectiveFrom: desde,
+          ref: null,
+          sourceDocument: requerido(c, 'documento', 300),
+          sourceLocation: requerido(c, 'pagina_o_clausula', 200),
+          agent: firma,
+          executionId: ejecucion,
+        }
+      }),
+    )
+    const anulaciones: CoverageVoid[] = vienen('anulaciones').map((c, i) =>
+      enElemento('anulaciones', i, () => ({ coverageId: id(c, 'cobertura_id').toLowerCase(), reason: requerido(c, 'motivo', 500) })),
+    )
+    if (new Set(anulaciones.map((v) => v.coverageId)).size < anulaciones.length) throw new ErrorDeHerramienta('"anulaciones" repite una cobertura.')
+    const coberturas = [...altas, ...bajas]
+    if (coberturas.length + anulaciones.length === 0) throw new ErrorDeHerramienta('Mandar "coberturas", "bajas" o "anulaciones".')
+    if (coberturas.length + anulaciones.length > 200) throw new ErrorDeHerramienta('Hasta 200 filas por llamada, sumando coberturas, bajas y anulaciones.')
+    const opciones = { dryRun: comprobar, voids: anulaciones, signature: { agent: firma, executionId: ejecucion } }
+    const carga = await correr(contexto, (tx) => loadCoverages(tx, poliza, coberturas, opciones))
     if (carga === null) throw new ErrorDeHerramienta(SIN_ACCESO_A_POLIZA)
     const cuantas = (...estados: CoverageRowStatus[]): number => carga.rows.filter((r) => estados.includes(r.status)).length
     const pendientes = [...new Set(coberturas.flatMap((c) => (c.locationRef === null ? [] : [c.locationRef])))]
-    const porResolver = cuantas('CONTRACT_DIFFERENCE', 'CONFLICT', 'MISSING_REFERENCE')
-    const frena = cuantas('CONFLICT', 'MISSING_REFERENCE') > 0
+    const anular = (...estados: CoverageVoidPlan['status'][]): number => carga.voids.filter((v) => estados.includes(v.status)).length
+    const frenan = cuantas('CONFLICT', 'MISSING_REFERENCE') + anular('CONFLICT', 'MISSING_REFERENCE')
+    const porResolver = cuantas('CONTRACT_DIFFERENCE') + frenan
+    const frena = frenan > 0
+    const anuladas = comprobar || frena ? 0 : anular('TO_VOID')
     const respuesta = {
-      conciliada: porResolver === 0 && (!comprobar || cuantas('NEW') === 0),
+      conciliada: porResolver === 0 && (!comprobar || cuantas('NEW') + anular('TO_VOID') === 0),
       guardadas: carga.saved,
+      anuladas,
       resumen: {
         nuevas: cuantas('NEW'),
         existentes: cuantas('EXISTING', 'OTHER_REFERENCE'),
         con_otra_referencia: cuantas('OTHER_REFERENCE'),
         diferencias_contractuales: cuantas('CONTRACT_DIFFERENCE'),
-        conflictos: cuantas('CONFLICT'),
-        referencias_faltantes: cuantas('MISSING_REFERENCE'),
+        conflictos: cuantas('CONFLICT') + anular('CONFLICT'),
+        referencias_faltantes: cuantas('MISSING_REFERENCE') + anular('MISSING_REFERENCE'),
+        anulaciones: anular('TO_VOID'),
         ubicaciones_pendientes: pendientes.length,
       },
       ubicaciones_pendientes: pendientes,
       filas: carga.rows.map((r, i) => ({
-        indice: i,
+        // Primero las de "coberturas" y después las de "bajas".
+        tipo_de_fila: coberturas[i]?.isRemoval === true ? 'BAJA' : 'COBERTURA',
+        indice: i < altas.length ? i : i - altas.length,
         ref: coberturas[i]?.ref ?? null,
         estado: ESTADO_DE_FILA[r.status],
         cobertura_id: r.id,
@@ -720,13 +804,18 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
         motivo: r.reason,
         diferencias: r.differences.map((d) => ({ campo: d.field, existente: d.existing, pedido: d.requested })),
       })),
+      anulaciones: carga.voids.map((v) => ({
+        cobertura_id: v.coverageId,
+        estado: v.status === 'TO_VOID' && anuladas === 0 ? 'A_ANULAR' : ESTADO_DE_ANULACION[v.status],
+        motivo: v.reason,
+      })),
       // Una por fila, en orden; null si esa fila no quedó resuelta.
       cobertura_ids: carga.rows.map((r) => r.id),
     }
     if (comprobar) return { respuesta, resultado: 'EXISTING', soloComprobado: true }
     return {
       respuesta,
-      resultado: carga.saved > 0 ? 'CREATED' : porResolver > 0 ? 'CONFLICT' : 'EXISTING',
+      resultado: carga.saved + anuladas > 0 ? 'CREATED' : porResolver > 0 ? 'CONFLICT' : 'EXISTING',
       polizaId: poliza,
       advertencias: [
         ...metadatosFaltantes(a),
@@ -877,10 +966,10 @@ const verEvidencia = async (
     } else if ('policyCoverageId' in e) {
       const [c] = await tx<{ kind: CoverageKind; policyId: string }[]>`
         select c.kind, c.policy_id as "policyId" from policy_coverage c
-        where c.id = ${e.policyCoverageId}
+        where c.id = ${e.policyCoverageId} and c.voided_at is null and not c.is_removal
           and exists (select 1 from policy_version v where v.policy_id = c.policy_id and v.holder_party_id = ${empresa})
       `
-      if (c === undefined) throw new ErrorDeHerramienta('Una cobertura citada no existe o no es de una póliza de esa empresa.')
+      if (c === undefined) throw new ErrorDeHerramienta('Una cobertura citada no existe, está anulada o no es de una póliza de esa empresa.')
       if (poliza !== null && c.policyId !== poliza) throw new ErrorDeHerramienta('Una cobertura citada es de otra póliza que la de la conclusión.')
       vistas.push({ tipo: 'cobertura', tipoCobertura: c.kind })
     } else if ('surveyFindingId' in e) {

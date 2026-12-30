@@ -420,6 +420,7 @@ describe('T-0023 — catálogo: toda función propia fija su search_path', () =>
         'coberturas_a_fecha(uuid,date)',
         'policy_number_canonical(text,text)',
         'policy_number_normalize()',
+        'policy_coverage_anulacion()',
         'policy_coverage_reemplazo_posterior()',
         'policy_coverage_ubicacion_del_titular()',
         'risk_conclusion_poliza_del_cliente()',
