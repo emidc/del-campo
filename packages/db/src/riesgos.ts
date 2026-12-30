@@ -46,6 +46,64 @@ export const createLocation = async (sql: QueryExecutor, l: NewLocation): Promis
     `,
   )
 
+/** Para comparar nombres y domicilios: sin mayúsculas, tildes, puntuación ni espacios de más. */
+const comparable = (t: string | null | undefined): string =>
+  (t ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+
+export type LocationMatch =
+  | { readonly kind: 'existing'; readonly location: Location }
+  | { readonly kind: 'ambiguous'; readonly candidates: readonly Location[] }
+  | { readonly kind: 'new' }
+
+/**
+ * Si la ubicación ya está entre las de la empresa. Es la misma sólo si coinciden nombre,
+ * domicilio y localidad, y la provincia no se contradice. Con el mismo nombre o el mismo
+ * domicilio y sin esa evidencia, es ambigua: la elige una persona.
+ *
+ * `distinct`: una persona ya dijo que es otra. Igual necesita domicilio y localidad, que son
+ * lo que la distingue y lo que evita crearla dos veces en un reintento.
+ */
+export const matchLocation = (l: NewLocation, existing: readonly Location[], distinct: boolean): LocationMatch => {
+  const [nombre, domicilio, localidad, provincia] = [l.name, l.address, l.locality, l.province].map(comparable) as [string, string, string, string]
+  const mismoDomicilio = (e: Location): boolean => {
+    const suya = comparable(e.province)
+    return (
+      domicilio !== '' && localidad !== '' && comparable(e.address) === domicilio && comparable(e.locality) === localidad &&
+      (provincia === '' || suya === '' || provincia === suya)
+    )
+  }
+  const candidatas = existing.filter((e) => comparable(e.name) === nombre || mismoDomicilio(e))
+  const iguales = candidatas.filter((e) => comparable(e.name) === nombre && mismoDomicilio(e))
+  const [igual] = iguales
+  if (igual !== undefined && iguales.length === 1) return { kind: 'existing', location: igual }
+  if (candidatas.length === 0) return { kind: 'new' }
+  return distinct && iguales.length === 0 && domicilio !== '' && localidad !== '' ? { kind: 'new' } : { kind: 'ambiguous', candidates: candidatas }
+}
+
+export type LocationRegistration =
+  | { readonly kind: 'created'; readonly id: string }
+  | Exclude<LocationMatch, { readonly kind: 'new' }>
+  /** Sólo con `dryRun`: se crearía. */
+  | { readonly kind: 'new' }
+  | { readonly kind: 'not_found' }
+
+/** Registra la ubicación si no está. Bloquea la empresa: de dos pedidos a la vez, el segundo ve lo que creó el primero. */
+export const registerLocation = async (
+  sql: QueryExecutor,
+  l: NewLocation,
+  { distinct = false, dryRun = false }: { readonly distinct?: boolean; readonly dryRun?: boolean } = {},
+): Promise<LocationRegistration> => {
+  if (!(await canReadRisks(sql, l.partyId))) return { kind: 'not_found' }
+  if (!dryRun) await sql`select 1 from party where id = ${l.partyId} for no key update`
+  const match = matchLocation(l, await listLocations(sql, l.partyId), distinct)
+  return match.kind !== 'new' || dryRun ? match : { kind: 'created', id: await createLocation(sql, l) }
+}
+
 export interface NewFact {
   readonly partyId: string
   /** null: vale para toda la empresa. */
@@ -219,6 +277,71 @@ export const coverageHistory = async (sql: QueryExecutor, coverageId: string): P
     left join endorsement e on e.id = c.endorsement_id
     order by c.paso
   `
+
+/** Una cobertura con quién la cargó y el nombre de su ubicación. */
+export interface LoadedCoverage extends Coverage {
+  readonly locationName: string | null
+  readonly agent: string | null
+  /** El integrante del equipo con cuya cuenta se cargó. */
+  readonly loadedBy: string | null
+  readonly loadedAt: Date
+}
+
+export interface CoverageReading {
+  readonly policyId: string
+  readonly policyNumber: string
+  readonly holderPartyId: string
+  readonly holderName: string | null
+  readonly termStartDate: string
+  readonly termEndDate: string
+  /** Todas las filas de la póliza, también las reemplazadas y las que todavía no rigen. */
+  readonly total: number
+  readonly inForce: readonly LoadedCoverage[]
+  /** Todas las filas, por fecha de efecto y de carga; `null` si no se pidieron. */
+  readonly history: readonly LoadedCoverage[] | null
+}
+
+/** Las coberturas de una póliza, o `null` si no existe o quien mira no puede leerlas: una lista vacía es que no hay. */
+export const readCoverages = async (
+  sql: QueryExecutor,
+  policyId: string,
+  date: string,
+  withHistory: boolean,
+): Promise<CoverageReading | null> => {
+  const [poliza] = await sql<Omit<CoverageReading, 'inForce' | 'history'>[]>`
+    select p.id as "policyId", p.policy_number as "policyNumber", v.holder_party_id as "holderPartyId",
+      t.display_name_cache as "holderName", v.term_start_date::text as "termStartDate", v.term_end_date::text as "termEndDate",
+      (select count(*)::int from policy_coverage c where c.policy_id = p.id) as total
+    from policy p
+    join policy_version v on v.policy_id = p.id
+    left join party t on t.id = v.holder_party_id
+    where p.id = ${policyId} and authz.es_admin() and authz.ve_poliza(p.id)
+    order by (v.effective_to is null) desc, v.version_number desc
+    limit 1`
+  if (poliza === undefined) return null
+  const leer = (filas: postgres.PendingQuery<postgres.Row[]>) => sql<LoadedCoverage[]>`
+    select c.id, c.endorsement_id as "endorsementId", e.number as "endorsementNumber", c.kind, c.coverage,
+           c.location_id as "locationId", l.name as "locationName", c.asset, c.limit_amount::text as "limitAmount", c.currency,
+           c.limit_basis as "limitBasis", c.deductible, c.detail, c.effective_from::text as "effectiveFrom",
+           c.replaces_id as "replacesId", c.source_document as "sourceDocument",
+           c.source_location as "sourceLocation", c.confirmed_at is not null as confirmed,
+           c.agent, authz.nombre_integrante(c.created_by_user_id) as "loadedBy", c.created_at as "loadedAt"
+    from ${filas} c
+    left join endorsement e on e.id = c.endorsement_id
+    left join client_location l on l.id = c.location_id
+    order by c.effective_from, c.created_at, c.id`
+  return {
+    ...poliza,
+    inForce: await leer(sql`coberturas_a_fecha(${policyId}, ${date})`),
+    history: withHistory ? await leer(sql`(select * from policy_coverage where policy_id = ${policyId})`) : null,
+  }
+}
+
+/** Si quien mira puede leer los riesgos de ese cliente. */
+export const canReadRisks = async (sql: QueryExecutor, partyId: string): Promise<boolean> => {
+  const filas = await sql`select 1 from party where id = ${partyId} and authz.es_admin() and authz.ve_cliente(id)`
+  return filas.length === 1
+}
 
 // ── Relevamientos ───────────────────────────────────────────────────────────
 
