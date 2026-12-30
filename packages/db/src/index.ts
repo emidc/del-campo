@@ -362,6 +362,8 @@ export {
   isPolicyField,
   nextEndorsementNumber,
   parseAmount,
+  findWronglyExpired,
+  reactivateWronglyExpired,
   registerRebilling,
   renewPolicy,
   createPolicy,

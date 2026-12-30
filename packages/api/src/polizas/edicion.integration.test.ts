@@ -5,7 +5,15 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
 
-import { expirePolicies, getPartyOverview, getPolicyDetail, todayInMendoza } from '@del-campo/db'
+import {
+  expirePolicies,
+  findWronglyExpired,
+  getPartyOverview,
+  getPolicyDetail,
+  reactivateWronglyExpired,
+  registerRebilling,
+  todayInMendoza,
+} from '@del-campo/db'
 import postgres from 'postgres'
 
 import {
@@ -184,6 +192,64 @@ describe('vencimiento automático', () => {
       const cuerpo = (await respuesta.json()) as { hoy: string; vencidas: number }
       assert.equal(cuerpo.hoy, '2026-11-08')
       assert.ok(cuerpo.vencidas >= 1)
+    })
+  })
+})
+
+describe('estado al registrar un endoso', () => {
+  const HOY = '2026-12-10'
+  const endoso = (poliza: string, fin: string) => ({
+    ...terminos,
+    termStartDate: '2026-11-08',
+    termEndDate: fin,
+    policyId: poliza,
+    effectiveFrom: '2026-11-08',
+    endorsementNumber: 1,
+  })
+
+  it('una póliza ya vencida vuelve a Vigente si el endoso extiende la vigencia', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await expirePolicies(tx, HOY)
+      assert.equal(await estadoAbierto(tx, m.poliza), 'EXPIRED')
+      assert.equal((await registerRebilling(tx, endoso(m.poliza, '2027-01-08'), HOY)).kind, 'ok')
+      assert.equal(await estadoAbierto(tx, m.poliza), 'ACTIVE')
+    })
+  })
+
+  it('queda Vencida si el nuevo fin ya llegó, y las cerradas conservan su estado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await registerRebilling(tx, endoso(m.poliza, HOY), HOY)
+      assert.equal(await estadoAbierto(tx, m.poliza), 'EXPIRED')
+      for (const estado of ['CANCELLED', 'RENEWED', 'NOT_RENEWED']) {
+        const p = await nuevaPoliza(tx, m.aseguradora, m.ana, `SIN-${estado}`, '2026-11-08', estado)
+        assert.equal((await registerRebilling(tx, endoso(p, '2027-01-08'), HOY)).kind, 'ok')
+        assert.equal(await estadoAbierto(tx, p), estado)
+      }
+    })
+  })
+
+  it('encuentra y corrige sólo las que un endoso dejó Vencidas por error', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`select set_config('authz.usuario_id', ${m.usuario}, true)`
+      await registerRebilling(tx, endoso(m.poliza, '2027-01-08'), HOY)
+      await tx`update policy_version set status = 'EXPIRED' where policy_id = ${m.poliza} and effective_to is null`
+      // Vencida con fin futuro, pero sin endoso de Broker OS: no es este error.
+      const ajena = await nuevaPoliza(tx, m.aseguradora, m.ana, 'SIN-AJENA', '2027-01-08', 'EXPIRED')
+
+      const propias = async () =>
+        (await findWronglyExpired(tx, HOY)).filter((p) => p.policyId === m.poliza || p.policyId === ajena)
+      const lista = await propias()
+      assert.deepEqual(lista.map((p) => p.policyNumber), ['SIN-0001'])
+      await reactivateWronglyExpired(tx, lista)
+      assert.equal(await estadoAbierto(tx, m.poliza), 'ACTIVE')
+      assert.equal(await estadoAbierto(tx, ajena), 'EXPIRED')
+      assert.equal((await propias()).length, 0)
+      const [auditoria] = await tx`
+        select actor_user_id from audit_event where action = 'policy.reactivate' and object_id = ${m.poliza}`
+      assert.equal(auditoria?.actor_user_id, m.usuario)
     })
   })
 })

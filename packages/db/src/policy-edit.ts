@@ -90,6 +90,16 @@ export const expirePolicies = async (sql: QueryExecutor, today: string): Promise
 export const effectiveStatus = (status: string | null, termEndDate: string, today: string): string | null =>
   status === POLICY_STATUS.vigente && termEndDate <= today ? POLICY_STATUS.vencida : status
 
+const CERRADAS: ReadonlySet<string> = new Set([POLICY_STATUS.renovada, POLICY_STATUS.anulada, POLICY_STATUS.noSeRenueva])
+
+/**
+ * El estado de la versión que abre un endoso: una Renovada, Anulada o No se renueva lo
+ * conserva; las demás quedan Vigentes o Vencidas según el nuevo fin de vigencia. Copiar el
+ * anterior dejaba Vencida a una póliza refacturada después de su vencimiento.
+ */
+const statusAfterEndorsement = (previous: string | null, termEndDate: string, today: string): string =>
+  previous !== null && CERRADAS.has(previous) ? previous : termEndDate > today ? POLICY_STATUS.vigente : POLICY_STATUS.vencida
+
 /** Las pólizas vigentes hoy: su versión actual está Vigente y no llegó a su fin de vigencia. */
 export const inForce = <T extends { readonly currentVersion: { readonly status: string | null; readonly termEndDate: string } | null }>(
   policies: readonly T[],
@@ -607,7 +617,11 @@ const numeroDeEndosoUsado = async (sql: QueryExecutor, policyId: string, numero:
  * bloqueo de la póliza ordena a dos personas que guardan a la vez: la segunda ve que el
  * número ya se usó y recibe el siguiente.
  */
-export const registerRebilling = async (sql: QueryExecutor, input: RebillingInput): Promise<RebillingResult> => {
+export const registerRebilling = async (
+  sql: QueryExecutor,
+  input: RebillingInput,
+  today: string = todayInMendoza(),
+): Promise<RebillingResult> => {
   const terms = cleanTerms(input)
   if (typeof terms === 'string') return { kind: 'invalid', message: terms }
   if (!isDate(input.effectiveFrom)) return { kind: 'invalid', message: 'Falta la fecha desde la que rige el endoso.' }
@@ -654,7 +668,8 @@ export const registerRebilling = async (sql: QueryExecutor, input: RebillingInpu
     ) values (
       ${poliza.id}, ${(maximo?.n ?? anterior.version_number) + 1}, ${input.effectiveFrom}::date, null,
       ${anterior.holder_party_id}, ${terms.riskType}, ${terms.termStartDate}::date, ${terms.termEndDate}::date,
-      ${terms.renewalMode}, ${terms.premium}::numeric, ${terms.currency}, ${anterior.status}, ${endoso.id},
+      ${terms.renewalMode}, ${terms.premium}::numeric, ${terms.currency},
+      ${statusAfterEndorsement(anterior.status, terms.termEndDate, today)}, ${endoso.id},
       ${terms.producer}, ${terms.totalPremium}::numeric, ${terms.sumInsured}::numeric, ${terms.paymentMethod},
       'BrokerOS.refacturacion', ${endoso.id}
     )`
@@ -665,6 +680,39 @@ export const registerRebilling = async (sql: QueryExecutor, input: RebillingInpu
   if (hasInstallments(terms.paymentMethod, terms.riskType))
     await addMissingInstallments(sql, poliza.id, { start: terms.termStartDate, end: terms.termEndDate })
   return { kind: 'ok', endorsementNumber: numero }
+}
+
+export interface WronglyExpired {
+  readonly versionId: string
+  readonly policyId: string
+  readonly policyNumber: string
+  readonly insurer: string
+  readonly termEndDate: string
+}
+
+/**
+ * Las pólizas que un endoso registrado en Broker OS dejó Vencidas aunque su fin de vigencia
+ * es futuro, porque copiaba el estado anterior. Las que tienen una sucesora no entran.
+ */
+export const findWronglyExpired = async (sql: QueryExecutor, today: string): Promise<WronglyExpired[]> =>
+  sql<WronglyExpired[]>`
+    select v.id as "versionId", p.id as "policyId", p.policy_number as "policyNumber", i.canonical_name as insurer,
+      to_char(v.term_end_date, 'YYYY-MM-DD') as "termEndDate"
+    from policy_version v join policy p on p.id = v.policy_id join insurer i on i.id = p.insurer_id
+    where v.effective_to is null and v.status = ${POLICY_STATUS.vencida} and v.term_end_date > ${today}::date
+      and v.source_event_type = 'BrokerOS.refacturacion'
+      and not exists (select 1 from policy s where s.renewed_from_policy_id = p.id)
+    order by v.term_end_date, p.policy_number
+    for update of v`
+
+/** Pasa a Vigente las pólizas de `findWronglyExpired`, con constancia de quién lo hizo. */
+export const reactivateWronglyExpired = async (sql: QueryExecutor, policies: readonly WronglyExpired[]): Promise<void> => {
+  for (const p of policies) {
+    await sql`update policy_version set status = ${POLICY_STATUS.vigente} where id = ${p.versionId}`
+    await sql`
+      insert into audit_event (actor_user_id, origin, action, object_type, object_id, outcome)
+      values (authz.usuario(), 'app', 'policy.reactivate', 'policy', ${p.policyId}, 'ok')`
+  }
 }
 
 export interface EndorsementEdit {
