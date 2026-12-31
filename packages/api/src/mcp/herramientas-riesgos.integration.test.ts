@@ -91,7 +91,7 @@ const herramienta = (nombre: string) => {
 }
 
 const llamar = async <T = Record<string, unknown>>(tx: postgres.TransactionSql, nombre: string, argumentos: Record<string, unknown>): Promise<T> => {
-  const contexto: ContextoRiesgos = { principal: quien, conexion: tx }
+  const contexto: ContextoRiesgos = { principal: quien, conexion: tx, aplicacion: { connection: 'TOKEN', connectedApp: null } }
   // Como lo recibe el agente: en JSON.
   return JSON.parse(JSON.stringify(await herramienta(nombre).ejecutar(contexto, argumentos))) as T
 }
@@ -307,6 +307,116 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
       assert.equal(a01.fields.fecha_objetivo, '2027-01-15')
       assert.equal(a01.fields.estado, 'Pendiente')
       assert.ok(a01.statusSince !== null)
+    })
+  })
+
+  const NADIE = '00000000-0000-4000-8000-000000000001'
+  const fila = { tipo: 'COBERTURA', cobertura: 'Incendio', monto: 100, moneda: 'USD', rige_desde: '2026-08-17', documento: 'Póliza', pagina_o_clausula: 'p. 1' }
+  const DOT = { agente: 'Dot', skill: 'coberturas-del-campo', version_skill: 'V0.1.0', aprobado_por: 'Manuel', ejecucion_id: 'corrida-1', documento_origen: 'archivo-sintetico-1' }
+
+  interface Lectura {
+    readonly poliza: { readonly numero: string; readonly inicio_vigencia: string; readonly fecha_en_vigencia: boolean }
+    readonly alcance: { readonly acceso_comprobado: boolean; readonly cargadas_en_total: number; readonly rigen_en_la_fecha: number }
+    readonly coberturas: readonly { readonly coverage: string; readonly limitAmount: string; readonly agent: string; readonly loadedBy: string }[]
+    readonly historial?: readonly { readonly limitAmount: string }[]
+  }
+
+  it('una lista vacía es que no hay nada; sin acceso o sin póliza es un error', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await rechaza(llamar(tx, 'leer_coberturas_poliza', { poliza_id: NADIE }), /No existe una póliza/)
+      await rechaza(llamar(tx, 'leer_riesgos_empresa', { cliente_id: NADIE }), /No existe un cliente/)
+      await rechaza(llamar(tx, 'registrar_coberturas', { poliza_id: NADIE, coberturas: [fila] }), /No existe una póliza/)
+      await rechaza(llamar(tx, 'registrar_ubicacion', { cliente_id: NADIE, nombre: 'Planta' }), /No existe un cliente/)
+
+      const vacia = await llamar<Lectura>(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza, fecha: '2026-09-01' })
+      assert.equal(vacia.poliza.numero, 'SINT-TRO-1')
+      assert.deepEqual([vacia.alcance.acceso_comprobado, vacia.alcance.cargadas_en_total, vacia.coberturas.length], [true, 0, 0])
+
+      // Un usuario que no es del equipo no recibe una lista vacía.
+      await tx`update app_user set role = 'REVISOR' where email = ${'sub-agente@sintetico.test'}`
+      await rechaza(llamar(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza }), /no puede leer/)
+    })
+  })
+
+  it('una póliza que no empezó informa lo cargado, y el historial trae lo reemplazado', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const { cobertura_ids: [base] } = await llamar<{ cobertura_ids: string[] }>(tx, 'registrar_coberturas', { ...DOT, poliza_id: m.poliza, coberturas: [fila] })
+      const antes = await llamar<Lectura>(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza, fecha: '2026-08-01' })
+      assert.deepEqual([antes.poliza.fecha_en_vigencia, antes.alcance.cargadas_en_total, antes.alcance.rigen_en_la_fecha], [false, 1, 0])
+      assert.equal(antes.historial, undefined)
+
+      // Un endoso con efecto desde el inicio reemplaza el mismo día.
+      await llamar(tx, 'registrar_coberturas', { ...DOT, poliza_id: m.poliza, coberturas: [{ ...fila, monto: 200, documento: 'Endoso 1', reemplaza_id: base }] })
+      const inicio = await llamar<Lectura>(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza, fecha: '2026-08-17', historial: true })
+      assert.deepEqual(inicio.coberturas.map((c) => [c.limitAmount, c.agent, c.loadedBy]), [['200', 'dot@0.1.0', 'Manu']])
+      assert.deepEqual(inicio.historial?.map((c) => c.limitAmount), ['100', '200'])
+      await rechaza(
+        llamar(tx, 'registrar_coberturas', { ...DOT, poliza_id: m.poliza, coberturas: [{ ...fila, monto: 300, reemplaza_id: base }] }),
+        /ya fue reemplazada/,
+      )
+    })
+  })
+
+  it('la carga queda en el registro de agentes, y el agente de riesgos sigue sin declarar nada', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const deDot = await llamar<{ advertencias: unknown[] }>(tx, 'registrar_coberturas', { ...DOT, poliza_id: m.poliza, coberturas: [fila] })
+      assert.deepEqual(deDot.advertencias, [])
+      const deRiesgos = await llamar<{ cobertura_ids: string[]; advertencias: { codigo: string }[] }>(tx, 'registrar_coberturas', { poliza_id: m.poliza, coberturas: [{ ...fila, cobertura: 'Robo' }] })
+      assert.equal(deRiesgos.cobertura_ids.length, 1)
+      assert.deepEqual(deRiesgos.advertencias.map((x) => x.codigo), ['METADATOS_FALTANTES'])
+      const operaciones = await tx`
+        select tool, agent_name, skill_name, skill_version, approved_by, execution_id, source_drive_file_id from agent_operation where policy_id = ${m.poliza} order by created_at`
+      assert.deepEqual(operaciones.map((o) => ({ ...o })), [
+        { tool: 'registrar_coberturas', agent_name: 'Dot', skill_name: 'coberturas-del-campo', skill_version: 'V0.1.0', approved_by: 'Manuel', execution_id: 'corrida-1', source_drive_file_id: 'archivo-sintetico-1' },
+        { tool: 'registrar_coberturas', agent_name: null, skill_name: null, skill_version: null, approved_by: null, execution_id: null, source_drive_file_id: null },
+      ])
+      // La aprobación de la carga no confirma las coberturas.
+      const filas = await tx`select agent, confirmed_at from policy_coverage where policy_id = ${m.poliza} order by coverage`
+      assert.deepEqual(filas.map((f) => [f.agent as string, f.confirmed_at as null]), [['dot@0.1.0', null], ['riesgos@1', null]])
+
+      await rechaza(llamar(tx, 'registrar_coberturas', { ...DOT, agente: undefined, poliza_id: m.poliza, coberturas: [fila] }), /Falta "agente"/)
+      await rechaza(llamar(tx, 'registrar_coberturas', { agente: 'Dot', poliza_id: m.poliza, coberturas: [fila] }), /version_skill/)
+    })
+  })
+
+  it('una ubicación repetida devuelve la existente y una dudosa no se elige sola', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      interface R { readonly estado: string; readonly ubicacion_id?: string; readonly candidatas?: readonly { readonly id: string }[] }
+      const registrar = (datos: Record<string, unknown>) => llamar<R>(tx, 'registrar_ubicacion', { ...DOT, cliente_id: m.empresa, ...datos })
+      const cuantas = async () => (await tx`select 1 from client_location where party_id = ${m.empresa}`).length
+      const lujan = { nombre: 'Depósito', direccion: 'Ruta 7, km 1050', localidad: 'Luján de Cuyo', provincia: 'Mendoza' }
+
+      assert.equal((await registrar({ ...lujan, solo_comprobar: true })).estado, 'NUEVA')
+      assert.equal(await cuantas(), 0)
+      assert.equal((await tx`select 1 from agent_operation where party_id = ${m.empresa}`).length, 0)
+
+      const creada = await registrar(lujan)
+      const repetida = await registrar({ nombre: 'DEPOSITO ', direccion: 'ruta 7 km 1050', localidad: 'Lujan de Cuyo' })
+      assert.deepEqual([creada.estado, repetida.estado, repetida.ubicacion_id], ['CREADA', 'EXISTENTE', creada.ubicacion_id])
+
+      // Nombre genérico sin domicilio, con otro domicilio, u otro nombre en el mismo domicilio.
+      const maipu = { nombre: 'Depósito', direccion: 'San Martín 100', localidad: 'Maipú' }
+      for (const dudosa of [{ nombre: 'Depósito' }, { nombre: 'Depósito', direccion: 'Ruta 7, km 1050' }, maipu, { ...lujan, nombre: 'Bodega vieja' }, { nombre: 'Depósito', es_otra: true }]) {
+        const r = await registrar(dudosa)
+        assert.deepEqual([r.estado, r.ubicacion_id, r.candidatas?.map((c) => c.id)], ['AMBIGUA', undefined, [creada.ubicacion_id]], JSON.stringify(dudosa))
+      }
+      assert.equal(await cuantas(), 1)
+
+      // Con la confirmación de una persona se crea, y repetirlo no la duplica.
+      const otra = await registrar({ ...maipu, es_otra: true })
+      const reintento = await registrar({ ...maipu, es_otra: true })
+      assert.deepEqual([otra.estado, reintento.estado, reintento.ubicacion_id], ['CREADA', 'EXISTENTE', otra.ubicacion_id])
+      assert.equal((await registrar({ nombre: 'depósito' })).candidatas?.length, 2)
+
+      // Sin domicilio y sin parecidas se crea; el reintento la muestra en vez de duplicarla.
+      const finca = await registrar({ nombre: 'Finca' })
+      assert.deepEqual((await registrar({ nombre: 'Finca' })).candidatas?.map((c) => c.id), [finca.ubicacion_id])
+      // Las de otra empresa no son candidatas.
+      assert.equal((await registrar({ ...lujan, cliente_id: m.otra })).estado, 'CREADA')
     })
   })
 })

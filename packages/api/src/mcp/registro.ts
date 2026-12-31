@@ -81,6 +81,8 @@ export interface Hecho {
   readonly advertencias?: readonly Advertencia[]
   /** Sólo en un conflicto: en qué difiere lo pedido de lo que ya está guardado. */
   readonly diferencias?: readonly Difference[]
+  /** Sólo se comprobó: no se escribió nada y no queda en el registro. */
+  readonly soloComprobado?: true
 }
 
 interface Escritura<C extends ContextoDeEscritura> {
@@ -101,6 +103,8 @@ export const escritura = <C extends ContextoDeEscritura>(h: Escritura<C>): Herra
     const declaracion = declaracionDelAgente(a)
     return enTransaccion(c.conexion ?? sql(), async (tx) => {
       const hecho = await h.ejecutar({ ...c, conexion: tx }, a)
+      if (hecho.soloComprobado === true)
+        return { resultado: 'COMPROBADO', ...hecho.respuesta, advertencias: hecho.advertencias ?? [] }
       await conDatos(tx, c.principal, (datos) =>
         recordAgentOperation(datos, {
           ...declaracion,

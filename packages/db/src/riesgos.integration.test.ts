@@ -23,6 +23,7 @@ import {
   recordCoverage,
   recordFact,
   recordSurvey,
+  registerLocation,
   reviewConclusion,
   tallyFindings,
 } from './riesgos.ts'
@@ -330,5 +331,43 @@ describe('modelo de riesgos (0029)', () => {
       )
       await tx`rollback to savepoint s2`
     })
+  })
+
+  it('dos pedidos a la vez de la misma ubicación crean una sola', async () => {
+    const otra = postgres(databaseUrl, { max: 1, prepare: false, onnotice: () => undefined })
+    const party = uno(await sql<Id[]>`insert into party (kind, display_name_cache) values ('ORGANIZATION', 'Simultánea Sintética SA') returning id`).id
+    const op = uno(
+      await sql<Id[]>`insert into app_user (email, status, auth_provider, role) values ('simultanea@sintetico.test', 'ACTIVE', 'google', 'OPERADOR') returning id`,
+    ).id
+    const registrar = (conexion: postgres.Sql, antes: () => Promise<void>, despues: () => Promise<void>) =>
+      conexion.begin(async (tx) => {
+        await tx`select set_config('authz.usuario_id', ${op}, true)`
+        await tx`set local role broker_app`
+        await antes()
+        const r = await registerLocation(tx, { partyId: party, name: 'Planta', address: 'Ruta 7', locality: 'Luján', agent: AGENTE })
+        await despues()
+        return r
+      })
+    try {
+      let avisar = (): void => undefined
+      const creada = new Promise<void>((listo) => {
+        avisar = listo
+      })
+      // La primera ya creó y no confirmó cuando la segunda pide lo mismo.
+      const [a, b] = await Promise.all([
+        registrar(sql, () => Promise.resolve(), async () => {
+          avisar()
+          await new Promise((listo) => setTimeout(listo, 300))
+        }),
+        registrar(otra, () => creada, () => Promise.resolve()),
+      ])
+      assert.ok(a.kind === 'created' && b.kind === 'existing')
+      assert.equal(b.location.id, a.id)
+    } finally {
+      await sql`delete from client_location where party_id = ${party}`
+      await sql`delete from party where id = ${party}`
+      await sql`delete from app_user where id = ${op}`
+      await otra.end()
+    }
   })
 })

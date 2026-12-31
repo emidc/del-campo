@@ -29,15 +29,16 @@ import {
   checkRiskItemFields,
   cleanRiskItemCode,
   commentRiskItem,
-  coveragesAt,
-  createLocation,
+  canReadRisks,
   createRiskItem,
   listRiskItems,
   portfolioWithCondition,
+  readCoverages,
   recordConclusion,
   recordCoverage,
   recordFact,
   recordSurvey,
+  registerLocation,
   retireRiskItem,
   riskColumnRule,
   tallyFindings,
@@ -45,20 +46,16 @@ import {
 } from '@del-campo/db'
 import postgres from 'postgres'
 
-import type { Conexion } from '../acceso/base.ts'
 import type { Ejecutor } from '../acceso/datos.ts'
 import { conDatos } from '../acceso/datos.ts'
 import { sql } from '../db.ts'
 import { riesgosDeEmpresaCon } from '../riesgos/seccion.ts'
-import type { Principal } from '../session/admission.ts'
+import type { Advertencia, ContextoDeEscritura } from './registro.ts'
+import { escritura } from './registro.ts'
 import type { Herramienta } from './servidor.ts'
 import { ErrorDeHerramienta } from './servidor.ts'
 
-export interface ContextoRiesgos {
-  readonly principal: Principal
-  /** Sólo para tests: la conexión por la que corre `conDatos`. */
-  readonly conexion?: Conexion
-}
+export type ContextoRiesgos = ContextoDeEscritura
 
 type Args = Readonly<Record<string, unknown>>
 
@@ -147,6 +144,41 @@ const agente = (a: Args): string => {
   return valor
 }
 
+const METADATOS = ['agente', 'skill', 'version_skill', 'documento_origen', 'aprobado_por', 'ejecucion_id'] as const
+
+/**
+ * Con qué firma queda la fila. El agente de riesgos no declara nada o manda `nombre@version`, y
+ * sigue igual. Quien declara skill, aprobación o ejecución tiene que decir quién es: si no,
+ * su carga quedaría a nombre del agente de riesgos.
+ */
+const firmaDeCarga = (a: Args): string => {
+  const nombre = opcional(a, 'agente', 120)
+  if (nombre === null) {
+    if (METADATOS.some((m) => opcional(a, m) !== null)) throw new ErrorDeHerramienta('Falta "agente": tu nombre, por ejemplo Dot.')
+    return AGENTE_RIESGOS
+  }
+  if (AGENTE.test(nombre)) return nombre
+  const version = (opcional(a, 'version_skill', 120) ?? '').replace(/^v/i, '')
+  const firma = `${nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}@${version}`
+  if (!AGENTE.test(firma)) throw new ErrorDeHerramienta('Con "agente" mandar también "version_skill" en números, por ejemplo 0.1.0, o firmar como nombre@version.')
+  return firma
+}
+
+const metadatosFaltantes = (a: Args): readonly Advertencia[] => {
+  const faltan = METADATOS.filter((m) => opcional(a, m) === null)
+  return faltan.length === 0 ? [] : [{ codigo: 'METADATOS_FALTANTES', detalle: `La carga quedó sin declarar: ${faltan.join(', ')}.` }]
+}
+
+const siNo = (a: Args, campo: string): boolean => {
+  const valor = a[campo]
+  if (valor === undefined || valor === null) return false
+  if (typeof valor !== 'boolean') throw new ErrorDeHerramienta(`"${campo}" es true o false.`)
+  return valor
+}
+
+const SIN_ACCESO_A_POLIZA = 'No existe una póliza con ese id o la cuenta conectada no puede leer sus coberturas. No es una lista vacía.'
+const SIN_ACCESO_A_EMPRESA = 'No existe un cliente con ese id o la cuenta conectada no puede leer sus riesgos. No es una lista vacía.'
+
 const numero = (a: Args, campo: string): number | null => {
   const valor = a[campo]
   if (valor === undefined || valor === null) return null
@@ -179,7 +211,7 @@ const MOTIVOS: Readonly<Record<string, string>> = {
   policy_coverage_endoso_de_la_poliza: 'El endoso no es de esa póliza.',
   risk_conclusion_endoso_de_la_poliza: 'El endoso no es de esa póliza.',
   policy_coverage_reemplaza_de_la_poliza: 'La cobertura que se reemplaza no es de esa póliza.',
-  policy_coverage_reemplaza_id_key: 'Esa cobertura ya fue reemplazada por otra: reemplazar la vigente.',
+  policy_coverage_replaces_id_key: 'Esa cobertura ya fue reemplazada por otra: reemplazar la vigente.',
   policy_coverage_monto_con_moneda: 'Un monto va con su moneda (ARS, USD).',
   risk_conclusion_cobertura_cita_poliza: 'Una conclusión de nivel 3 cita la póliza (poliza_id).',
 }
@@ -205,13 +237,16 @@ const correr = async <T>(contexto: ContextoRiesgos, operacion: (tx: Ejecutor) =>
 
 // ── Lectura ─────────────────────────────────────────────────────────────────
 
+const ACLARACION = 'Es todo lo cargado en Broker OS. No prueba que esté cargado todo lo que dicen los documentos.'
+
 const leerRiesgos: Herramienta<ContextoRiesgos> = {
   name: 'leer_riesgos_empresa',
   description:
     'Lee todo lo de riesgos de una empresa: las listas Riesgos (ordenada por puntaje), Acciones, Transferencia, ' +
     'Retenciones, Información faltante y Fuentes (con sus comentarios y, si tienen estado, desde cuándo: statusSince), ' +
     'las ubicaciones, las condiciones vigentes (con estado y fuente), los relevamientos con sus hallazgos y las ' +
-    'conclusiones del agente con su revisión. Leerla antes de proponer cambios.',
+    'conclusiones del agente con su revisión. Leerla antes de proponer cambios. Si el cliente no existe o la cuenta no lo ve, ' +
+    'da error: una lista vacía es que no hay nada cargado en Broker OS.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
@@ -220,8 +255,10 @@ const leerRiesgos: Herramienta<ContextoRiesgos> = {
     additionalProperties: false,
   },
   ejecutar: async (contexto, a) => {
-    const vista = await riesgosDeEmpresaCon(contexto.conexion ?? sql(), contexto.principal, id(a, 'cliente_id'))
-    return { ...vista, columnas_de_cada_lista: RISK_LIST_COLUMNS }
+    const empresa = id(a, 'cliente_id')
+    if (!(await correr(contexto, (tx) => canReadRisks(tx, empresa)))) throw new ErrorDeHerramienta(SIN_ACCESO_A_EMPRESA)
+    const vista = await riesgosDeEmpresaCon(contexto.conexion ?? sql(), contexto.principal, empresa)
+    return { alcance: { acceso_comprobado: true, aclaracion: ACLARACION }, ...vista, columnas_de_cada_lista: RISK_LIST_COLUMNS }
   },
 }
 
@@ -229,13 +266,17 @@ const leerCoberturas: Herramienta<ContextoRiesgos> = {
   name: 'leer_coberturas_poliza',
   description:
     'Lee las coberturas, sublímites, condiciones y exclusiones que rigen en una póliza a una fecha (hoy si no se indica), ' +
-    'con el endoso, el documento y la página o cláusula de donde sale cada valor, y si una persona del equipo lo confirmó.',
+    'con el endoso, el documento y la página o cláusula de donde sale cada valor, quién lo cargó y si una persona del equipo lo confirmó. ' +
+    'Si la póliza no existe o la cuenta no puede leerla, da error. alcance.cargadas_en_total cuenta todas las filas de la póliza, también las ' +
+    'reemplazadas y las que no rigen ese día: con cero, no hay nada cargado. Una póliza que todavía no empezó se lee con su inicio de vigencia ' +
+    'en "fecha". Con historial en true devuelve además todas las filas, para reconstruir la emisión y cada cambio.',
   soloLectura: true,
   inputSchema: {
     type: 'object',
     properties: {
       poliza_id: { type: 'string' },
       fecha: { type: 'string', description: 'AAAA-MM-DD' },
+      historial: { type: 'boolean', description: 'true para recibir también las filas reemplazadas y las futuras' },
     },
     required: ['poliza_id'],
     additionalProperties: false,
@@ -243,8 +284,28 @@ const leerCoberturas: Herramienta<ContextoRiesgos> = {
   ejecutar: async (contexto, a) => {
     const poliza = id(a, 'poliza_id')
     const alDia = fecha(a, 'fecha') ?? hoy()
-    const coberturas = await correr(contexto, (tx) => coveragesAt(tx, poliza, alDia))
-    return { fecha: alDia, coberturas }
+    const conHistorial = siNo(a, 'historial')
+    const lectura = await correr(contexto, (tx) => readCoverages(tx, poliza, alDia, conHistorial))
+    if (lectura === null) throw new ErrorDeHerramienta(SIN_ACCESO_A_POLIZA)
+    return {
+      fecha: alDia,
+      poliza: {
+        poliza_id: lectura.policyId,
+        numero: lectura.policyNumber,
+        titular: { cliente_id: lectura.holderPartyId, nombre: lectura.holderName },
+        inicio_vigencia: lectura.termStartDate,
+        fin_vigencia: lectura.termEndDate,
+        fecha_en_vigencia: alDia >= lectura.termStartDate && alDia < lectura.termEndDate,
+      },
+      alcance: {
+        acceso_comprobado: true,
+        cargadas_en_total: lectura.total,
+        rigen_en_la_fecha: lectura.inForce.length,
+        aclaracion: ACLARACION,
+      },
+      coberturas: lectura.inForce,
+      ...(lectura.history === null ? {} : { historial: lectura.history }),
+    }
   },
 }
 
@@ -396,10 +457,13 @@ const comentarItem: Herramienta<ContextoRiesgos> = {
 
 // ── Ubicaciones y condiciones ───────────────────────────────────────────────
 
-const registrarUbicacion: Herramienta<ContextoRiesgos> = {
+const registrarUbicacion = escritura<ContextoRiesgos>({
   name: 'registrar_ubicacion',
-  description: 'Registra una ubicación de la empresa (planta, depósito, hotel, obra). Mirar antes las que ya tiene en leer_riesgos_empresa.',
-  soloLectura: false,
+  description:
+    'Registra una ubicación de la empresa (planta, depósito, hotel, obra). Si ya está, con el mismo nombre, domicilio y localidad, devuelve la ' +
+    'existente. Si hay otra con el mismo nombre o domicilio y no alcanza para saber si es la misma, no crea nada: devuelve estado AMBIGUA con ' +
+    'las candidatas y sin ubicacion_id, para que una persona elija. Si es una de ellas, usar su id; si es otra, repetir con es_otra en true, domicilio y ' +
+    'localidad, o con un nombre que la distinga. Con solo_comprobar en true dice si es NUEVA, EXISTENTE o AMBIGUA, sin escribir.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -408,23 +472,48 @@ const registrarUbicacion: Herramienta<ContextoRiesgos> = {
       direccion: { type: 'string' },
       localidad: { type: 'string' },
       provincia: { type: 'string' },
-      agente: { type: 'string' },
+      es_otra: { type: 'boolean', description: 'true sólo si una persona confirmó que no es ninguna de las candidatas' },
+      solo_comprobar: { type: 'boolean' },
     },
     required: ['cliente_id', 'nombre'],
     additionalProperties: false,
   },
   ejecutar: async (contexto, a) => {
+    const empresa = id(a, 'cliente_id')
     const nueva = {
-      partyId: id(a, 'cliente_id'),
+      partyId: empresa,
       name: requerido(a, 'nombre', 200),
       address: opcional(a, 'direccion', 300),
       locality: opcional(a, 'localidad', 120),
       province: opcional(a, 'provincia', 120),
-      agent: agente(a),
+      agent: firmaDeCarga(a),
     }
-    return { ubicacion_id: await correr(contexto, (tx) => createLocation(tx, nueva)) }
+    const comprobar = siNo(a, 'solo_comprobar')
+    const opciones = { distinct: siNo(a, 'es_otra'), dryRun: comprobar }
+    const r = await correr(contexto, (tx) => registerLocation(tx, nueva, opciones))
+    const base = { clienteId: empresa, ...(comprobar ? { soloComprobado: true as const } : { advertencias: metadatosFaltantes(a) }) }
+    switch (r.kind) {
+      case 'not_found':
+        throw new ErrorDeHerramienta(SIN_ACCESO_A_EMPRESA)
+      case 'new':
+        return { ...base, respuesta: { estado: 'NUEVA' }, resultado: 'CREATED' }
+      case 'created':
+        return { ...base, respuesta: { estado: 'CREADA', ubicacion_id: r.id }, resultado: 'CREATED' }
+      case 'existing':
+        return { ...base, respuesta: { estado: 'EXISTENTE', ubicacion_id: r.location.id, ubicacion: r.location }, resultado: 'EXISTING' }
+      case 'ambiguous':
+        return {
+          ...base,
+          respuesta: {
+            estado: 'AMBIGUA',
+            candidatas: r.candidates,
+            mensaje: 'No se creó nada. Preguntar si es una de las candidatas: si lo es, usar su id; si no, repetir con es_otra, domicilio y localidad, o con un nombre que la distinga.',
+          },
+          resultado: 'CONFLICT',
+        }
+    }
   },
-}
+})
 
 const registrarCondiciones: Herramienta<ContextoRiesgos> = {
   name: 'registrar_condiciones',
@@ -486,7 +575,7 @@ const registrarCondiciones: Herramienta<ContextoRiesgos> = {
 
 // ── Coberturas ──────────────────────────────────────────────────────────────
 
-const registrarCoberturas: Herramienta<ContextoRiesgos> = {
+const registrarCoberturas = escritura<ContextoRiesgos>({
   name: 'registrar_coberturas',
   description:
     'Registra lo que dice una póliza o un endoso: coberturas, sublímites, condiciones y exclusiones, cada uno con el ' +
@@ -495,7 +584,6 @@ const registrarCoberturas: Herramienta<ContextoRiesgos> = {
     'Si la póliza renueva a otra, usar los mismos nombres de cobertura, bien y ubicación que la anterior (leerla primero): ' +
     'Broker OS las compara para controlar la póliza nueva antes de enviarla. ' +
     'Queda sin confirmar hasta que una persona del equipo la confirme en la app.',
-  soloLectura: false,
   inputSchema: {
     type: 'object',
     properties: {
@@ -523,7 +611,6 @@ const registrarCoberturas: Herramienta<ContextoRiesgos> = {
           required: ['tipo', 'cobertura', 'rige_desde', 'documento', 'pagina_o_clausula'],
         },
       },
-      agente: { type: 'string' },
     },
     required: ['poliza_id', 'coberturas'],
     additionalProperties: false,
@@ -531,7 +618,7 @@ const registrarCoberturas: Herramienta<ContextoRiesgos> = {
   ejecutar: async (contexto, a) => {
     const poliza = id(a, 'poliza_id')
     const endoso = idOpcional(a, 'endoso_id')
-    const firma = agente(a)
+    const firma = firmaDeCarga(a)
     const coberturas: NewCoverage[] = lista(a, 'coberturas', 200).map((c, i) =>
       enElemento('coberturas', i, () => {
         const desde = fecha(c, 'rige_desde')
@@ -559,13 +646,14 @@ const registrarCoberturas: Herramienta<ContextoRiesgos> = {
       }),
     )
     const ids = await correr(contexto, async (tx) => {
+      if ((await readCoverages(tx, poliza, hoy(), false)) === null) throw new ErrorDeHerramienta(SIN_ACCESO_A_POLIZA)
       const guardadas: string[] = []
       for (const c of coberturas) guardadas.push(await recordCoverage(tx, c))
       return guardadas
     })
-    return { cobertura_ids: ids }
+    return { respuesta: { cobertura_ids: ids }, resultado: 'CREATED', polizaId: poliza, advertencias: metadatosFaltantes(a) }
   },
-}
+})
 
 // ── Relevamientos ───────────────────────────────────────────────────────────
 

@@ -439,6 +439,7 @@ export type {
   ProspectStatus,
 } from './prospect.ts'
 export {
+  canReadRisks,
   confirmCoverage,
   coverageHistory,
   coveragesAt,
@@ -448,10 +449,12 @@ export {
   listLocations,
   listSurveys,
   portfolioWithCondition,
+  readCoverages,
   recordConclusion,
   recordCoverage,
   recordFact,
   recordSurvey,
+  registerLocation,
   reviewConclusion,
   tallyFindings,
 } from './riesgos.ts'
