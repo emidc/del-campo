@@ -204,6 +204,8 @@ export interface NewCoverage {
   readonly sourceLocation: string
   /** El ítem de ese contrato, que puede cambiar en la renovación. */
   readonly itemNumber?: string | null
+  /** Una baja contractual: termina a la que reemplaza, desde `effectiveFrom`. */
+  readonly isRemoval?: boolean
   /** Distingue coberturas iguales que el contrato repite. Por omisión, 1. */
   readonly occurrence?: number
   readonly agent?: string | null
@@ -215,15 +217,30 @@ export const recordCoverage = async (sql: QueryExecutor, c: NewCoverage): Promis
     await sql<Id[]>`
       insert into policy_coverage (policy_id, endorsement_id, kind, coverage, location_id, asset, limit_amount,
                                    currency, limit_basis, deductible, detail, effective_from, replaces_id,
-                                   source_document, source_location, item_number, occurrence, created_by_user_id, agent, execution_id)
+                                   source_document, source_location, item_number, occurrence, created_by_user_id, agent, execution_id,
+                                   is_removal)
       values (${c.policyId}, ${c.endorsementId}, ${c.kind}, ${c.coverage}, ${c.locationId ?? null}, ${c.asset ?? null},
               ${c.limitAmount ?? null}, ${c.currency ?? null}, ${c.limitBasis ?? null}, ${c.deductible ?? null},
               ${c.detail ?? null}, ${c.effectiveFrom}, ${c.replacesId ?? null}, ${c.sourceDocument},
               ${c.sourceLocation}, ${c.itemNumber ?? null}, ${c.occurrence ?? 1}, authz.usuario(), ${c.agent ?? null},
-              ${c.executionId ?? null})
+              ${c.executionId ?? null}, ${c.isRemoval ?? false})
       returning id
     `,
   )
+
+/** Anula una fila cargada por error: deja de contar en todas las fechas. `false` si no está o ya no se puede. */
+export const voidCoverage = async (
+  sql: QueryExecutor,
+  v: { readonly coverageId: string; readonly reason: string; readonly agent: string | null; readonly executionId: string | null },
+): Promise<boolean> => {
+  const filas = await sql<Id[]>`
+    update policy_coverage set voided_at = clock_timestamp(), voided_by_user_id = authz.usuario(), void_reason = ${v.reason},
+      void_agent = ${v.agent}, void_execution_id = ${v.executionId}
+    where id = ${v.coverageId} and voided_at is null and confirmed_at is null
+    returning id
+  `
+  return filas.length === 1
+}
 
 export const confirmCoverage = async (sql: QueryExecutor, coverageId: string): Promise<boolean> => {
   const filas = await sql<Id[]>`
@@ -294,6 +311,11 @@ export interface LoadedCoverage extends Coverage {
   /** El integrante del equipo con cuya cuenta se cargó. */
   readonly loadedBy: string | null
   readonly loadedAt: Date
+  readonly isRemoval: boolean
+  /** Si se cargó por error: cuándo se registró la corrección, quién y por qué. No rigió en ninguna fecha. */
+  readonly voidedAt: Date | null
+  readonly voidedBy: string | null
+  readonly voidReason: string | null
 }
 
 export interface CoverageReading {
@@ -303,8 +325,9 @@ export interface CoverageReading {
   readonly holderName: string | null
   readonly termStartDate: string
   readonly termEndDate: string
-  /** Todas las filas de la póliza, también las reemplazadas y las que todavía no rigen. */
+  /** Las filas de la póliza, también las reemplazadas, las bajas y las que todavía no rigen. Sin las anuladas. */
   readonly total: number
+  readonly voided: number
   readonly inForce: readonly LoadedCoverage[]
   /** Todas las filas, por fecha de efecto y de carga; `null` si no se pidieron. */
   readonly history: readonly LoadedCoverage[] | null
@@ -320,7 +343,8 @@ export const readCoverages = async (
   const [poliza] = await sql<Omit<CoverageReading, 'inForce' | 'history'>[]>`
     select p.id as "policyId", p.policy_number as "policyNumber", v.holder_party_id as "holderPartyId",
       t.display_name_cache as "holderName", v.term_start_date::text as "termStartDate", v.term_end_date::text as "termEndDate",
-      (select count(*)::int from policy_coverage c where c.policy_id = p.id) as total
+      (select count(*)::int from policy_coverage c where c.policy_id = p.id and c.voided_at is null) as total,
+      (select count(*)::int from policy_coverage c where c.policy_id = p.id and c.voided_at is not null) as voided
     from policy p
     join policy_version v on v.policy_id = p.id
     left join party t on t.id = v.holder_party_id
@@ -335,7 +359,9 @@ export const readCoverages = async (
            c.replaces_id as "replacesId", c.source_document as "sourceDocument",
            c.source_location as "sourceLocation", c.confirmed_at is not null as confirmed,
            c.item_number as "itemNumber", c.occurrence, c.execution_id as "executionId",
-           c.agent, authz.nombre_integrante(c.created_by_user_id) as "loadedBy", c.created_at as "loadedAt"
+           c.agent, authz.nombre_integrante(c.created_by_user_id) as "loadedBy", c.created_at as "loadedAt",
+           c.is_removal as "isRemoval", c.voided_at as "voidedAt", authz.nombre_integrante(c.voided_by_user_id) as "voidedBy",
+           c.void_reason as "voidReason"
     from ${filas} c
     left join endorsement e on e.id = c.endorsement_id
     left join client_location l on l.id = c.location_id

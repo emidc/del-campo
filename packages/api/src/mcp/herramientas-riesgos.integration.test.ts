@@ -321,6 +321,8 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
     readonly resumen: Readonly<Record<string, number>>
     readonly ubicaciones_pendientes: readonly string[]
     readonly advertencias: readonly { readonly codigo: string }[]
+    readonly anuladas: number
+    readonly anulaciones: readonly { readonly estado: string; readonly motivo: string | null }[]
     readonly cobertura_ids: readonly (string | null)[]
     readonly filas: readonly {
       readonly estado: string
@@ -535,6 +537,146 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
       const ajena = await ubicar(m.otra, 'Ajena')
       const rechazada = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, cobertura: 'Robo', ubicacion_id: ajena }] })
       assert.deepEqual([rechazada.guardadas, rechazada.filas[0]?.estado], [0, 'REFERENCIA_FALTANTE'])
+    })
+  })
+
+  interface Vigente { readonly coverage: string; readonly limitAmount: string | null; readonly locationName: string | null; readonly itemNumber: string | null; readonly kind: string }
+  interface ConHistorial { readonly coberturas: readonly Vigente[]; readonly alcance: { readonly cargadas_en_total: number; readonly anuladas_por_error: number }; readonly historial: readonly (Vigente & { readonly isRemoval: boolean; readonly voidedAt: string | null; readonly voidedBy: string | null; readonly voidReason: string | null })[] }
+  const leer = (tx: postgres.TransactionSql, poliza: string, fecha: string) => llamar<ConHistorial>(tx, 'leer_coberturas_poliza', { poliza_id: poliza, fecha, historial: true })
+
+  it('una baja contractual termina la cobertura desde su fecha, y puede volver con una fila nueva', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const { cobertura_ids: [base] } = await cargar(tx, { poliza_id: m.poliza, coberturas: [fila] })
+      const baja = { rige_desde: '2026-10-10', documento: 'Endoso 2', pagina_o_clausula: 'p. 1' }
+      const r = await cargar(tx, { poliza_id: m.poliza, bajas: [{ ...baja, reemplaza_id: base }] })
+      assert.deepEqual([r.guardadas, r.conciliada], [1, true])
+      const hay = async (fecha: string) => (await leer(tx, m.poliza, fecha)).coberturas.map((c) => c.limitAmount)
+      assert.deepEqual([await hay('2026-10-09'), await hay('2026-10-10'), await hay('2027-01-01')], [['100'], [], []])
+
+      assert.deepEqual([(await cargar(tx, { poliza_id: m.poliza, bajas: [{ ...baja, reemplaza_id: base }] })).guardadas], [0])
+      const otraFecha = await cargar(tx, { poliza_id: m.poliza, bajas: [{ ...baja, rige_desde: '2026-11-01', reemplaza_id: base }] })
+      assert.match(otraFecha.filas[0]?.motivo ?? '', /ya fue reemplazada/)
+      const sobreBaja = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, rige_desde: '2026-12-01', reemplaza_id: r.cobertura_ids[0] }] })
+      assert.match(sobreBaja.filas[0]?.motivo ?? '', /ya está dada de baja/)
+      await rechaza(cargar(tx, { poliza_id: m.poliza, bajas: [baja] }), /la cobertura que termina/)
+      await rechaza(cargar(tx, { poliza_id: m.poliza }), /Mandar "coberturas", "bajas" o "anulaciones"/)
+
+      await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, monto: 120, rige_desde: '2026-12-01', documento: 'Endoso 3' }] })
+      assert.deepEqual([await hay('2026-11-30'), await hay('2026-12-01')], [[], ['120']])
+    })
+  })
+
+  it('un error de carga se anula: no rigió en ninguna fecha y queda quién lo corrigió', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const inexistente = { ...fila, cobertura: 'Terrorismo' }
+      const { cobertura_ids: [mal] } = await cargar(tx, { poliza_id: m.poliza, coberturas: [inexistente] })
+      const anular = { poliza_id: m.poliza, anulaciones: [{ cobertura_id: mal, motivo: 'La póliza no la tiene' }] }
+      const previa = await cargar(tx, { ...anular, solo_comprobar: true })
+      assert.deepEqual([previa.anuladas, previa.conciliada, previa.anulaciones[0]?.estado], [0, false, 'A_ANULAR'])
+      const hecha = await cargar(tx, anular)
+      assert.deepEqual([hecha.resultado, hecha.anuladas, hecha.anulaciones[0]?.estado], ['CREATED', 1, 'ANULADA'])
+      const otraVez = await cargar(tx, anular)
+      assert.deepEqual([otraVez.anuladas, otraVez.conciliada, otraVez.anulaciones[0]?.estado], [0, true, 'YA_ANULADA'])
+
+      const lectura = await leer(tx, m.poliza, '2026-08-17')
+      assert.deepEqual([lectura.coberturas.length, lectura.alcance.cargadas_en_total, lectura.alcance.anuladas_por_error], [0, 0, 1])
+      const [h] = lectura.historial
+      assert.deepEqual([h?.voidReason, h?.voidedBy, h?.voidedAt !== null, h?.isRemoval], ['La póliza no la tiene', 'Manu', true, false])
+
+      // Repetir la carga vieja no la trae de vuelta, salvo que una persona lo confirme.
+      const vieja = await cargar(tx, { poliza_id: m.poliza, coberturas: [inexistente] })
+      assert.match(vieja.filas[0]?.motivo ?? '', /se anuló por error de carga: La póliza no la tiene/)
+      assert.equal((await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...inexistente, aunque_anulada: true }] })).guardadas, 1)
+    })
+  })
+
+  it('al anular un reemplazo vuelve a regir lo anterior, y la correcta entra en la misma llamada', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const cambio = { ...fila, rige_desde: '2026-09-29', documento: 'Endoso 1', reemplaza_ref: 'a' }
+      const { cobertura_ids: [a, b] } = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, ref: 'a' }, { ...cambio, monto: 9999 }] })
+      const { cobertura_ids: [c] } = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...cambio, monto: 300, rige_desde: '2026-11-01', reemplaza_ref: undefined, reemplaza_id: b }] })
+
+      const suelta = await cargar(tx, { poliza_id: m.poliza, anulaciones: [{ cobertura_id: b, motivo: 'Monto mal leído' }] })
+      assert.deepEqual([suelta.anuladas, suelta.anulaciones[0]?.estado], [0, 'CONFLICTO'])
+      const correccion = {
+        poliza_id: m.poliza,
+        anulaciones: [{ cobertura_id: b, motivo: 'Monto mal leído' }, { cobertura_id: c, motivo: 'Reemplazaba a la mal leída' }],
+        coberturas: [
+          { ...cambio, ref: 'b', monto: 200, reemplaza_ref: undefined, reemplaza_id: a },
+          { ...cambio, monto: 300, rige_desde: '2026-11-01', reemplaza_ref: 'b' },
+        ],
+      }
+      const r = await cargar(tx, correccion)
+      assert.deepEqual([r.anuladas, r.guardadas, r.conciliada], [2, 2, true], JSON.stringify(r))
+      const en = async (fecha: string) => (await leer(tx, m.poliza, fecha)).coberturas.map((x) => x.limitAmount)
+      assert.deepEqual([await en('2026-09-28'), await en('2026-09-29'), await en('2026-11-01')], [['100'], ['200'], ['300']])
+      const reintento = await cargar(tx, correccion)
+      assert.deepEqual([reintento.anuladas, reintento.guardadas, reintento.conciliada], [0, 0, true])
+
+      // Lo que confirmó el equipo no lo anula un agente.
+      const [ultima] = await tx<{ id: string }[]>`select id from policy_coverage where policy_id = ${m.poliza} and limit_amount = 300 and voided_at is null`
+      await tx`update policy_coverage set confirmed_at = now(), confirmed_by_user_id = created_by_user_id where id = ${ultima?.id ?? ''}`
+      const confirmada = await cargar(tx, { poliza_id: m.poliza, anulaciones: [{ cobertura_id: ultima?.id, motivo: 'x' }] })
+      assert.match(confirmada.anulaciones[0]?.motivo ?? '', /ya confirmó/)
+    })
+  })
+
+  it('reconstruye una póliza con cuatro endosos sin tocar la póliza', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      await tx`update policy_version set status = 'RENEWED', premium = 10000, total_premium = 13000 where policy_id = ${m.poliza}`
+      const administrativo = async () => ({
+        versiones: (await tx`select version_number, effective_from::text, effective_to::text, status, premium::text, total_premium::text, endorsement_id from policy_version where policy_id = ${m.poliza} order by 1`).map((v) => ({ ...v })),
+        endosos: (await tx`select id from endorsement where policy_id = ${m.poliza}`).length,
+      })
+      const antes = await administrativo()
+
+      // 13 ubicaciones y 24 capitales por USD 11.528.000: once con dos y dos con uno.
+      const lugares: string[] = []
+      for (let i = 1; i <= 13; i++)
+        lugares.push((await llamar<{ ubicacion_id: string }>(tx, 'registrar_ubicacion', { ...DOT, cliente_id: m.empresa, nombre: i === 12 ? 'Finca Chacayes' : `Finca ${String(i)}` })).ubicacion_id)
+      const capital = (lugar: number, bien: string, monto: number) => ({ ...fila, ubicacion_id: lugares[lugar - 1], item: String(lugar), bien, monto, ref: `${String(lugar)}-${bien}` })
+      const emision = Array.from({ length: 13 }, (_, i) => i + 1).flatMap((l) =>
+        l === 11 ? [capital(l, 'Edificio', 200_000)]
+        : l === 13 ? [capital(l, 'Edificio', 235_000)]
+        : [capital(l, 'Edificio', l === 1 ? 593_000 : 500_000), capital(l, 'Maquinaria', 500_000)])
+      const sublimite = { ...fila, tipo: 'SUBLIMITE', cobertura: 'Granizo', monto: 50_000 }
+      const historia = {
+        poliza_id: m.poliza,
+        coberturas: [
+          ...emision,
+          { ...sublimite, ref: 'granizo' },
+          // Endoso 1, con efecto desde el inicio; endoso 2, otro cambio; el 3 es impositivo y no mueve coberturas.
+          { ...sublimite, ref: 'granizo-1', monto: 80_000, documento: 'Endoso 1', reemplaza_ref: 'granizo' },
+          { ...sublimite, monto: 90_000, rige_desde: '2026-10-01', documento: 'Endoso 2', reemplaza_ref: 'granizo-1' },
+          { ...capital(2, 'Maquinaria', 500_000), ref: 'traslado', rige_desde: '2026-10-01', documento: 'Endoso 2', reemplaza_ref: '1-Maquinaria' },
+        ],
+        bajas: [
+          { reemplaza_ref: '11-Edificio', rige_desde: '2026-10-01', documento: 'Endoso 2', pagina_o_clausula: 'p. 2' },
+          { reemplaza_ref: '13-Edificio', rige_desde: '2026-12-01', documento: 'Endoso 4', pagina_o_clausula: 'p. 1' },
+        ],
+      }
+      const previa = await cargar(tx, { ...historia, solo_comprobar: true })
+      assert.deepEqual([previa.resumen.nuevas, previa.resumen.conflictos], [30, 0], JSON.stringify(previa.filas.filter((f) => f.motivo !== null)))
+      assert.equal((await cargar(tx, historia)).guardadas, 30)
+      assert.deepEqual([(await cargar(tx, historia)).guardadas], [0])
+
+      const composicion = async (fecha: string) => {
+        const { coberturas } = await leer(tx, m.poliza, fecha)
+        const capitales = coberturas.filter((c) => c.kind === 'COBERTURA')
+        return [new Set(capitales.map((c) => c.locationName)).size, capitales.length, capitales.reduce((n, c) => n + Number(c.limitAmount), 0), coberturas.find((c) => c.kind === 'SUBLIMITE')?.limitAmount]
+      }
+      assert.deepEqual(await composicion('2026-08-17'), [13, 24, 11_528_000, '80000'])
+      assert.deepEqual(await composicion('2026-10-01'), [12, 23, 11_328_000, '90000'])
+      assert.deepEqual(await composicion('2026-12-01'), [11, 22, 11_093_000, '90000'])
+      const { coberturas, historial } = await leer(tx, m.poliza, '2026-12-01')
+      assert.equal(historial.find((c) => c.kind === 'SUBLIMITE')?.limitAmount, '50000')
+      assert.deepEqual([coberturas.filter((c) => c.locationName === 'Finca 1').length, coberturas.filter((c) => c.locationName === 'Finca 2').length], [1, 3])
+      assert.deepEqual(new Set(coberturas.filter((c) => c.locationName === 'Finca Chacayes').map((c) => c.itemNumber)), new Set(['12']))
+      assert.deepEqual(await administrativo(), antes)
     })
   })
 })

@@ -7,7 +7,7 @@
 import type postgres from 'postgres'
 
 import type { LoadedCoverage, NewCoverage } from './riesgos.ts'
-import { listLocations, readCoverages, recordCoverage } from './riesgos.ts'
+import { listLocations, readCoverages, recordCoverage, voidCoverage } from './riesgos.ts'
 
 type QueryExecutor = postgres.Sql | postgres.TransactionSql
 
@@ -20,6 +20,8 @@ export interface CoverageRequest extends Omit<NewCoverage, 'policyId' | 'occurre
   readonly locationRef: string | null
   /** Cuál de las coberturas iguales del contrato es. */
   readonly occurrence: number
+  /** Se carga aunque una igual esté anulada: una persona confirmó que la anulación fue el error. */
+  readonly evenIfVoided?: boolean
 }
 
 export type CoverageRowStatus = 'NEW' | 'EXISTING' | 'OTHER_REFERENCE' | 'CONTRACT_DIFFERENCE' | 'CONFLICT' | 'MISSING_REFERENCE'
@@ -36,6 +38,18 @@ export interface CoverageRowPlan {
   readonly existingId: string | null
   readonly occurrence: number
   readonly differences: readonly CoverageRowDifference[]
+  readonly reason: string | null
+}
+
+/** Una fila cargada por error que hay que anular. */
+export interface CoverageVoid {
+  readonly coverageId: string
+  readonly reason: string
+}
+
+export interface CoverageVoidPlan {
+  readonly coverageId: string
+  readonly status: 'TO_VOID' | 'ALREADY_VOIDED' | 'CONFLICT' | 'MISSING_REFERENCE'
   readonly reason: string | null
 }
 
@@ -76,7 +90,10 @@ const diferencias = (e: LoadedCoverage, c: CoverageRequest) => {
 }
 
 export interface CoverageContext {
+  /** Sin las anuladas. */
   readonly existing: readonly LoadedCoverage[]
+  /** Las anuladas antes de esta llamada: la que las anula puede volver a cargarlas corregidas. */
+  readonly voided: readonly LoadedCoverage[]
   /** Las ubicaciones de los titulares de la póliza. */
   readonly locationIds: ReadonlySet<string>
   readonly endorsementIds: ReadonlySet<string>
@@ -86,8 +103,39 @@ const plan = (status: CoverageRowStatus, occurrence: number, resto: Partial<Cove
   status, occurrence, existingId: null, differences: [], reason: null, ...resto,
 })
 
+/** Qué pasaría con cada anulación. Una fila que otra reemplazó sólo se anula junto con esa otra. */
+export const planVoids = (voids: readonly CoverageVoid[], history: readonly LoadedCoverage[]): readonly CoverageVoidPlan[] => {
+  const pedidas = new Set(voids.map((v) => v.coverageId))
+  return voids.map(({ coverageId }) => {
+    const c = history.find((e) => e.id === coverageId)
+    if (c === undefined) return { coverageId, status: 'MISSING_REFERENCE', reason: 'La cobertura no existe o no es de esa póliza.' }
+    if (c.voidedAt !== null) return { coverageId, status: 'ALREADY_VOIDED', reason: null }
+    if (c.confirmed) return { coverageId, status: 'CONFLICT', reason: 'El equipo ya confirmó esa cobertura: la corrige una persona.' }
+    const siguiente = history.find((e) => e.replacesId === coverageId && e.voidedAt === null)
+    return siguiente !== undefined && !pedidas.has(siguiente.id)
+      ? { coverageId, status: 'CONFLICT', reason: `La reemplaza ${siguiente.id}: anular también esa y volver a cargarla.` }
+      : { coverageId, status: 'TO_VOID', reason: null }
+  })
+}
+
+/** Una baja no describe la cobertura: es la que termina, sin condiciones económicas. */
+const completarBajas = (rows: readonly CoverageRequest[], existing: readonly LoadedCoverage[]): readonly CoverageRequest[] => {
+  const completa = (r: CoverageRequest, vistas: ReadonlySet<string>): CoverageRequest => {
+    if (r.isRemoval !== true) return r
+    const enLlamada = r.replacesRef === null || vistas.has(r.replacesRef) ? undefined : rows.find((x) => x.ref === r.replacesRef)
+    const de = enLlamada === undefined ? existing.find((e) => e.id === r.replacesId) : completa(enLlamada, new Set([...vistas, r.replacesRef ?? '']))
+    if (de === undefined) return r
+    return {
+      ...r, kind: de.kind, coverage: de.coverage, locationId: de.locationId ?? null, locationRef: 'locationRef' in de ? de.locationRef : null,
+      itemNumber: de.itemNumber ?? null, asset: de.asset ?? null,
+    }
+  }
+  return rows.map((r) => completa(r, new Set()))
+}
+
 /** Qué pasaría con cada fila, en el orden en que vino. No escribe. */
-export const planCoverages = (rows: readonly CoverageRequest[], ctx: CoverageContext): readonly CoverageRowPlan[] => {
+export const planCoverages = (requested: readonly CoverageRequest[], ctx: CoverageContext): readonly CoverageRowPlan[] => {
+  const rows = completarBajas(requested, ctx.existing)
   const planes: (CoverageRowPlan | undefined)[] = rows.map(() => undefined)
   const pedida = (i: number): CoverageRequest => {
     const r = rows[i]
@@ -108,8 +156,8 @@ export const planCoverages = (rows: readonly CoverageRequest[], ctx: CoverageCon
   }
 
   // Lo que hace que una cobertura sea esa y no otra, sin el número de repetición.
-  const lugar = (c: Pick<LoadedCoverage, 'kind' | 'coverage'> & Pick<CoverageRequest, 'locationId' | 'itemNumber' | 'asset'>, ubicacion: string | null) =>
-    [c.kind, comparable(c.coverage), ubicacion ?? '', comparable(c.itemNumber), comparable(c.asset)].join('|')
+  const lugar = (c: Pick<LoadedCoverage, 'kind' | 'coverage'> & Pick<CoverageRequest, 'locationId' | 'itemNumber' | 'asset' | 'isRemoval'>, ubicacion: string | null) =>
+    [c.kind, comparable(c.coverage), ubicacion ?? '', comparable(c.itemNumber), comparable(c.asset), c.isRemoval === true ? 'baja' : ''].join('|')
   const ubicacionDe = (r: CoverageRequest): string | null => r.locationId ?? (r.locationRef === null ? null : `ref:${r.locationRef}`)
   const identidad = (l: string, endoso: string | null, desde: string, reemplaza: string | null) => [l, endoso ?? '', desde, reemplaza ?? ''].join('|')
 
@@ -177,10 +225,23 @@ export const planCoverages = (rows: readonly CoverageRequest[], ctx: CoverageCon
     }
   }
 
+  const anuladas = new Map<string, LoadedCoverage[]>()
+  for (const e of ctx.voided) {
+    const k = [lugar(e, e.locationId), e.effectiveFrom].join('|')
+    anuladas.set(k, [...(anuladas.get(k) ?? []), e])
+  }
+
   /** Una fila nueva que la base rechazaría o que casi seguro es un error. */
   const objecion = (i: number, reemplaza: string | null): Partial<CoverageRowPlan> | null => {
     const r = pedida(i)
     const l = lugar({ ...r, itemNumber: r.itemNumber ?? null }, ubicacionDe(r))
+    // Repetir una carga vieja no puede traer de vuelta el error que ya se corrigió.
+    const anulada = r.evenIfVoided === true ? undefined : anuladas.get([l, r.effectiveFrom].join('|'))?.find((e) => {
+      const d = diferencias(e, r)
+      return d.economicas.length + d.detalle.length === 0
+    })
+    if (anulada !== undefined)
+      return { existingId: anulada.id, reason: `Una igual se anuló por error de carga${anulada.voidReason === null ? '' : `: ${anulada.voidReason}`}. Si corresponde cargarla, mandar aunque_anulada.` }
     if (reemplaza === null) {
       if (r.occurrence > 1) return null
       const otra = ctx.existing.find((e) => !reemplazadaPor.has(e.id) && lugar(e, e.locationId) === l && (e.effectiveFrom !== r.effectiveFrom || e.endorsementId !== r.endorsementId))
@@ -191,10 +252,11 @@ export const planCoverages = (rows: readonly CoverageRequest[], ctx: CoverageCon
     const anterior = reemplaza.startsWith('fila:') ? rows[Number(reemplaza.slice(5))] : porId.get(reemplaza)
     if (anterior === undefined) return null
     if (anterior.effectiveFrom > r.effectiveFrom) return { reason: 'El reemplazo no puede regir antes que la cobertura que reemplaza.' }
+    if (anterior.isRemoval === true) return { reason: 'La cobertura ya está dada de baja. Si vuelve a regir, es una fila nueva, sin reemplazar.' }
     const ya = reemplazadaPor.get(reemplaza)
     if (ya !== undefined) return { existingId: ya.id, reason: 'La cobertura que se reemplaza ya fue reemplazada por otra: reemplazar la vigente.' }
     const cargada = porId.get(reemplaza)
-    if (cargada !== undefined && lugar(cargada, cargada.locationId) === l) {
+    if (cargada !== undefined && r.isRemoval !== true && lugar(cargada, cargada.locationId) === l) {
       const d = diferencias(cargada, r)
       if (d.economicas.length + d.detalle.length === 0) return { existingId: cargada.id, reason: 'El reemplazo no cambia nada de la cobertura que reemplaza.' }
     }
@@ -245,38 +307,65 @@ export const planCoverages = (rows: readonly CoverageRequest[], ctx: CoverageCon
 export interface CoverageLoad {
   readonly rows: readonly (CoverageRowPlan & { /** La guardada o la que ya estaba; `null` si falta resolverla. */ readonly id: string | null })[]
   readonly saved: number
+  readonly voids: readonly CoverageVoidPlan[]
 }
 
-const FRENAN: ReadonlySet<CoverageRowStatus> = new Set(['CONFLICT', 'MISSING_REFERENCE'])
+const FRENAN: ReadonlySet<string> = new Set(['CONFLICT', 'MISSING_REFERENCE'])
 const RESUELTAS: ReadonlySet<CoverageRowStatus> = new Set(['EXISTING', 'OTHER_REFERENCE'])
 
 /**
- * Compara las filas con la póliza y guarda las nuevas; con un conflicto o una referencia
- * faltante no guarda ninguna. `null` si la póliza no existe o no se puede leer. Bloquea la
- * póliza: de dos cargas a la vez, la segunda ve lo que guardó la primera.
+ * Compara las filas con la póliza, anula las que se cargaron por error y guarda las nuevas; con
+ * un conflicto o una referencia faltante no cambia nada. `null` si la póliza no existe o no se
+ * puede leer. Bloquea la póliza: de dos cargas a la vez, la segunda ve lo que guardó la primera.
  */
 export const loadCoverages = async (
   sql: QueryExecutor,
   policyId: string,
   rows: readonly CoverageRequest[],
-  { dryRun }: { readonly dryRun: boolean },
+  { dryRun, voids = [], signature = { agent: null, executionId: null } }: {
+    readonly dryRun: boolean
+    readonly voids?: readonly CoverageVoid[]
+    /** Con qué firma quedan las anulaciones. */
+    readonly signature?: { readonly agent: string | null; readonly executionId: string | null }
+  },
 ): Promise<CoverageLoad | null> => {
   if (!dryRun) await sql`select 1 from policy where id = ${policyId} for update`
   const lectura = await readCoverages(sql, policyId, '9999-12-31', true)
   if (lectura === null) return null
+  const history = lectura.history ?? []
   const titulares = await sql<{ id: string }[]>`select distinct holder_party_id as id from policy_version where policy_id = ${policyId}`
   const locationIds = new Set<string>()
   for (const t of titulares) for (const l of await listLocations(sql, t.id)) locationIds.add(l.id)
   const endosos = await sql<{ id: string }[]>`select id from endorsement where policy_id = ${policyId}`
-  const planes = planCoverages(rows, { existing: lectura.history ?? [], locationIds, endorsementIds: new Set(endosos.map((e) => e.id)) })
+
+  const anulaciones = planVoids(voids, history)
+  const voidingNow = new Set(anulaciones.flatMap((v) => (v.status === 'TO_VOID' ? [v.coverageId] : [])))
+  const existing = history.filter((e) => e.voidedAt === null && !voidingNow.has(e.id))
+  const completas = completarBajas(rows, existing)
+  const planes = planCoverages(completas, {
+    existing, voided: history.filter((e) => e.voidedAt !== null), locationIds, endorsementIds: new Set(endosos.map((e) => e.id)),
+  })
 
   const ids: (string | null)[] = planes.map((p) => (RESUELTAS.has(p.status) ? p.existingId : null))
   let saved = 0
-  if (!dryRun && !planes.some((p) => FRENAN.has(p.status))) {
-    const porRef = new Map(rows.flatMap((r, i) => (r.ref === null ? [] : [[r.ref, i] as const])))
+  const frena = planes.some((p) => FRENAN.has(p.status)) || anulaciones.some((v) => FRENAN.has(v.status))
+  if (!dryRun && !frena) {
+    // De la más nueva de cada cadena hacia atrás: no se anula una fila que otra todavía reemplaza.
+    const pendientes = new Map(history.filter((e) => voidingNow.has(e.id)).map((e) => [e.id, e]))
+    while (pendientes.size > 0) {
+      const reemplazadas = new Set([...pendientes.values()].map((e) => e.replacesId))
+      const listas = [...pendientes.keys()].filter((id) => !reemplazadas.has(id))
+      if (listas.length === 0) throw new Error('las anulaciones se reemplazan en círculo')
+      for (const id of listas) {
+        const motivo = voids.find((v) => v.coverageId === id)?.reason ?? ''
+        if (!(await voidCoverage(sql, { coverageId: id, reason: motivo, ...signature }))) throw new Error('la cobertura no se anuló')
+        pendientes.delete(id)
+      }
+    }
+    const porRef = new Map(completas.flatMap((r, i) => (r.ref === null ? [] : [[r.ref, i] as const])))
     // Las que reemplazan a otra de la llamada, después de ésa.
     const guardar = async (i: number): Promise<string | null> => {
-      const [fila, p] = [rows[i], planes[i]]
+      const [fila, p] = [completas[i], planes[i]]
       if (fila === undefined || p === undefined) return null
       if (p.status !== 'NEW') return p.existingId
       if (ids[i] !== null && ids[i] !== undefined) return ids[i]
@@ -286,7 +375,7 @@ export const loadCoverages = async (
       saved += 1
       return ids[i]
     }
-    for (const i of rows.keys()) await guardar(i)
+    for (const i of completas.keys()) await guardar(i)
   }
-  return { rows: planes.map((p, i) => ({ ...p, id: ids[i] ?? null })), saved }
+  return { rows: planes.map((p, i) => ({ ...p, id: ids[i] ?? null })), saved, voids: anulaciones }
 }
