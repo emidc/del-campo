@@ -314,6 +314,25 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
   const fila = { tipo: 'COBERTURA', cobertura: 'Incendio', monto: 100, moneda: 'USD', rige_desde: '2026-08-17', documento: 'Póliza', pagina_o_clausula: 'p. 1' }
   const DOT = { agente: 'Dot', skill: 'coberturas-del-campo', version_skill: 'V0.1.0', aprobado_por: 'Manuel', ejecucion_id: 'corrida-1', documento_origen: 'archivo-sintetico-1' }
 
+  interface Carga {
+    readonly resultado: string
+    readonly conciliada: boolean
+    readonly guardadas: number
+    readonly resumen: Readonly<Record<string, number>>
+    readonly ubicaciones_pendientes: readonly string[]
+    readonly advertencias: readonly { readonly codigo: string }[]
+    readonly cobertura_ids: readonly (string | null)[]
+    readonly filas: readonly {
+      readonly estado: string
+      readonly cobertura_id: string | null
+      readonly repeticion: number
+      readonly motivo: string | null
+      readonly diferencias: readonly { readonly campo: string; readonly existente: string | null; readonly pedido: string | null }[]
+    }[]
+  }
+  const cargar = (tx: postgres.TransactionSql, datos: Record<string, unknown>) => llamar<Carga>(tx, 'registrar_coberturas', { ...DOT, ...datos })
+  const cuantasFilas = async (tx: postgres.TransactionSql, poliza: string) => (await tx`select 1 from policy_coverage where policy_id = ${poliza}`).length
+
   interface Lectura {
     readonly poliza: { readonly numero: string; readonly inicio_vigencia: string; readonly fecha_en_vigencia: boolean }
     readonly alcance: { readonly acceso_comprobado: boolean; readonly cargadas_en_total: number; readonly rigen_en_la_fecha: number }
@@ -352,10 +371,9 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
       const inicio = await llamar<Lectura>(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza, fecha: '2026-08-17', historial: true })
       assert.deepEqual(inicio.coberturas.map((c) => [c.limitAmount, c.agent, c.loadedBy]), [['200', 'dot@0.1.0', 'Manu']])
       assert.deepEqual(inicio.historial?.map((c) => c.limitAmount), ['100', '200'])
-      await rechaza(
-        llamar(tx, 'registrar_coberturas', { ...DOT, poliza_id: m.poliza, coberturas: [{ ...fila, monto: 300, reemplaza_id: base }] }),
-        /ya fue reemplazada/,
-      )
+      const doble = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, monto: 300, rige_desde: '2026-09-01', reemplaza_id: base }] })
+      assert.deepEqual([doble.resultado, doble.filas[0]?.estado], ['CONFLICT', 'CONFLICTO'])
+      assert.match(doble.filas[0]?.motivo ?? '', /ya fue reemplazada/)
     })
   })
 
@@ -417,6 +435,106 @@ describe('herramientas MCP del agente de riesgos (T-0062)', () => {
       assert.deepEqual((await registrar({ nombre: 'Finca' })).candidatas?.map((c) => c.id), [finca.ubicacion_id])
       // Las de otra empresa no son candidatas.
       assert.equal((await registrar({ ...lujan, cliente_id: m.otra })).estado, 'CREADA')
+    })
+  })
+
+  it('repetir la carga no duplica: ni completa, ni parcial, ni en otro orden', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const coberturas = Array.from({ length: 40 }, (_, i) => ({ ...fila, cobertura: `Capital ${String(i)}`, monto: i }))
+      assert.equal((await cargar(tx, { poliza_id: m.poliza, coberturas: coberturas.slice(0, 10) })).guardadas, 10)
+      const resto = await cargar(tx, { poliza_id: m.poliza, coberturas })
+      assert.deepEqual([resto.guardadas, resto.resumen.existentes, resto.conciliada], [30, 10, true])
+      const otraVez = await cargar(tx, { poliza_id: m.poliza, coberturas: [...coberturas].reverse() })
+      assert.deepEqual([otraVez.resultado, otraVez.guardadas, otraVez.conciliada], ['EXISTING', 0, true])
+      assert.deepEqual([...otraVez.cobertura_ids].reverse(), resto.cobertura_ids)
+      assert.equal(await cuantasFilas(tx, m.poliza), 40)
+    })
+  })
+
+  it('las coberturas que el contrato repite se cargan con su número, y el orden no las cruza', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const sinNumero = await cargar(tx, { poliza_id: m.poliza, coberturas: [fila, fila] })
+      assert.deepEqual([sinNumero.guardadas, sinNumero.resumen.conflictos], [0, 2])
+
+      const [cien, doscientos] = [{ ...fila, repeticion: 1 }, { ...fila, monto: 200, repeticion: 2 }]
+      const primera = await cargar(tx, { poliza_id: m.poliza, coberturas: [cien, doscientos] })
+      assert.equal(primera.guardadas, 2)
+      // Las mismas dos, leídas al revés: el número cambió de fila y el contenido no.
+      const alReves = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...doscientos, repeticion: 1 }, { ...cien, repeticion: 2 }] })
+      assert.deepEqual([alReves.guardadas, alReves.conciliada], [0, true])
+      assert.deepEqual(alReves.cobertura_ids, [...primera.cobertura_ids].reverse())
+      // Y una tercera igual a la primera se distingue.
+      const tercera = await cargar(tx, { poliza_id: m.poliza, coberturas: [cien, doscientos, { ...fila, repeticion: 3 }] })
+      assert.deepEqual([tercera.guardadas, await cuantasFilas(tx, m.poliza)], [1, 3])
+    })
+  })
+
+  it('distingue un conflicto, un detalle contractual distinto y un cambio de página', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const base = { ...fila, franquicia: 'USD 10', detalle: 'Incluye mercadería a la intemperie' }
+      const { cobertura_ids: [cargada] } = await cargar(tx, { poliza_id: m.poliza, coberturas: [base] })
+
+      const pagina = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...base, cobertura: 'INCENDIO', pagina_o_clausula: 'p. 9' }] })
+      assert.deepEqual([pagina.conciliada, pagina.filas[0]?.estado, pagina.cobertura_ids[0]], [true, 'EXISTENTE_CON_OTRA_REFERENCIA', cargada])
+      assert.deepEqual(pagina.filas[0]?.diferencias, [{ campo: 'pagina_o_clausula', existente: 'p. 1', pedido: 'p. 9' }])
+
+      const robo = { ...fila, cobertura: 'Robo' }
+      const detalle = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...base, detalle: 'Excluye mercadería a la intemperie' }, robo] })
+      assert.deepEqual(detalle.filas.map((f) => f.estado), ['DIFERENCIA_CONTRACTUAL', 'NUEVA'])
+      assert.deepEqual([detalle.conciliada, detalle.guardadas, detalle.cobertura_ids[0]], [false, 1, null])
+      assert.deepEqual(detalle.advertencias.map((x) => x.codigo), ['REQUIERE_REVISION'])
+      assert.deepEqual(detalle.filas[0]?.diferencias.map((d) => [d.campo, d.existente, d.pedido]), [['detalle', base.detalle, 'Excluye mercadería a la intemperie']])
+
+      const conflicto = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...base, monto: 999 }, { ...fila, cobertura: 'Cristales' }] })
+      assert.deepEqual([conflicto.resultado, conflicto.guardadas, conflicto.conciliada], ['CONFLICT', 0, false])
+      assert.deepEqual(conflicto.filas[0]?.diferencias.map((d) => d.campo), ['monto'])
+      assert.equal(await cuantasFilas(tx, m.poliza), 2)
+
+      // La misma con otra fecha y sin decir que reemplaza: casi seguro falta reemplaza_id.
+      const suelta = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...base, monto: 300, rige_desde: '2026-10-01' }] })
+      assert.match(suelta.filas[0]?.motivo ?? '', /reemplaza_id/)
+      // Un reemplazo que no cambia nada, como el que arma quien relee y vuelve a cargar.
+      const vacio = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...base, rige_desde: '2026-10-01', reemplaza_id: cargada }] })
+      assert.match(vacio.filas[0]?.motivo ?? '', /no cambia nada/)
+    })
+  })
+
+  it('comprueba la historia completa con cero ubicaciones, sin escribir, y después la carga', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const propuesta = [
+        { ...fila, ref: 'chacayes', ubicacion_ref: 'chacayes', item: '12' },
+        { ...fila, ref: 'traslado', monto: 150, rige_desde: '2026-09-29', documento: 'Endoso 1', ubicacion_ref: 'diamante', item: '3', reemplaza_ref: 'chacayes' },
+        { ...fila, cobertura: 'Robo', reemplaza_ref: 'no-esta' },
+      ]
+      const previa = await cargar(tx, { poliza_id: m.poliza, solo_comprobar: true, coberturas: propuesta })
+      assert.deepEqual(previa.filas.map((f) => f.estado), ['NUEVA', 'NUEVA', 'REFERENCIA_FALTANTE'])
+      assert.deepEqual(previa.ubicaciones_pendientes, ['chacayes', 'diamante'])
+      assert.deepEqual([previa.resultado, previa.conciliada, previa.guardadas, previa.resumen.nuevas], ['COMPROBADO', false, 0, 2])
+      assert.equal(await cuantasFilas(tx, m.poliza), 0)
+      assert.equal((await tx`select 1 from agent_operation where policy_id = ${m.poliza}`).length, 0)
+      await rechaza(cargar(tx, { poliza_id: m.poliza, coberturas: propuesta }), /ubicacion_ref/)
+
+      const ubicar = async (cliente: string, nombre: string) =>
+        (await llamar<{ ubicacion_id: string }>(tx, 'registrar_ubicacion', { ...DOT, cliente_id: cliente, nombre })).ubicacion_id
+      const reales = { chacayes: await ubicar(m.empresa, 'Finca Chacayes'), diamante: await ubicar(m.empresa, 'Finca Diamante') }
+      const definitiva = propuesta.slice(0, 2).map((f, i) => ({ ...f, ubicacion_ref: undefined, ubicacion_id: i === 0 ? reales.chacayes : reales.diamante }))
+      const carga = await cargar(tx, { poliza_id: m.poliza, coberturas: definitiva })
+      assert.deepEqual([carga.guardadas, carga.conciliada], [2, true])
+      assert.deepEqual([(await cargar(tx, { poliza_id: m.poliza, coberturas: definitiva })).guardadas], [0])
+      const en = async (fecha: string) =>
+        (await llamar<{ coberturas: { locationName: string; itemNumber: string; limitAmount: string }[] }>(tx, 'leer_coberturas_poliza', { poliza_id: m.poliza, fecha })).coberturas
+          .map((c) => [c.locationName, c.itemNumber, c.limitAmount])
+      assert.deepEqual(await en('2026-09-28'), [['Finca Chacayes', '12', '100']])
+      assert.deepEqual(await en('2026-09-29'), [['Finca Diamante', '3', '150']])
+
+      // Una ubicación de otra empresa no entra por la herramienta ni por la base.
+      const ajena = await ubicar(m.otra, 'Ajena')
+      const rechazada = await cargar(tx, { poliza_id: m.poliza, coberturas: [{ ...fila, cobertura: 'Robo', ubicacion_id: ajena }] })
+      assert.deepEqual([rechazada.guardadas, rechazada.filas[0]?.estado], [0, 'REFERENCIA_FALTANTE'])
     })
   })
 })

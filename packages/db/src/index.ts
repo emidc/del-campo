@@ -438,6 +438,8 @@ export type {
   ProspectOrigin,
   ProspectStatus,
 } from './prospect.ts'
+export { loadCoverages } from './coverage-load.ts'
+export type { CoverageLoad, CoverageRequest, CoverageRowDifference, CoverageRowPlan, CoverageRowStatus } from './coverage-load.ts'
 export {
   canReadRisks,
   confirmCoverage,

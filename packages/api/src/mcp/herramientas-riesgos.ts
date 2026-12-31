@@ -12,12 +12,13 @@
 import type {
   ConclusionLevel,
   CoverageKind,
+  CoverageRequest,
+  CoverageRowStatus,
   FactSource,
   FactStatus,
   FindingAspect,
   FindingPriority,
   FindingResult,
-  NewCoverage,
   NewEvidence,
   NewFinding,
   RiskItemFields,
@@ -32,10 +33,10 @@ import {
   canReadRisks,
   createRiskItem,
   listRiskItems,
+  loadCoverages,
   portfolioWithCondition,
   readCoverages,
   recordConclusion,
-  recordCoverage,
   recordFact,
   recordSurvey,
   registerLocation,
@@ -212,6 +213,7 @@ const MOTIVOS: Readonly<Record<string, string>> = {
   risk_conclusion_endoso_de_la_poliza: 'El endoso no es de esa póliza.',
   policy_coverage_reemplaza_de_la_poliza: 'La cobertura que se reemplaza no es de esa póliza.',
   policy_coverage_replaces_id_key: 'Esa cobertura ya fue reemplazada por otra: reemplazar la vigente.',
+  policy_coverage_sin_repetir: 'Esa cobertura ya está cargada: leerla con leer_coberturas_poliza y volver a comprobar.',
   policy_coverage_monto_con_moneda: 'Un monto va con su moneda (ARS, USD).',
   risk_conclusion_cobertura_cita_poliza: 'Una conclusión de nivel 3 cita la póliza (poliza_id).',
 }
@@ -575,20 +577,42 @@ const registrarCondiciones: Herramienta<ContextoRiesgos> = {
 
 // ── Coberturas ──────────────────────────────────────────────────────────────
 
+const ESTADO_DE_FILA: Readonly<Record<CoverageRowStatus, string>> = {
+  NEW: 'NUEVA',
+  EXISTING: 'EXISTENTE',
+  OTHER_REFERENCE: 'EXISTENTE_CON_OTRA_REFERENCIA',
+  CONTRACT_DIFFERENCE: 'DIFERENCIA_CONTRACTUAL',
+  CONFLICT: 'CONFLICTO',
+  MISSING_REFERENCE: 'REFERENCIA_FALTANTE',
+}
+
+const repeticion = (a: Args): number => {
+  const valor = a.repeticion
+  if (valor === undefined || valor === null) return 1
+  if (typeof valor !== 'number' || !Number.isInteger(valor) || valor < 1 || valor > 200) throw new ErrorDeHerramienta('"repeticion" es un entero de 1 a 200.')
+  return valor
+}
+
 const registrarCoberturas = escritura<ContextoRiesgos>({
   name: 'registrar_coberturas',
   description:
     'Registra lo que dice una póliza o un endoso: coberturas, sublímites, condiciones y exclusiones, cada uno con el ' +
     'documento y la página o cláusula de donde sale. Un endoso que cambia un valor es una fila nueva con reemplaza_id de ' +
-    'la que cambia (leer_coberturas_poliza da los ids). Una exclusión sólo se registra si está escrita en la póliza. ' +
-    'Si la póliza renueva a otra, usar los mismos nombres de cobertura, bien y ubicación que la anterior (leerla primero): ' +
+    'la que cambia (leer_coberturas_poliza da los ids), o con reemplaza_ref si está en la misma llamada. Una exclusión sólo se registra si está ' +
+    'escrita en la póliza. Si la póliza renueva a otra, usar los mismos nombres de cobertura, bien y ubicación que la anterior (leerla primero): ' +
     'Broker OS las compara para controlar la póliza nueva antes de enviarla. ' +
+    'Se puede repetir: guarda sólo lo que falta. Ante una respuesta incierta, mandar otra vez la misma llamada. Cada fila vuelve con su ' +
+    'estado: NUEVA, EXISTENTE, EXISTENTE_CON_OTRA_REFERENCIA (cambió el documento o la página), DIFERENCIA_CONTRACTUAL (cambió el detalle: no se ' +
+    'guarda y la revisa una persona), CONFLICTO o REFERENCIA_FALTANTE. Con un conflicto o una referencia faltante no se guarda ninguna. Sólo con conciliada en ' +
+    'true quedó todo resuelto. Con solo_comprobar en true informa lo mismo sin escribir; ahí una ubicación que todavía no se creó va con ' +
+    'ubicacion_ref. Broker OS compara textos y no reconoce sinónimos: revisar las NUEVA antes de cargar. ' +
     'Queda sin confirmar hasta que una persona del equipo la confirme en la app.',
   inputSchema: {
     type: 'object',
     properties: {
       poliza_id: { type: 'string' },
-      endoso_id: { type: 'string', description: 'Si sale de un endoso; sin él es la póliza base' },
+      endoso_id: { type: 'string', description: 'Si sale de un endoso registrado en la póliza; sin él es la póliza base o un endoso citado en "documento"' },
+      solo_comprobar: { type: 'boolean', description: 'true para saber qué pasaría, sin escribir' },
       coberturas: {
         type: 'array',
         items: {
@@ -597,14 +621,19 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
             tipo: { type: 'string', enum: TIPOS },
             cobertura: { type: 'string', description: 'Por ejemplo Incendio, Robo, Inundación' },
             ubicacion_id: { type: 'string' },
+            ubicacion_ref: { type: 'string', description: 'Sólo con solo_comprobar: tu nombre para una ubicación pendiente de creación' },
+            item: { type: 'string', description: 'El número de ítem en ese contrato' },
             bien: { type: 'string' },
             monto: { type: 'number' },
             moneda: { type: 'string', description: 'ARS, USD' },
             base_del_limite: { type: 'string', description: 'Por evento, por año, a primer riesgo…' },
             franquicia: { type: 'string' },
             detalle: { type: 'string' },
-            rige_desde: { type: 'string', description: 'AAAA-MM-DD' },
+            repeticion: { type: 'integer', minimum: 1, description: 'Sólo si el contrato repite la misma cobertura: 1, 2, 3…' },
+            rige_desde: { type: 'string', description: 'AAAA-MM-DD, la fecha contractual de efecto' },
+            ref: { type: 'string', description: 'Tu nombre para esta fila, si otra de la llamada la reemplaza. No se guarda' },
             reemplaza_id: { type: 'string' },
+            reemplaza_ref: { type: 'string', description: 'La ref de la fila de esta llamada que reemplaza' },
             documento: { type: 'string' },
             pagina_o_clausula: { type: 'string' },
           },
@@ -618,40 +647,95 @@ const registrarCoberturas = escritura<ContextoRiesgos>({
   ejecutar: async (contexto, a) => {
     const poliza = id(a, 'poliza_id')
     const endoso = idOpcional(a, 'endoso_id')
+    const comprobar = siNo(a, 'solo_comprobar')
     const firma = firmaDeCarga(a)
-    const coberturas: NewCoverage[] = lista(a, 'coberturas', 200).map((c, i) =>
+    const ejecucion = opcional(a, 'ejecucion_id', 120)
+    const refs = new Set<string>()
+    const coberturas: CoverageRequest[] = lista(a, 'coberturas', 200).map((c, i) =>
       enElemento('coberturas', i, () => {
         const desde = fecha(c, 'rige_desde')
         if (desde === null) throw new ErrorDeHerramienta('Falta "rige_desde".')
         const moneda = opcional(c, 'moneda', 3)?.toUpperCase() ?? null
         if (moneda !== null && !/^[A-Z]{3}$/.test(moneda)) throw new ErrorDeHerramienta('"moneda" va con tres letras: ARS, USD.')
-        return {
-          policyId: poliza,
+        const monto = numero(c, 'monto')
+        if (monto !== null && moneda === null) throw new ErrorDeHerramienta('Un monto va con su moneda (ARS, USD).')
+        const fila = {
           endorsementId: endoso,
           kind: opcionRequerida(c, 'tipo', TIPOS),
           coverage: requerido(c, 'cobertura', 200),
-          locationId: idOpcional(c, 'ubicacion_id'),
+          locationId: idOpcional(c, 'ubicacion_id')?.toLowerCase() ?? null,
+          locationRef: opcional(c, 'ubicacion_ref', 100),
+          itemNumber: opcional(c, 'item', 40),
           asset: opcional(c, 'bien', 200),
-          limitAmount: numero(c, 'monto'),
+          limitAmount: monto,
           currency: moneda,
           limitBasis: opcional(c, 'base_del_limite', 200),
           deductible: opcional(c, 'franquicia', 300),
           detail: opcional(c, 'detalle', 2000),
+          occurrence: repeticion(c),
           effectiveFrom: desde,
-          replacesId: idOpcional(c, 'reemplaza_id'),
+          ref: opcional(c, 'ref', 100),
+          replacesId: idOpcional(c, 'reemplaza_id')?.toLowerCase() ?? null,
+          replacesRef: opcional(c, 'reemplaza_ref', 100),
           sourceDocument: requerido(c, 'documento', 300),
           sourceLocation: requerido(c, 'pagina_o_clausula', 200),
           agent: firma,
+          executionId: ejecucion,
         }
+        if (fila.locationRef !== null && !comprobar) throw new ErrorDeHerramienta('"ubicacion_ref" sólo sirve con solo_comprobar: crear la ubicación y mandar ubicacion_id.')
+        if (fila.locationRef !== null && fila.locationId !== null) throw new ErrorDeHerramienta('Mandar "ubicacion_id" o "ubicacion_ref", no las dos.')
+        if (fila.replacesRef !== null && fila.replacesId !== null) throw new ErrorDeHerramienta('Mandar "reemplaza_id" o "reemplaza_ref", no las dos.')
+        if (fila.ref !== null && refs.has(fila.ref)) throw new ErrorDeHerramienta(`Otra fila ya tiene ref "${fila.ref}".`)
+        if (fila.ref !== null) refs.add(fila.ref)
+        return fila
       }),
     )
-    const ids = await correr(contexto, async (tx) => {
-      if ((await readCoverages(tx, poliza, hoy(), false)) === null) throw new ErrorDeHerramienta(SIN_ACCESO_A_POLIZA)
-      const guardadas: string[] = []
-      for (const c of coberturas) guardadas.push(await recordCoverage(tx, c))
-      return guardadas
-    })
-    return { respuesta: { cobertura_ids: ids }, resultado: 'CREATED', polizaId: poliza, advertencias: metadatosFaltantes(a) }
+    const carga = await correr(contexto, (tx) => loadCoverages(tx, poliza, coberturas, { dryRun: comprobar }))
+    if (carga === null) throw new ErrorDeHerramienta(SIN_ACCESO_A_POLIZA)
+    const cuantas = (...estados: CoverageRowStatus[]): number => carga.rows.filter((r) => estados.includes(r.status)).length
+    const pendientes = [...new Set(coberturas.flatMap((c) => (c.locationRef === null ? [] : [c.locationRef])))]
+    const porResolver = cuantas('CONTRACT_DIFFERENCE', 'CONFLICT', 'MISSING_REFERENCE')
+    const frena = cuantas('CONFLICT', 'MISSING_REFERENCE') > 0
+    const respuesta = {
+      conciliada: porResolver === 0 && (!comprobar || cuantas('NEW') === 0),
+      guardadas: carga.saved,
+      resumen: {
+        nuevas: cuantas('NEW'),
+        existentes: cuantas('EXISTING', 'OTHER_REFERENCE'),
+        con_otra_referencia: cuantas('OTHER_REFERENCE'),
+        diferencias_contractuales: cuantas('CONTRACT_DIFFERENCE'),
+        conflictos: cuantas('CONFLICT'),
+        referencias_faltantes: cuantas('MISSING_REFERENCE'),
+        ubicaciones_pendientes: pendientes.length,
+      },
+      ubicaciones_pendientes: pendientes,
+      filas: carga.rows.map((r, i) => ({
+        indice: i,
+        ref: coberturas[i]?.ref ?? null,
+        estado: ESTADO_DE_FILA[r.status],
+        cobertura_id: r.id,
+        existente_id: r.existingId,
+        repeticion: r.occurrence,
+        ubicacion_pendiente: coberturas[i]?.locationRef ?? null,
+        motivo: r.reason,
+        diferencias: r.differences.map((d) => ({ campo: d.field, existente: d.existing, pedido: d.requested })),
+      })),
+      // Una por fila, en orden; null si esa fila no quedó resuelta.
+      cobertura_ids: carga.rows.map((r) => r.id),
+    }
+    if (comprobar) return { respuesta, resultado: 'EXISTING', soloComprobado: true }
+    return {
+      respuesta,
+      resultado: carga.saved > 0 ? 'CREATED' : porResolver > 0 ? 'CONFLICT' : 'EXISTING',
+      polizaId: poliza,
+      advertencias: [
+        ...metadatosFaltantes(a),
+        ...(frena ? [{ codigo: 'NO_SE_GUARDO', detalle: 'Hay conflictos o referencias faltantes: no se guardó ninguna fila de esta llamada.' }] : []),
+        ...(cuantas('CONTRACT_DIFFERENCE') > 0
+          ? [{ codigo: 'REQUIERE_REVISION', detalle: 'Cambió el detalle contractual de coberturas ya cargadas. Esas filas no se guardaron: las tiene que revisar una persona.' }]
+          : []),
+      ],
+    }
   },
 })
 
