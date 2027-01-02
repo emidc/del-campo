@@ -20,6 +20,7 @@ import { aplicar, planificar } from './contactos-zoho.ts'
 import type { Canal, Entidad, Existente, ValorZoho } from './contactos-zoho.ts'
 import { leerCsv } from './csv.ts'
 import { CAMPOS_CONTACTO, CAMPOS_CUENTA } from './zoho-fields.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const [rutaContactos, rutaCuentas] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const aplicarCambios = process.argv.includes('--aplicar')
@@ -64,6 +65,7 @@ const sqlVinculos = urlVinculos === undefined || urlVinculos === '' ? sql : cone
 
 try {
   await sql.begin(async (tx) => {
+    await marcarImportacion(tx, 'contactos')
     const vinculos = await (sqlVinculos === sql ? tx : sqlVinculos)<{ k: string; party_id: string }[]>`
       select source_entity_type || ':' || source_record_id as k, party_id
       from party_source_link

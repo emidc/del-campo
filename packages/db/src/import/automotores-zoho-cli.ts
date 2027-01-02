@@ -15,6 +15,7 @@ import postgres from 'postgres'
 import { COLUMNAS_AUTOMOTOR, aplicar, planificar } from './automotores-zoho.ts'
 import type { AutomotorZoho, PolizaDestino } from './automotores-zoho.ts'
 import { leerCsv } from './csv.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const [ruta] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 const aplicarCambios = process.argv.includes('--aplicar')
@@ -45,6 +46,7 @@ const sql = postgres(url, { max: 1, ssl: local ? false : 'require', onnotice: ()
 
 try {
   await sql.begin(async (tx) => {
+    await marcarImportacion(tx, 'automotores')
     const filasPolizas = await tx<{ zoho: string; policy_id: string; tomador: string; inicio: string }[]>`
       select pv.source_event_id as zoho, pv.policy_id, ultima.holder_party_id as tomador, ultima.term_start_date::text as inicio
       from policy_version pv

@@ -10,6 +10,7 @@
 import postgres from 'postgres'
 
 import { pasarANombrePropio, type ResultadoNombrePropio } from './nombre-propio.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -32,6 +33,7 @@ try {
   let resultado: ResultadoNombrePropio | null = null
   try {
     await sql.begin(async (tx) => {
+      await marcarImportacion(tx, 'nombre_propio')
       resultado = await pasarANombrePropio(tx, usuario?.id ?? '')
       if (!aplicar) throw new Prueba()
     })

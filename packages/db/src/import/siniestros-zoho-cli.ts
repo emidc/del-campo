@@ -25,6 +25,7 @@ import { leerCsv } from './csv.ts'
 import { importarNotasDeSiniestros } from './notas-siniestros-zoho.ts'
 import { importarProveedores } from './proveedores-zoho.ts'
 import { importarSiniestros } from './siniestros-zoho.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -97,6 +98,7 @@ try {
   let deNotas: Awaited<ReturnType<typeof importarNotasDeSiniestros>> | null = null
   try {
     await sql.begin(async (tx) => {
+      await marcarImportacion(tx, 'siniestros')
       // La prueba carga igual, para pasar por los controles de la base, y después revierte.
       if (filasDeProveedores.length > 0) deProveedores = await importarProveedores(tx, filasDeProveedores)
       resumen = await importarSiniestros(tx, filasDeSiniestros, vinculos, usuario?.id ?? '')

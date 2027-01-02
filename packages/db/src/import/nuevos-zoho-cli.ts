@@ -33,6 +33,7 @@ import { todayInMendoza } from '../policy-edit.ts'
 import { aplicarRefacturaciones, importesDeEndosos } from './refacturaciones-zoho.ts'
 import type { ResumenRefacturaciones } from './refacturaciones-zoho.ts'
 import { vigentesPorRefacturacion } from './vigentes-por-refacturacion.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -149,6 +150,7 @@ try {
   let refacturaciones: ResumenRefacturaciones | undefined
   try {
     await sql.begin(async (tx) => {
+      await marcarImportacion(tx, 'nuevos')
       resumen = await cargarNuevos(tx, lote, vinculosExternos)
       if (soloRefacturadas) {
         const ids = lote.endosos.map((f) => f['ID de registro']?.trim() ?? '').filter((id) => id !== '')

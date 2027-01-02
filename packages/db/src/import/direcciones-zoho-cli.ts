@@ -19,6 +19,7 @@ import postgres from 'postgres'
 import { vinculosDeClientes } from './completar-desde-zoho.ts'
 import { leerCsv } from './csv.ts'
 import { completarDirecciones } from './direcciones-zoho.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -73,9 +74,10 @@ const vinculosUrl = process.env.DIRECCIONES_VINCULOS_URL
 const otra = vinculosUrl === undefined || vinculosUrl === '' ? null : postgres(vinculosUrl, { max: 1, prepare: false })
 try {
   const vinculos = await vinculosDeClientes(otra ?? sql)
-  const r = await sql.begin(async (tx) =>
-    completarDirecciones(tx, [...porModulo.Contactos.values()], [...porModulo.Cuentas.values()], vinculos, aplicar),
-  )
+  const r = await sql.begin(async (tx) => {
+    await marcarImportacion(tx, 'direcciones')
+    return completarDirecciones(tx, [...porModulo.Contactos.values()], [...porModulo.Cuentas.values()], vinculos, aplicar)
+  })
   const salida = [
     `archivos leídos: ${String(archivos.length)}, registros: ${String(r.leidas)} (contactos ${String(porModulo.Contactos.size)}, cuentas ${String(porModulo.Cuentas.size)})`,
     `con dirección en Zoho: ${String(r.conDireccion)}, sin cliente en la base: ${String(r.sinCliente)}`,
