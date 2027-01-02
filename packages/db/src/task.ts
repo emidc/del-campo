@@ -121,6 +121,8 @@ export interface TaskDetail extends TaskSummary {
 }
 
 export interface TaskFilter {
+  /** Sólo estas; un id que no existe no aparece. */
+  readonly ids?: readonly string[]
   /** Por defecto sólo las no hechas. */
   readonly includeDone?: boolean
   /** Sólo las hechas, la última cerrada primero. */
@@ -285,6 +287,7 @@ export const listTasks = async (sql: QueryExecutor, filter: TaskFilter = {}): Pr
         t.title, p.policy_number, pp.first_name, pp.last_name, op.trade_name, op.legal_name, pa.display_name_cache,
         (select e.body from task_event e where e.task_id = t.id and e.kind = 'ALTA' order by e.created_at limit 1)
       )), 'áéíóúüñ', 'aeiouun')) > 0`}
+      ${filter.ids === undefined ? sql`` : sql`and t.id = any(${filter.ids}::uuid[])`}
       and (${filter.serviceCaseId ?? null}::uuid is null or t.service_case_id = ${filter.serviceCaseId ?? null}::uuid)
     order by
       ${filter.onlyDone === true ? sql`t.done_at desc` : sql`(t.status = 'HECHA'), t.due_date nulls last, t.updated_at desc`}

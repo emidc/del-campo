@@ -42,6 +42,16 @@ const idOpcional = (a: Args, campo: string): string | null => {
   return valor.toLowerCase()
 }
 
+const idsOpcionales = (a: Args, campo: string): string[] | null => {
+  const valor = a[campo]
+  if (valor === undefined || valor === null) return null
+  if (!Array.isArray(valor) || valor.length === 0 || valor.length > TOPE) throw new ErrorDeHerramienta(`"${campo}" es una lista de 1 a ${String(TOPE)} ids.`)
+  return valor.map((id: unknown) => {
+    if (typeof id !== 'string' || !UUID.test(id)) throw new ErrorDeHerramienta(`"${campo}" tiene un id que no es válido.`)
+    return id.toLowerCase()
+  })
+}
+
 const obligatorio = (a: Args, campo: string, tope: number): string => {
   const valor = texto(a, campo)
   if (valor === '') throw new ErrorDeHerramienta(`Falta "${campo}".`)
@@ -82,12 +92,15 @@ const buscarTareas: Herramienta<ContextoDeEscritura> = {
   description:
     'Busca tareas del equipo, las creadas a mano y las de un agente. Usarla antes de crear_tarea, por póliza o cliente, para no ' +
     'pedir dos veces lo mismo: crear_tarea reconoce las que creó un agente con la misma clave, pero no las creadas a mano. ' +
-    'Sin "estado" devuelve las abiertas; HECHA son las cerradas. comentario es el que se escribió al crearla y clave, el ' +
+    'Con tarea_ids relee en una sola llamada las que ya conocés: una que falta en la respuesta se eliminó o no cumple los otros ' +
+    'filtros. Sin "estado" devuelve las abiertas, salvo con tarea_ids, que las devuelve en cualquier estado; HECHA son las ' +
+    'cerradas. comentario es el que se escribió al crearla, ultimo_comentario lo último que alguien escribió en ella y clave, el ' +
     `hallazgo que la motivó si la creó un agente. Devuelve hasta ${String(TOPE)}; con hay_mas en true, afinar los filtros.`,
   soloLectura: true,
   inputSchema: {
     type: 'object',
     properties: {
+      tarea_ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: TOPE, description: `Hasta ${String(TOPE)} ids de tareas` },
       cliente_id: { type: 'string' },
       poliza_id: { type: 'string' },
       responsable_id: { type: 'string', description: 'De listar_responsables' },
@@ -98,10 +111,12 @@ const buscarTareas: Herramienta<ContextoDeEscritura> = {
   },
   ejecutar: async (c, a) => {
     const [cliente, poliza, responsable] = [idOpcional(a, 'cliente_id'), idOpcional(a, 'poliza_id'), idOpcional(a, 'responsable_id')]
-    const estado = texto(a, 'estado').toUpperCase() || 'ABIERTAS'
+    const ids = idsOpcionales(a, 'tarea_ids')
+    const estado = texto(a, 'estado').toUpperCase() || (ids === null ? 'ABIERTAS' : 'TODAS')
     if (!(ESTADOS_DE_BUSQUEDA as readonly string[]).includes(estado))
       throw new ErrorDeHerramienta(`"estado" es uno de: ${ESTADOS_DE_BUSQUEDA.join(', ')}.`)
     const filtro: TaskFilter = {
+      ...(ids === null ? {} : { ids }),
       ...(cliente === null ? {} : { partyId: cliente }),
       ...(poliza === null ? {} : { policyId: poliza }),
       ...(responsable === null ? {} : { assignedUserId: responsable }),
@@ -116,7 +131,7 @@ const buscarTareas: Herramienta<ContextoDeEscritura> = {
       return {
         tareas: tareas.map((t) => {
           const o = origen.get(t.id)
-          return { ...enRespuesta(t), comentario: o?.comment ?? null, clave: o?.key ?? null, agente: o?.agentName ?? null }
+          return { ...enRespuesta(t), comentario: o?.comment ?? null, ultimo_comentario: t.lastNote, clave: o?.key ?? null, agente: o?.agentName ?? null }
         }),
         hay_mas: encontradas.length > TOPE,
       }
