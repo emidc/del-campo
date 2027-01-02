@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
 
-import { countUnreadAgentLoads, createTask, deleteTask } from '@del-campo/db'
+import { commentTask, countUnreadAgentLoads, createTask, deleteTask } from '@del-campo/db'
 import postgres from 'postgres'
 
 import { conDatos } from '../acceso/datos.ts'
@@ -83,6 +83,7 @@ interface Tarea {
   readonly enlace: string
   readonly estado: string
   readonly comentario: string | null
+  readonly ultimo_comentario: string | null
   readonly clave: string | null
   readonly agente: string | null
   readonly responsable: { readonly responsable_id: string; readonly nombre: string } | null
@@ -197,6 +198,25 @@ describe('herramientas MCP de tareas', () => {
       assert.deepEqual((await buscar(tx, { poliza_id: m.poliza, estado: 'HECHA' })).map((x) => x.tarea_id), [manual])
       assert.equal((await buscar(tx, { poliza_id: m.poliza, estado: 'TODAS' })).length, 2)
       await rechaza(buscar(tx, { estado: 'cualquiera' }), /estado/)
+    })
+  })
+
+  it('relee varias tareas por id en una llamada, en cualquier estado y con su último comentario', async () => {
+    await descartable(async (tx) => {
+      const m = await sembrar(tx)
+      const t = await crear(tx, pedido(m))
+      const cerrada = await crear(tx, { ...pedido(m), clave: 'otra' })
+      await crear(tx, { ...pedido(m), clave: 'ajena' })
+      await conDatos(tx, EVA, (d) => commentTask(d, t.tarea_id, 'Ya se lo pedí a la compañía.'))
+      await tx`update task set status = 'HECHA', done_at = now() where id = ${cerrada.tarea_id}`
+      const inexistente = '11111111-1111-4111-8111-111111111111'
+
+      const leidas = await buscar(tx, { tarea_ids: [t.tarea_id.toUpperCase(), cerrada.tarea_id, inexistente, t.tarea_id] })
+      assert.deepEqual(leidas.map((x) => [x.tarea_id, x.estado]), [[t.tarea_id, 'PENDIENTE'], [cerrada.tarea_id, 'HECHA']])
+      assert.deepEqual([leidas[0]?.comentario, leidas[0]?.ultimo_comentario], [pedido(m).comentario, 'Ya se lo pedí a la compañía.'])
+      assert.deepEqual((await buscar(tx, { tarea_ids: [t.tarea_id, cerrada.tarea_id], estado: 'HECHA' })).map((x) => x.tarea_id), [cerrada.tarea_id])
+
+      for (const tarea_ids of [[], 'x', ['x'], Array.from({ length: 51 }, () => inexistente)]) await rechaza(buscar(tx, { tarea_ids }), /tarea_ids/)
     })
   })
 
