@@ -11,6 +11,7 @@ import { comentariosDePolizaCon } from '../polizas/comentarios.ts'
 import { effectiveStatus, todayInMendoza } from '../polizas/edicion.ts'
 import { datosQueFaltan, enFecha } from '../polizas/en-fecha.ts'
 import { party, policyCon, searchOrSimilar } from '../vs01/queries.ts'
+import { HERRAMIENTAS_CAMBIOS } from './herramientas-cambios.ts'
 import { HERRAMIENTAS_COMISIONES } from './herramientas-comisiones.ts'
 import { HERRAMIENTAS_POLIZAS } from './herramientas-polizas.ts'
 import { HERRAMIENTAS_RIESGOS } from './herramientas-riesgos.ts'
@@ -202,6 +203,7 @@ export const HERRAMIENTAS_MCP: readonly Herramienta<ContextoMcp>[] = [
   buscarClientes,
   leerCliente,
   leerPoliza,
+  ...HERRAMIENTAS_CAMBIOS,
   ...HERRAMIENTAS_POLIZAS,
   ...HERRAMIENTAS_RIESGOS,
   ...HERRAMIENTAS_TAREAS,

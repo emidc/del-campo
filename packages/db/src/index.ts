@@ -341,6 +341,9 @@ export type { AgentConnection, AgentDeclaration, AgentOperation, AgentOrigin, Ag
 // Las tareas que crea un agente, una por hallazgo (0071).
 export { claimTaskFinding, cleanTaskKey, listTaskBackgrounds } from './agent-task.ts'
 export type { TaskBackground, TaskFinding, TaskForFinding } from './agent-task.ts'
+// Qué clientes, pólizas y tareas cambiaron (0085).
+export { isKnownPosition, isLogFromHere, lastPosition, listChanges, positionBefore } from './record-change.ts'
+export type { ChangeEntry, ChangePage, ChangePosition, ChangedRecordType, DelayedChanges } from './record-change.ts'
 // Los avisos de lo que cargó Dot, con su lectura (0070).
 export { countUnreadAgentLoads, listAgentLoadNotices, markAgentLoadRead } from './agent-load-notice.ts'
 export type { AgentLoadNotice, LoadTool } from './agent-load-notice.ts'
