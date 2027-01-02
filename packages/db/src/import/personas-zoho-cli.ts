@@ -20,6 +20,7 @@ import { todayInMendoza } from '../policy-edit.ts'
 import { vinculosDeClientes } from './completar-desde-zoho.ts'
 import { leerCsv } from './csv.ts'
 import { completarPersonas } from './personas-zoho.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -69,7 +70,10 @@ const vinculosUrl = process.env.PERSONAS_VINCULOS_URL
 const otra = vinculosUrl === undefined || vinculosUrl === '' ? null : postgres(vinculosUrl, { max: 1, prepare: false })
 try {
   const vinculos = await vinculosDeClientes(otra ?? sql)
-  const r = await sql.begin(async (tx) => completarPersonas(tx, [...porId.values()], vinculos, todayInMendoza(), aplicar))
+  const r = await sql.begin(async (tx) => {
+    await marcarImportacion(tx, 'personas')
+    return completarPersonas(tx, [...porId.values()], vinculos, todayInMendoza(), aplicar)
+  })
   const salida = [
     `archivos leídos: ${String(archivos.length)}, contactos: ${String(r.leidas)} (con CUIT/CUIL o nacimiento: ${String(r.conDatos)})`,
     `  personas encontradas por vínculo: ${String(r.porVinculo)}, por DNI: ${String(r.porDni)}, sin persona en la base: ${String(r.sinPersona)}`,

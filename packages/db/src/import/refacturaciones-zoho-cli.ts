@@ -18,6 +18,7 @@ import postgres from 'postgres'
 import { leerCsv } from './csv.ts'
 import { aplicarRefacturaciones, importesDeEndosos } from './refacturaciones-zoho.ts'
 import type { ImportesDeEndoso, ResumenRefacturaciones } from './refacturaciones-zoho.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -69,6 +70,7 @@ try {
   let resumen: ResumenRefacturaciones | undefined
   try {
     await sql.begin(async (tx) => {
+      await marcarImportacion(tx, 'refacturaciones')
       resumen = await aplicarRefacturaciones(tx, importes)
       if (!aplicar) throw new Revertir()
     })

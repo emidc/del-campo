@@ -11,6 +11,7 @@ import postgres from 'postgres'
 
 import { leerCsv } from './csv.ts'
 import { completarCarpetas, completarPolizas, vinculosDeClientes } from './completar-desde-zoho.ts'
+import { marcarImportacion } from './marcar-importacion.ts'
 
 const morir = (mensaje: string): never => {
   process.stderr.write(`✗ ${mensaje}\n`)
@@ -43,10 +44,13 @@ const vinculosUrl = process.env.COMPLETAR_VINCULOS_URL
 const otra = vinculosUrl === undefined || vinculosUrl === '' ? null : postgres(vinculosUrl, { max: 1, prepare: false })
 try {
   const vinculos = await vinculosDeClientes(otra ?? sql)
-  const { p, c } = await sql.begin(async (tx) => ({
-    p: await completarPolizas(tx, polizas, aplicar),
-    c: await completarCarpetas(tx, contactos, cuentas, vinculos, aplicar),
-  }))
+  const { p, c } = await sql.begin(async (tx) => {
+    await marcarImportacion(tx, 'completar')
+    return {
+      p: await completarPolizas(tx, polizas, aplicar),
+      c: await completarCarpetas(tx, contactos, cuentas, vinculos, aplicar),
+    }
+  })
   const salida = [
     `pólizas leídas: ${String(p.leidas)} (encontradas en la base: ${String(p.encontradas)})`,
     ...(p.columnasFaltantes.length === 0 ? [] : [`columnas que el export no trae: ${p.columnasFaltantes.join(', ')}`]),
