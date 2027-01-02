@@ -83,6 +83,13 @@ export default async function ConectarPage() {
           <li>Claude: Configuración, Conectores, Agregar conector personalizado. Pegá la dirección.</li>
           <li>ChatGPT: con el modo desarrollador activo, Crear aplicación. Pegá la dirección y elegí OAuth.</li>
         </ul>
+        <p className="meta">
+          <b>Sólo lectura.</b> Para que el asistente consulte sin poder cargar ni cambiar nada, usá esta otra dirección,
+          también con OAuth, y desconectá la completa de ese asistente: mientras siga conectada, puede escribir por ella.
+        </p>
+        <p>
+          <code style={{ wordBreak: 'break-all' }}>{`${origen}/api/mcp/lectura`}</code>
+        </p>
         <form action={credencialesOauth}>
           <input name="redirect_uri" type="url" required placeholder="Redirect URI de Gemini" style={{ width: '100%' }} />
           <BotonEnviar>Generar Client ID y Client secret</BotonEnviar>

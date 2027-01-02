@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 
 import {
+  RUTA_MCP_LECTURA,
   accesoDe,
   canjear,
   credencialesManuales,
@@ -79,6 +80,13 @@ describe('OAuth del MCP', () => {
     const r = noAutorizado(pedido('/api/mcp'))
     assert.equal(r.status, 401)
     assert.match(r.headers.get('www-authenticate') ?? '', /oauth-protected-resource\/api\/mcp/)
+  })
+
+  it('la dirección de lectura se anuncia como su propio recurso', async () => {
+    const recurso = (await metadatosDelRecurso(pedido('/x'), RUTA_MCP_LECTURA).json()) as { resource: string }
+    assert.equal(recurso.resource, `${ORIGEN}/api/mcp/lectura`)
+    const r = noAutorizado(pedido('/api/mcp/lectura'), RUTA_MCP_LECTURA)
+    assert.match(r.headers.get('www-authenticate') ?? '', /oauth-protected-resource\/api\/mcp\/lectura"/)
   })
 
   it('registro, código con PKCE, token de acceso y renovación', async () => {

@@ -23,6 +23,8 @@ const config: NextConfig = {
   // o con la ruta del recurso detrás, así que las dos formas van al mismo handler.
   rewrites: () =>
     Promise.resolve([
+      // La dirección de sólo lectura es otro recurso. Va primero: gana la primera que coincide.
+      { source: '/.well-known/oauth-protected-resource/api/mcp/lectura', destination: '/api/oauth/metadatos/recurso-lectura' },
       { source: '/.well-known/oauth-protected-resource/:ruta*', destination: '/api/oauth/metadatos/recurso' },
       { source: '/.well-known/oauth-authorization-server/:ruta*', destination: '/api/oauth/metadatos/servidor' },
       { source: '/.well-known/openid-configuration/:ruta*', destination: '/api/oauth/metadatos/servidor' },
